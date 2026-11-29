@@ -3,6 +3,7 @@ package queuetest
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -166,8 +167,16 @@ func TestFailedRetentionSevenDays(t *testing.T) {
 		t.Errorf("7 日以内の failed が重複になりません: %v", err)
 	}
 	r.Clk.Advance(time.Second)
+	before, err := os.ReadFile(r.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if l := r.List(all); len(l) != 0 {
 		t.Fatalf("7 日を過ぎても残っています: %+v", l)
+	}
+	// 一覧は読むだけ（/report からも呼ばれる）なので、queue.json は書き換えない。
+	if after, err := os.ReadFile(r.Path); err != nil || string(after) != string(before) {
+		t.Errorf("List が queue.json を書き換えました（%v）", err)
 	}
 	if _, err := r.Submit(context.Background(), entry("issue-sweep", 1), true); err != nil {
 		t.Errorf("期限切れの failed が重複になりました: %v", err)

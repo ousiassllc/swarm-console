@@ -68,11 +68,12 @@ type Listed struct {
 	Position int
 }
 
-// List は visible（session を見てよいか）な依頼を作った順に返す。failed の期限切れはここで消える。
+// List は visible（session を見てよいか）な依頼を作った順に返す。期限切れの failed は載せない。
+// 読むだけ（/report からも呼ばれる）なので、queue.json は書かない。
 func (s *Scheduler) List(visible func(session string) bool) []Listed {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refreshLocked(nil)
+	s.expireLocked()
 	out := []Listed{}
 	n := 0
 	for _, e := range s.entries {

@@ -116,8 +116,8 @@ func TestToolListsAndScopes(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	viewTools := []string{"agent_auth_status", "ask_card", "host_status", "note_get", "note_history", "pane_tail", "panes_status", "report", "report_read", "sessions_list"}
-	opsTools := []string{"ask_pick", "dispatch", "note_log", "note_set", "pane_close", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
+	viewTools := []string{"agent_auth_status", "ask_card", "host_status", "note_get", "note_history", "pane_tail", "panes_status", "queue_get", "queue_list", "report", "report_read", "sessions_list"}
+	opsTools := []string{"ask_pick", "dispatch", "dispatch_task", "queue_cancel", "note_log", "note_set", "pane_close", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
 	reportClients := []*harness.Client{h.Report(), h.ReportB(), h.Connect("/report", harness.OpsA)}
 	for _, c := range reportClients {
 		if got := names(c); !slices.Equal(got, viewTools) {
@@ -127,7 +127,7 @@ func TestToolListsAndScopes(t *testing.T) {
 	all := append(slices.Clone(viewTools), opsTools...)
 	slices.Sort(all)
 	for _, c := range []*harness.Client{h.Ops(), h.OpsB()} {
-		if got := names(c); !slices.Equal(got, all) || len(got) != 20 {
+		if got := names(c); !slices.Equal(got, all) || len(got) != 24 {
 			t.Errorf("/ops（%s）の tools/list = %v", c.Name, got)
 		}
 	}
@@ -138,10 +138,12 @@ func TestToolListsAndScopes(t *testing.T) {
 	args := map[string]map[string]any{
 		"send_text": {"pane": id, "text": "x"}, "send_escape": {"pane": id, "confirm": true}, "ask_pick": {"pane": id, "n": 1},
 		"pane_close": {"pane": id}, "note_set": {"pane": id, "set": map[string]any{"from": "x"}}, "note_log": {"pane": id, "text": "x"},
-		"pane_start": {"pane": id, "agent": "omp", "cwd": h.Work, "title": "t"},
-		"dispatch":   {"pane": id, "agent": "omp", "task": "t", "profile": "fix"},
-		"file_get":   {"path": filepath.Join(h.Work, "shot.png")},
-		"dir_list":   {"path": h.Work},
+		"pane_start":    {"pane": id, "agent": "omp", "cwd": h.Work, "title": "t"},
+		"dispatch":      {"pane": id, "agent": "omp", "task": "t", "profile": "fix"},
+		"dispatch_task": {"repo": "o/r", "skill": "issue-sweep", "issues": []int{1}, "agent": "omp", "cwd": h.Work},
+		"queue_cancel":  {"queue_id": "q_00000000000000000000000000000000"},
+		"file_get":      {"path": filepath.Join(h.Work, "shot.png")},
+		"dir_list":      {"path": h.Work},
 	}
 	for _, tool := range opsTools {
 		var first string

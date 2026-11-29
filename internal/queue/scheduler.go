@@ -193,11 +193,10 @@ func (s *Scheduler) saveBestEffortLocked() {
 	}
 }
 
-// refreshLocked は時間とペインで決まる後始末を行う。failed を 7 日で消し、受理済みの記録のうちペインが作業中でなくなったものを外す。
-// snap が nil のときは後者をしない（スナップショットを取れなかった）。
-func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
-	changed := false
+// expireLocked は 7 日を過ぎた failed を消す（書き出しはしない）。消したら true。
+func (s *Scheduler) expireLocked() bool {
 	now := s.clk.Now()
+	changed := false
 	kept := s.entries[:0]
 	for _, e := range s.entries {
 		if e.State == StateFailed && !now.Before(e.FailedAt.Add(FailedRetention)) {
@@ -208,17 +207,23 @@ func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
 	}
 	clear(s.entries[len(kept):])
 	s.entries = kept
-	if snap != nil {
-		keptActive := s.active[:0]
-		for _, a := range s.active {
-			if stillBusy(snap, a) {
-				keptActive = append(keptActive, a)
-				continue
-			}
-			changed = true
+	return changed
+}
+
+// refreshLocked は時間とペインで決まる後始末を行い、変わったら書き出す。failed を 7 日で消し、
+// 受理済みの記録のうちペインが idle・shell に戻った（または消えた）ものを外す。
+// 書き込みを伴うので、読むだけのツール（queue_list・queue_get。/report にも出る）からは呼ばない。
+func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
+	changed := s.expireLocked()
+	keptActive := s.active[:0]
+	for _, a := range s.active {
+		if stillBusy(snap, a) {
+			keptActive = append(keptActive, a)
+			continue
 		}
-		s.active = keptActive
+		changed = true
 	}
+	s.active = keptActive
 	if changed {
 		s.saveBestEffortLocked()
 	}
