@@ -94,6 +94,7 @@ swarm-console/
 │   ├── clock/                時計インターフェース（テストで固定）
 │   ├── updatecheck/          GitHub Releases の最新版の取得・版の比較・結果の保持・定期確認（FR-UPD）
 │   ├── selfupdate/           自己更新（ダウンロード・SHA256SUMS の検証・入れ替え・試運転と戻し。FR-UPD-11〜20）
+│   ├── reportsummary/        最終報告の先頭の `## 要点` ブロックのパース（`summary`。`report_read` と webhook の件を作るときが同じ関数を使う。FR-R4）
 │   ├── reportvalues/         レポートに足す値の収集（`omp usage --json`・`omp update --check` の実行と読み取り・間隔・最後の結果の保持。FR-REP-10〜18）
 │   ├── webhook/              ペインが working → idle になりレポートが書けた回ごと（pane.idle_report）・asking になった回ごと（pane.asking）の webhook 送信（回の台帳・本文・署名・再送。FR-STATE-1〜11）
 │   ├── apperr/               エラーコードと固定メッセージ（API 仕様 §3）
@@ -129,6 +130,7 @@ swarm-console/
 | `agent` | アダプタの契約（下記 §4）とレジストリ。設定の上書きの適用。組み込みのエージェント名の一覧（`Builtin()`・`IsBuiltin(name)`。並びの定義はここ 1 か所）。起動時の `model`・`thinking` の検査と起動行の組み立て（`startopts.go`。シェルを通る値の検査はここ 1 か所。`notes` の `model`・`thinking` の検査も同じ関数） | `Adapter`、`Register(name, factory)`、`New(name, ov)`、`Names()`、`Builtin()`、`IsBuiltin(name)`、`StartOptions`（`NewStartOptions(agent, model, thinking)`・`Validate`・`Command(agent, base)`・`IsZero`）、`ValidModel`・`ValidThinking` | FR-AD |
 | `notes` | `notes.json` の読み書き、`note_set` のマージ・検証、履歴、孤児化 | `Store`、`Get/Set/Log/Archive/History` | FR-NOTE |
 | `render` | `report`（markdown/json、`ja`/`en`）と `dispatch` の指示文のレンダリング。純関数（スナップショット＋設定 → 文字列） | `Report(ReportInput)`、`Dispatch(DispatchInput)` | FR-REP, FR-DIS |
+| `reportsummary` | 最終報告の先頭の `## 要点` ブロックだけを読み、`summary`（`ok`・`what_done`・`result`・`ask`・`next`・`truncated`。失敗は `{ok: false, error}`）にする純関数。各値 1,000 字・窓 20,000 字。`report_read` と `webhook`（件を作るとき）が同じ関数を使う。ファイルは開かない（開くのは `pane.ReadReportHead`。`O_NOFOLLOW`）。GitHub には問い合わせない | `Parse(text)`、`FromBytes(b)`、`Failed(reason)`、`Summary`（`MarshalJSON`） | FR-R4, FR-STATE-3 |
 | `safety` | `cwd`・`file`・`file_get`・`dir_list` の許可判定（シンボリックリンク解決。`dir_list` は `file_get` の判定を根 `allowed_roots` で共有）、貼り付けテキストの検証、秘密パターン、秘密のファイル名（`IsSecretName`）、`file_get` の根にしない広すぎる `cwd`（`IsBroadCWD`） | `NewPolicy(cfg)`、`Policy`（`CheckCWD`・`CheckFile`・`CheckFileGet`・`CheckDirList`・`IsListableDir`・`CheckText`・`DetectSecret`）、`DetectSecret(s)`、`IsSecretName(name)`、`IsBroadCWD(cwd, home)` | FR-SAFE, NFR-SEC |
 | `tmux` | `list-panes`・`capture-pane`・`send-keys`・`load-buffer`＋`paste-buffer -p`（失敗時・中断時は自分が作った一意名のバッファだけ `delete-buffer -b`）・`select-pane -T`・`display -p`（開始時刻・ペインの pid とタイトル `PaneMeta`）の実行と出力の解析 | `Client`（`New(socket, opts...)`。`pane.Tmux` を実装する） | NFR-SEC-7, NFR-ENV-2 |
 | `host` | `/proc`（負荷・メモリ・スワップ・CPU の差・稼働時間・プロセス木）、`statfs`（空きと使用率）、認証ファイルの期限 | `Host`（インターフェース）、`Reader`（実装。`NewReader(clk)`）。`Status(ctx, diskMounts)`、`ProcTree(pid)`、`AuthStatus(agent, authFile, now)`、`SampleCPU()` | FR-R5, FR-R6, FR-AD-5, FR-REP-13 |

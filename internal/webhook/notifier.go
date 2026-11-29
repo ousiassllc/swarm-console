@@ -20,7 +20,7 @@ type Options struct {
 	StatePath string // 台帳（回と、送る約束をした項目）の保存先
 	Version   string // User-Agent に入れる
 	Logger    *slog.Logger
-	FS        pane.ReportFS // 最終報告ファイルの様子（Lstat だけ使う）。nil なら OSReportFS
+	FS        pane.ReportFS // 最終報告ファイルの様子（Lstat と、件を作るときの要点の読み取り ReadHead だけ使う）。nil なら OSReportFS
 	Client    *http.Client  // nil なら送り先の Timeout のクライアント（リダイレクトは追わない）
 	// Sleep は再送の間隔の待ち。ctx が終わったらそのエラーで戻る。テストは待たずに間隔を記録する実装に替える。
 	Sleep func(ctx context.Context, d time.Duration) error

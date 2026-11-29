@@ -8,7 +8,7 @@
 
 Nefos Hub（ネフォス ハブ）は、tmux の中で動く AI コーディングエージェント（omp・Claude Code・Codex）を、MCP 経由で見る・操作する常駐サーバーです。リポジトリ名・バイナリ名・コマンド名・設定フォルダ名は、これまでどおり `swarm-console` のままです（表示名だけが変わりました）。
 
-- ペインの状態・質問カード・最終報告を、画面をまるごと読まずに短い JSON で取れます
+- ペインの状態・質問カード・最終報告（先頭の「## 要点」の `summary` つき）を、画面をまるごと読まずに短い JSON で取れます
 - 質問カードへの回答・貼り付け・ペインの起動と終了などを、1 回の呼び出しで行えます
 - ペインごとの引き継ぎメモと、閉じたペインの履歴を残せます
 - 窓口は 2 つです。`/report`（見るだけ）と `/ops`（見る＋操作）。ポートは 48120 で、tailnet（Tailscale のネットワーク）の中だけで待ち受けます。インターネットには出しません
@@ -157,12 +157,38 @@ timeout = "10s"           # 1 回の送信の上限（1s〜1m）
 
   `[webhook]`（どのセッションにも表が無いときの既定の送り先）と併せて書くこともできます。
 - **質問で止まったときにも送ります**（Issue #111）。ペインが選択肢の質問（`asking`）になった回ごとに 1 件、`pane.asking` を同じ送り先へ送ります。`event`（`pane.asking`）・`event_id`・`session`・`pane`・`pane_id`・`title`（ペインのタイトル）・`question`（質問の要約。`panes_status` の `activity` と同じ 1 行、120 字まで）・`state_changed_at`（RFC3339・UTC）。例：`{"event":"pane.asking","event_id":"evt_…","session":"0","pane":"B1","pane_id":"%1","title":"FUNID: Implement five P2 features","question":"受け入れ条件「SDK を配布できる」の扱い","state_changed_at":"2026-11-19T12:30:05Z"}`。`asking` を見始めてから `asking` でない状態（`working`・`idle` など）を見るまでが 1 つの回で、同じ質問のまま何度も送りません（次に `asking` になれば、また 1 件）。署名・再送・台帳・秘密の値は下の `pane.idle_report` と同じです。選択肢・レポートの中身は送りません
-- 送る JSON（`pane.idle_report`）：`event`（`pane.idle_report`）・`event_id`（同じ回で同じ値。受け手が重複を捨てるのに使います）・`session`・`pane`（`T1` など）・`pane_id`（`%12`）・`note`（`from`・`repo`・`items`・`next`）・`report_path`・`state_changed_at`（RFC3339・UTC）。レポートの中身・画面は送りません。`X-Swarm-Console-Event-Id` ヘッダーにも `event_id` が入ります
+- 送る JSON（`pane.idle_report`）：`event`（`pane.idle_report`）・`event_id`（同じ回で同じ値。受け手が重複を捨てるのに使います）・`session`・`pane`（`T1` など）・`pane_id`（`%12`）・`note`（`from`・`repo`・`items`・`next`）・`report_path`・`state_changed_at`（RFC3339・UTC）。`summary`（最終報告の先頭の `## 要点` ブロックだけを読んだ要点。`ok`・`what_done`・`result`・`ask`・`next`・`truncated`。読めなければ `{"ok":false,"error":"missing_block"}` などの固定の語だけ。通知は送ります）も付きます。**レポートの全文は送りません。許可した要点オブジェクト（各値 1,000 字まで）だけ送ります**。画面も送りません。要点は件を作るときに 1 回だけ読み、台帳に固定します（再送・再起動後も同じバイト列。GitHub には問い合わせません）。`X-Swarm-Console-Event-Id` ヘッダーにも `event_id` が入ります
 - 同じペイン・同じ回（1 回の `idle`）につき 1 件です。最終報告が書かれたとき、本文を決めて台帳（`~/.local/share/swarm-console/webhook-state.json`、600）に書いてから、送り始めます。成功（2xx）するか諦めたら件を消し、二度と送りません（`working` に戻って次の `idle` になれば、新しい回で別の `event_id`）。`idle` になったあとにレポートが書かれる順でも、書かれたときに送ります。前の回の残りのレポートだけでは送りません（レポートがシンボリックリンクなど通常のファイルでないときは「無し」として扱います）。ペインが消えた（続けて 2 回見えない。tmux に接続できない・一覧が空のスナップショットは数えません）・`shell` に戻った・tmux が再起動した回は捨てますが、すでに送ると決めた件は残って届きます
 - **配信は at-least-once です**。送信の途中や再送の待ちの間に `serve` が止まった・落ちたときは、再起動後に**同じ件（同じ `event_id`・1 バイトも同じ本文・同じ署名）をもう一度送ります**（成功の応答の直後に落ちた場合も同じです）。受け手は **`event_id` で重複を捨ててください**。署名は本文だけにかかり（時刻は含みません）、リプレイの対策も `event_id` の重複排除で行います。送った回数は再起動をまたいで数えるので、`max_attempts` を超えては送りません（終了で中断した通信は数えません）。**台帳を書けないとき**（読み取り専用・ディスクいっぱい）は、警告のログを出して送りますが、その間の再起動では同じ回に別の `event_id` が付くことがあります（重複排除の保証は、台帳が書けている間だけです）
 - 失敗（通信の失敗（応答なしで切れた場合を含む）・タイムアウト・408・425・429・5xx）は `max_attempts` 回まで、`retry_interval` から倍々の間隔で再送します。それでも送れなければ `error` のログ（`webhook を送れませんでした`。`event_id`・回数・理由・応答コード）を残し、件を捨てます（その回は送り直しません。手動の再送はありません）。404 など設定の誤りに見える応答は再送しません。リダイレクトは追いません
 - `url`（トークンが入る受け手があります）・`secret`・`token` の値は（セッションごとの値も）、ログ・`report`・エラー文に出ません。`config.toml` の権限は 600 を勧めます。ただし TOML の構文エラーは、行・桁と go-toml が示す 1 文字までを出すことがあります（値の全体は出しません）。**tailnet の外へ送ることになる**ので、送り先は自分で決めたものだけを書いてください。`https` の URL はどのホストでも受け付けるので、ループバック・リンクローカル・プライベートのアドレスを指す URL を書かないのは利用者の責任です
 - 設定は `serve` の再起動で反映します。`setup` は `[webhook]` に触れません
+
+## dispatch の profile（条件のひな形）と最終報告の「## 要点」
+
+`dispatch`（と `send_text` の `task`）は、指示文の「## 条件」を `profiles.toml` の `profile` から組み立てます。`profiles.toml` が無ければ組み込みの初期値（`internal/config/profiles.default.toml`）を使います。
+
+| profile | 付く条件 | 用途 |
+|---------|---------|------|
+| `sweep` | 共通の条件 8 行 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す（PR は 1 本まで。CI が緑になったら止まる） |
+| `fix` | 共通の条件 8 行 → `fix` の条件 → `extra_rules` | バグを直して PR を出す（再現確認と回帰テストを含める） |
+| `investigate` | 共通の条件 8 行 → `investigate` の条件 → `extra_rules` | 調査だけ（ファイルの変更・コミット・push・PR 作成はしない） |
+| `merge` | `merge` の条件 9 行 → `extra_rules`（**共通の条件は付かない**） | 指定した 1 本の PR を `/merge-closeout` で通常マージする。マージを頼めるのはこの profile だけ |
+
+- 共通の条件の 4 行目は「マージ・Issue の close・デプロイはしない」です。マージを頼むときは、これが付かない `merge` を使います。自由文の `dispatch` で `merge` 以外の profile に `command` の先頭が `/merge-closeout` を書くと、何も送らず `merge_profile_required`（「マージは profile=merge で頼んでね」）になります。`send_text` の `task` は `profile: merge` を受け付けません。
+- 各 profile が付ける条件の全文は [機能要件 §7.1](docs/requirements/functional-report.md#71-条件の初期値)、設定の形と検証は [ER §6](docs/architecture/er-config.md#6-profilestoml) にあります。
+- `profiles.toml` の `[profile.<name>]` に `inherit_common`（bool、既定 `true`）を書けます。`false` にした profile（`merge` を含む）は共通の条件を付けず、その `rules` だけが条件になります。`false` の profile は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と「## 要点」ブロックの指定。キー「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無いと、`serve` は起動しません。`inherit_common` が bool でない・未知のキーがあるときも起動しません。`merge` は必須ではなく、`profiles.toml` に無ければ組み込みを使います。
+- 最終報告（`{report_path}`）の先頭には「## 要点」ブロックを書かせます（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」。「結果」には PR・head・CI、マージしたならマージ SHA と親）。`report_read` はこれを読んだ `summary`（`ok`・`what_done`・`result`・`ask`・`next`・`truncated`）を `text` に加えて返します。ブロックが無い・キーが壊れている・読み取りの窓（先頭 20,000 字）の外にあるときは `{"ok":false,"error":"missing_block"}` のように固定の語だけを返します（値は作りません）。
+
+```markdown
+# 完了報告: swarm-console #172
+
+## 要点
+- やったこと: #172 の修正を入れ、PR #174 を出した
+- 結果: PR #174、head 4eda7cda6d65b8032c3951b2a6c9505108f0a711、CI pass
+- 悠太さんに聞きたいこと: なし
+- 次の一手: レビュー待ち
+```
 
 ## 更新
 

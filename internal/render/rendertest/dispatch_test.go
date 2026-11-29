@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/render"
 )
 
 func TestDispatchGolden(t *testing.T) {
-	for _, profile := range []string{"sweep", "fix", "investigate"} {
+	for _, profile := range []string{"sweep", "fix", "investigate", "merge"} {
 		for _, withCmd := range []bool{true, false} {
 			for _, withExtra := range []bool{true, false} {
 				in := render.DispatchInput{
@@ -21,6 +22,9 @@ func TestDispatchGolden(t *testing.T) {
 				name := "dispatch." + profile
 				if withCmd {
 					in.Command = "/issue-sweep #982 --single-pr --base main"
+					if profile == "merge" {
+						in.Command = "/merge-closeout 982 --head 0123456789abcdef0123456789abcdef01234567"
+					}
 					name += ".cmd"
 				}
 				if withExtra {
@@ -68,7 +72,7 @@ func TestDispatchShape(t *testing.T) {
 	want := "/x\n\n## やること\nT\n\n## 条件\n" +
 		"- コミットは必ず `git commit -s`（cherry-pick も `-s`）、マージは `git merge --signoff`\n" +
 		"- マージ・Issue の close・デプロイはしない\n" +
-		"- 最終報告を `/r/work_B2.md` にも書く\n" +
+		"- 最終報告を `/r/work_B2.md` にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く\n" +
 		"- PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる\n" +
 		"- E\n"
 	if got != want {
@@ -101,7 +105,7 @@ func TestDispatchDeterministic(t *testing.T) {
 
 // Issue #120: 作業中に足す追加の指示は、見出し以外は dispatch と同じ形（同じ条件・同じ順・同じ {report_path} の置換）。
 func TestDispatchFollowUpDiffersOnlyInHeading(t *testing.T) {
-	for _, profile := range []string{"sweep", "fix", "investigate"} {
+	for _, profile := range []string{"sweep", "fix", "investigate", "merge"} {
 		in := render.DispatchInput{
 			Task: "テストを足す。\n2 行目", Profile: profile, ExtraRules: []string{"E", "報告先は {report_path}"},
 			Profiles: testProfiles(), ReportDir: "/r", Pos: "work:B2",
@@ -125,5 +129,51 @@ func TestDispatchFollowUpDiffersOnlyInHeading(t *testing.T) {
 		if strings.Contains(follow, "{report_path}") {
 			t.Fatalf("%s: 置換漏れ", profile)
 		}
+	}
+}
+
+// 組み込みの profiles.default.toml（実際の文面）で組み立てた指示文。共通条件 8（Issue #176）以外の sweep・fix・investigate の文面は
+// 変わらないことを、ゴールデンで固定する。merge は共通の条件を付けず、組み込みの 9 行だけが「## 条件」に入る（Issue #175）。
+func TestDispatchBuiltinProfilesGolden(t *testing.T) {
+	profiles, err := config.LoadProfiles("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"sweep", "fix", "investigate", "merge"} {
+		t.Run(profile, func(t *testing.T) {
+			got, err := render.Dispatch(render.DispatchInput{
+				Task: "Issue #982 を実装する。", Profile: profile, Profiles: *profiles, ReportDir: reportDir, Pos: "B4",
+				ExtraRules: []string{"dependabot PR に触らない"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			golden(t, "dispatch.builtin."+profile+".txt", got)
+		})
+	}
+}
+
+// Issue #175: inherit_common = false の profile は共通の条件を付けず、profile の条件 → extra_rules の順。
+// 共通の条件を付ける profile と、条件の本数・順序がはっきり違う。
+func TestDispatchNoCommonOmitsCommonRules(t *testing.T) {
+	profiles := testProfiles()
+	merge, err := render.Dispatch(render.DispatchInput{Task: "T", Profile: "merge", ExtraRules: []string{"E"}, Profiles: profiles, ReportDir: "/r", Pos: "T1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, common := range profiles.Common {
+		if strings.Contains(merge, "- "+strings.ReplaceAll(common, "{report_path}", "/r/T1.md")) {
+			t.Errorf("merge に共通の条件が入っています: %q", common)
+		}
+	}
+	if strings.Contains(merge, "マージ・Issue の close・デプロイはしない") {
+		t.Error("merge に共通の「マージしない」が入っています")
+	}
+	conds := strings.Split(strings.TrimSuffix(strings.SplitN(merge, "## 条件\n", 2)[1], "\n"), "\n")
+	if len(conds) != len(profiles.Profiles["merge"].Rules)+1 || conds[len(conds)-1] != "- E" || !strings.HasPrefix(conds[0], "- このペインの仕事は") {
+		t.Errorf("条件の順序・本数: %q", conds)
+	}
+	if strings.Contains(merge, "{report_path}") {
+		t.Error("置換漏れ")
 	}
 }

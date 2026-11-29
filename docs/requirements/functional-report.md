@@ -159,15 +159,16 @@ flowchart TD
 
 | ID | 要件 |
 |----|------|
-| FR-DIS-1 | 引数：`session`（任意。許可が 1 つなら省略可。FR-SESS-5）、`pane`、`agent`、`cwd`、`title`、`command`（1 行目のスラッシュコマンド）、`task`（本文）、`profile`（`sweep`・`fix`・`investigate`）、`extra_rules`（追加の条件）、`note`（メモ。一緒に保存する）。`pane` は決めたセッションの中で解決する（FR-SESS-6）。`{report_path}` のファイル名は全体の位置から付ける（FR-SESS-7） |
-| FR-DIS-2 | 指示文は `command` ＋ `task` ＋ 条件（共通の条件 → プロファイル固有の条件 → `extra_rules`）の決まった形に組み立てる（API 仕様 §5.6）。`task` と `extra_rules` 以外にサーバーが足すのは、固定の見出しとプロファイルの条件文だけ。人の名前・経緯は足さない |
-| FR-DIS-3 | 条件のひな形は `profiles.toml` に置く。初期値は元の omp-dispatch の条件そのまま（下表） |
+| FR-DIS-1 | 引数：`session`（任意。許可が 1 つなら省略可。FR-SESS-5）、`pane`、`agent`、`cwd`、`title`、`command`（1 行目のスラッシュコマンド）、`task`（本文）、`profile`（`sweep`・`fix`・`investigate`・`merge`。マージを頼めるのは `merge` だけ。FR-DIS-10）、`extra_rules`（追加の条件）、`note`（メモ。一緒に保存する）。`pane` は決めたセッションの中で解決する（FR-SESS-6）。`{report_path}` のファイル名は全体の位置から付ける（FR-SESS-7） |
+| FR-DIS-2 | 指示文は `command` ＋ `task` ＋ 条件（共通の条件 → プロファイル固有の条件 → `extra_rules`。`inherit_common = false` のプロファイルは共通の条件を付けず、プロファイル固有の条件 → `extra_rules`。FR-DIS-3）の決まった形に組み立てる（API 仕様 §5.6）。`task` と `extra_rules` 以外にサーバーが足すのは、固定の見出しとプロファイルの条件文だけ。人の名前・経緯は足さない |
+| FR-DIS-3 | 条件のひな形は `profiles.toml` に置く。初期値は元の omp-dispatch の条件そのまま（下表。§7.1。最終報告の行だけ Issue #176 で `## 要点` ブロックの指定に変えた）。`[profile.<name>]` の `inherit_common`（bool、既定 `true`）が `false` のプロファイルは、共通の条件を付けず、そのプロファイルの `rules` だけを条件にする（Issue #175）。bool 以外・未知のキーは起動時エラー。`inherit_common = false` のプロファイル（`merge` を含む）は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と `## 要点` ブロックの指定。キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無ければ起動時エラー（判定基準は [ER §6](../architecture/er-config.md#6-profilestoml)）。`merge` は組み込みで持ち、必須のプロファイルにはしない（`profiles.toml` に無ければ組み込みを使う） |
 | FR-DIS-4 | ペインが `shell` なら `pane_start` してから送り、`idle` ならそのまま送る。`working`・`asking` ほかは拒否（何も送らない） |
 | FR-DIS-5 | 返り値は送った指示文の全文と、受け付けたか。同じ引数なら、どのクライアントから送っても、ペインに入る指示文は同じ |
 | FR-DIS-6 | `note` は送信後に `note_set` と同じ検証・マージ規則で保存する（P-23）。保存したかを返り値の `note_saved` に入れる |
 | FR-DIS-7 | 送信前に、そのペインの古い最終報告ファイルをアーカイブへ移す（P-11） |
 | FR-DIS-8 | 組み立てた指示文は 8000 字以内（超えたら `text_too_long`、何も送らない） |
-| FR-DIS-9 | 作業中のペインに足す指示（`send_text` の `task`＋`profile`＋`extra_rules`。FR-O2）は、FR-DIS-2 と同じ組み立て（同じ条件・同じ順・同じ `{report_path}` の置換・同じ 8000 字の上限）で、見出しだけ「## やること」の代わりに「## 追加の指示（いまの作業への追記。条件は dispatch で渡したものと同じ）」にする。`command` は取らない。組み立て後の全文を返す（FR-DIS-5 と同じ。Issue #120） |
+| FR-DIS-9 | 作業中のペインに足す指示（`send_text` の `task`＋`profile`＋`extra_rules`。FR-O2）は、FR-DIS-2 と同じ組み立て（同じ条件・同じ順・同じ `{report_path}` の置換・同じ 8000 字の上限）で、見出しだけ「## やること」の代わりに「## 追加の指示（いまの作業への追記。条件は dispatch で渡したものと同じ）」にする。`command` は取らない。組み立て後の全文を返す（FR-DIS-5 と同じ。Issue #120）。`profile: merge` は受け付けず `invalid_args`（マージを頼めるのは `dispatch` と `dispatch_task` だけ。Issue #175） |
+| FR-DIS-10 | マージは `profile: merge` だけで頼める。自由文の `dispatch` で、`profile` が `merge` 以外なのに `command` の先頭のトークンが `/merge-closeout` のときは、何も送らず `merge_profile_required`（「マージは profile=merge で頼んでね」）にする。自動では `profile` を切り替えない。`profile: merge` のときの `command` は呼び出し側が書いたまま使う（サーバーは `/merge-closeout` を足さない。`--yes` も付けない）（Issue #175） |
 
 ### 7.1 条件の初期値
 
@@ -182,7 +183,7 @@ flowchart TD
 | 5 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
 | 6 | オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する |
 | 7 | CI が緑になったら止める |
-| 8 | 最終報告（PR・head・CI・Issue 番号・残りの判断）を `report_read` のファイル（`/tmp/swarm-console/reports/<位置>.md`）にも書く |
+| 8 | 最終報告を `report_read` のファイル（`/tmp/swarm-console/reports/<位置>.md`）にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く（Issue #176。書式の例とパースは FR-R4） |
 
 プロファイル固有の条件（共通に足す）：
 
@@ -191,6 +192,32 @@ flowchart TD
 | `sweep` | `--single-pr` で PR は 1 本まで。PR を出して CI が緑になったら止まる |
 | `fix` | PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる |
 | `investigate` | 調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する |
+
+`merge`（Issue #175。`inherit_common = false`。共通の条件 1〜8 は付けず、次の 9 行だけが「## 条件」に入る。マージの文言は profile の条件で、共通の「マージ・Issue の close・デプロイはしない」は入らない）：
+
+| # | 条件 |
+|---|------|
+| 1 | このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない |
+| 2 | `pr` と `head`（40 桁の完全 SHA）は必須。短い SHA は受け付けない |
+| 3 | マージする前に、PR の head が指定された SHA と一致し、CI が緑で、マージ可能（CLEAN）なことを確かめる。1 つでも違えばマージせず、理由を報告して止まる |
+| 4 | `--delete-branch` は付けない。リモートブランチは消さない |
+| 5 | close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない。それ以外を閉じようとしたら、何も続けず止まって報告する。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい |
+| 6 | リリース・タグ・デプロイを手で起こさない |
+| 7 | マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない |
+| 8 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
+| 9 | 最終報告を `report_read` のファイルにも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く |
+
+`pr`・`head`・`close` は `dispatch_task`（`skill=merge-closeout`）の入力で、`command`（`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`）に組まれる。自由文の `dispatch` では、呼び出し側が `command` を書く。
+
+profile の一覧：
+
+| profile | 共通の条件 | 付く条件 | 用途 |
+|---------|-----------|---------|------|
+| `sweep` | 付く | 共通 1〜8 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す |
+| `fix` | 付く | 共通 1〜8 → `fix` の条件 → `extra_rules` | バグを直して PR を出す |
+| `investigate` | 付く | 共通 1〜8 → `investigate` の条件 → `extra_rules` | 調査だけ |
+| `merge` | 付かない | 上の 9 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
+| 利用者が足したもの | `inherit_common` による（既定は付く） | `profiles.toml` の `rules` | — |
 
 ## 8. 受け入れ確認（元仕様 §10）
 

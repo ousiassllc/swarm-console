@@ -128,6 +128,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `invalid_thinking` | `thinking` が空、許可リスト（`off`・`minimal`・`low`・`medium`・`high`・`xhigh`・`max`・`auto`）の外、または `claude` で `off`・`minimal`・`auto`（`details.field` は `thinking`） | `pane_start`・`dispatch` |
 | `thinking_not_applicable` | そのエージェントに `thinking` の専用の起動旗が無い（今は `codex`。`details.field` は `thinking`）。キーは送らない | `pane_start`・`dispatch` |
 | `start_options_not_applicable` | 起動済み（`idle`）のペインへの `dispatch` に `model` または `thinking` が付いた。メッセージ `すでに起動中のペインには model / thinking を指定できません`。キーもペーストも送らない | `dispatch` |
+| `merge_profile_required` | 自由文の `dispatch` で、`profile` が `merge` 以外なのに `command` の先頭のトークンが `/merge-closeout`。メッセージ `マージは profile=merge で頼んでね`。`details.field` は `command`。何も送らない（自動では `profile` を切り替えない。Issue #175） | `dispatch` |
 | `busy_timeout` | 同じペインの前の操作が `lock_timeout` 内に終わらない | 操作系全部 |
 | `exit_timeout` | `pane_close` の終了コマンドを送ったあと、`accept_timeout` 内にペインが `shell` へ戻らない（`details.state` は最後に見た状態。`cd ~` 以降は送っていない） | `pane_close` |
 | `tmux_error` | tmux の呼び出しに失敗 | 全部 |
@@ -208,3 +209,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.31 | 2026-11-28 | endpoints-pane.md が 300 行を超えたので、§5.2 の `send_text`（`task`・`reaction` の節を含む）を endpoints-send.md に分け、冒頭のファイル一覧を更新（endpoints-pane.md には移動先へのリンクを置く。節番号・`file_get`・`dir_list`・`pane_start` の節は動かさない）。内容の変更なし | Issue #160・#161 |
 | 1.32 | 2026-11-28 | §2・§3.1・§3.2：本文を読み取れないとき（256 KiB 超以外の読み取りの失敗）は HTTP 400・`invalid_args` を返すと明記（HTTP レベルの失敗は 400・401・403・404・405・413。実装 `internal/server/handler.go` に仕様書を合わせた。実装は変えない） | Issue #165 |
 | 1.33 | 2026-11-28 | endpoints-send.md `send_text`：`file` は開いた fd の実パス（Linux の `/proc/self/fd`）が検証したパスと違えば `forbidden_path`（`details.field=file`・`reason=outside_roots`）、`/proc/self/fd` を読めないときは `internal` で断ると明記（実装 `internal/safety/file.go`・`opened.go` に仕様書を合わせた。実装は変えない） | Issue #157・#171 |
+| 1.34 | 2026-11-29 | §3.2：エラーコード `merge_profile_required` を追加。endpoints-report.md §5.6 `dispatch`：`profile` に `merge`（共通の条件を付けない組み込みの profile）を足し、`merge` 以外で `command` が `/merge-closeout` なら `merge_profile_required`、`send_text` は `profile: merge` を受けない（`invalid_args`）。endpoints-pane.md `report_read` と `pane.idle_report`：先頭の `## 要点` ブロックを読んだ `summary`（`ok`・`what_done`・`result`・`ask`・`next`・`truncated`）を追加（各値 1,000 字まで。読めなければ `{ok: false, error}`）。endpoints-report.md §7：`summary` の上限の行を追加 | Issue #175・#176 |

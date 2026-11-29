@@ -14,10 +14,10 @@ func TestLoadProfilesDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", path, err)
 		}
-		if len(p.Common) != 8 || !strings.Contains(p.Common[7], "{report_path}") {
+		if len(p.Common) != 8 || !strings.Contains(p.Common[7], "{report_path}") || !strings.Contains(p.Common[7], "## 要点") {
 			t.Fatalf("common = %v", p.Common)
 		}
-		if got := len(p.Profiles); got != 3 {
+		if got := len(p.Profiles); got != 4 {
 			t.Fatalf("profiles = %v", p.Profiles)
 		}
 		if inv := p.Profiles["investigate"]; inv.Name != "investigate" || len(inv.Rules) != 2 {
@@ -47,7 +47,7 @@ func TestLoadProfilesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 4 ||
+	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 5 ||
 		!reflect.DeepEqual(p.Profiles["docs"], Profile{Name: "docs", Rules: []string{"d {report_path}"}}) {
 		t.Fatalf("%+v", p)
 	}
@@ -71,6 +71,18 @@ func TestLoadProfilesRejects(t *testing.T) {
 		{"未知のキー", profilesBody(`"x"`, "[profile.docs]\nrule = [\"x\"]\n"), "未知のキー"},
 		{"未知のトップキー", profilesBody(`"x"`, "[other]\na=1\n"), "未知のキー"},
 		{"壊れた TOML", "[common\n", "TOML"},
+		{"inherit_common が文字列", profilesBody(`"x"`, "[profile.docs]\ninherit_common = \"false\"\nrules=[\"x\"]\n"), "TOML"},
+		{"inherit_common が数値", profilesBody(`"x"`, "[profile.docs]\ninherit_common = 0\nrules=[\"x\"]\n"), "TOML"},
+		{"common に inherit_common", "[common]\ninherit_common = true\nrules=[\"x\"]\n[profile.sweep]\nrules=[]\n[profile.fix]\nrules=[]\n[profile.investigate]\nrules=[]\n", "未知のキー"},
+		{"profile の未知のキー（inherit_common の綴り違い）", profilesBody(`"x"`, "[profile.docs]\ninherit-common = false\nrules=[\"x\"]\n"), "未知のキー"},
+		{"inherit_common=false で rules なし", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[]\n"), "profile.docs"},
+		{"inherit_common=false で秘密の条件なし", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[\""+reportRule+"\"]\n"), "秘密"},
+		{"inherit_common=false で最終報告の条件なし", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[\""+secretRule+"\"]\n"), "最終報告"},
+		{"最終報告に {report_path} なし", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[\""+secretRule+"\", \""+strings.ReplaceAll(reportRule, "{report_path}", "報告ファイル")+"\"]\n"), "最終報告"},
+		{"最終報告に ## 要点 なし", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[\""+secretRule+"\", \""+strings.ReplaceAll(reportRule, "## 要点", "要約")+"\"]\n"), "最終報告"},
+		{"最終報告に要点のキーが欠ける", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[\""+secretRule+"\", \""+strings.ReplaceAll(reportRule, "次の一手", "次")+"\"]\n"), "最終報告"},
+		{"要点のキーが別々の rule に分かれる", profilesBody(`"x"`, "[profile.docs]\ninherit_common = false\nrules=[\""+secretRule+"\", \"{report_path} に ## 要点 を書く\", \"やったこと・結果・悠太さんに聞きたいこと・次の一手\"]\n"), "最終報告"},
+		{"設定の merge も inherit_common=false なら検査する", profilesBody(`"x"`, "[profile.merge]\ninherit_common = false\nrules=[\""+secretRule+"\"]\n"), "profile.merge"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,5 +105,111 @@ func TestLoadProfilesUnreadable(t *testing.T) {
 	// ファイルが無いのとは違い、ディレクトリなど読めないものは組み込みに黙って落とさずエラー。
 	if _, err := LoadProfiles(t.TempDir()); err == nil {
 		t.Fatal("ディレクトリはエラーのはず")
+	}
+}
+
+// 秘密と最終報告の条件（inherit_common = false の profile に必須。固定の判定基準は profiles.go の secretRuleWords・reportRuleWords）。
+const (
+	secretRule = "秘密を書かない。" //nolint:gosec // G101 の誤検知（条件の文面）
+	reportRule = "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）を置く。"
+)
+
+func writeProfiles(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "profiles.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// 組み込みの merge profile（Issue #175）: inherit_common = false で、文面は Issue の 8 行だけ。profiles.default.toml が唯一の定義。
+func TestLoadProfilesBuiltinMerge(t *testing.T) {
+	for name, path := range map[string]string{
+		"既定":              "",
+		"ファイル無し":          filepath.Join(t.TempDir(), "nope.toml"),
+		"merge の無い設定ファイル": writeProfiles(t, profilesBody(`"x"`, "")),
+	} {
+		p, err := LoadProfiles(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		m, ok := p.Profiles[MergeProfile]
+		if !ok || m.Name != "merge" || !m.NoCommon || len(m.Rules) != 9 {
+			t.Fatalf("%s: merge = %+v", name, m)
+		}
+		if !strings.HasPrefix(m.Rules[0], "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。") {
+			t.Errorf("%s: rules[0] = %q", name, m.Rules[0])
+		}
+		for _, r := range m.Rules {
+			if strings.Contains(r, "マージ・Issue の close・デプロイはしない") {
+				t.Errorf("%s: 共通の「マージしない」が入っている: %q", name, r)
+			}
+		}
+		last := m.Rules[len(m.Rules)-1]
+		if !strings.Contains(last, "{report_path}") || !strings.Contains(last, "## 要点") || !strings.Contains(last, "マージ SHA と親") {
+			t.Errorf("%s: 最後の rule = %q", name, last)
+		}
+	}
+}
+
+// 設定に merge があればそれを使う（組み込みで上書きしない）。必須ではない。
+func TestLoadProfilesConfiguredMergeWins(t *testing.T) {
+	body := profilesBody(`"x"`, "[profile.merge]\ninherit_common = false\nrules = [\""+secretRule+"\", \""+reportRule+"\"]\n")
+	p, err := LoadProfiles(writeProfiles(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := p.Profiles["merge"]; !m.NoCommon || !reflect.DeepEqual(m.Rules, []string{secretRule, reportRule}) {
+		t.Fatalf("merge = %+v", m)
+	}
+}
+
+// inherit_common: 省略は true（共通を付ける）。true・false を書ける。false の profile は必須条件を満たせば通る。
+func TestLoadProfilesInheritCommon(t *testing.T) {
+	extra := "[profile.a]\nrules=[\"a\"]\n[profile.b]\ninherit_common = true\nrules=[\"b\"]\n" +
+		"[profile.c]\ninherit_common = false\nrules=[\"" + secretRule + "\", \"" + reportRule + "\", \"c\"]\n"
+	p, err := LoadProfiles(writeProfiles(t, profilesBody(`"x"`, extra)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"a": false, "b": false, "c": true, "sweep": false, "fix": false, "investigate": false, "merge": true} {
+		if got := p.Profiles[name].NoCommon; got != want {
+			t.Errorf("%s.NoCommon = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// 組み込みの common・sweep・fix・investigate の文面が変わっていない（#175・#176 で変えてよいのは common の最終報告の行だけ）。
+func TestLoadProfilesDefaultTextUnchangedExceptReport(t *testing.T) {
+	p, err := LoadProfiles("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCommon := []string{
+		"コミットは必ず `git commit -s` で行う（cherry-pick も `-s`）。マージは `git merge --signoff`。",
+		"force push・rebase・amend・squash・reset・`--no-verify` はしない。フックが落ちたら止めて報告する。",
+		"リモートブランチは作業用でも消さない（削除はローカルだけ）。",
+		"マージ・Issue の close・デプロイはしない。",
+		"トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
+		"オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
+		"CI が緑になったら止める。",
+		"最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
+	}
+	if !reflect.DeepEqual(p.Common, wantCommon) {
+		t.Errorf("common = %q", p.Common)
+	}
+	want := map[string][]string{
+		"sweep": {"PR は 1 本まで（`--single-pr`）。PR を出して CI が緑になったら止まる。"},
+		"fix":   {"PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる。"},
+		"investigate": {
+			"調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。",
+			"分かったこと・根拠・残りの判断を報告する。",
+		},
+	}
+	for name, rules := range want {
+		if got := p.Profiles[name]; !reflect.DeepEqual(got.Rules, rules) || got.NoCommon {
+			t.Errorf("%s = %+v", name, got)
+		}
 	}
 }

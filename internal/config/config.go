@@ -68,6 +68,9 @@ type Config struct {
 type Profile struct {
 	Name  string
 	Rules []string
+	// NoCommon が true のとき（profiles.toml の inherit_common = false）、共通の条件（[common]）を付けず、この Rules だけを条件にする。
+	// 省略（false）は共通の条件を付ける（今までどおり）。ゼロ値が既存の挙動になるよう、既定 true の inherit_common を反転して持つ。
+	NoCommon bool
 }
 
 // Profiles は profiles.toml（または組み込みの初期値）。

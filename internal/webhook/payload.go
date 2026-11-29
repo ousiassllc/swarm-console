@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
 // EventPaneIdleReport はイベント種別。ペインが working から idle になり、最終報告ファイルが書かれた（更新された）こと。
@@ -28,15 +29,18 @@ type Note struct {
 }
 
 // Payload は POST する JSON。同じイベントの再送では、本文は 1 バイトも変わらない。
+// 最終報告の全文は送らない。許可した要点オブジェクト（Summary。先頭の「## 要点」ブロックの 4 項目だけ・各 1,000 字まで）だけを送る。
+// 要点は件を作るとき（enqueue）に 1 回だけ読み、読めなくても件は送る（summary.ok: false）。
 type Payload struct {
-	Event          string `json:"event"`
-	EventID        string `json:"event_id"` // 同じペイン・同じ idle の回で同じ値。受け手が重複を見分ける
-	Session        string `json:"session"`
-	Pane           string `json:"pane"`    // セッション内の位置（T1 など。固定名があればそれ）
-	PaneID         string `json:"pane_id"` // tmux のペイン ID（%12）
-	Note           Note   `json:"note"`
-	ReportPath     string `json:"report_path"`
-	StateChangedAt string `json:"state_changed_at"` // working から idle に変わったのを見た時刻（RFC3339）
+	Event          string                `json:"event"`
+	EventID        string                `json:"event_id"` // 同じペイン・同じ idle の回で同じ値。受け手が重複を見分ける
+	Session        string                `json:"session"`
+	Pane           string                `json:"pane"`    // セッション内の位置（T1 など。固定名があればそれ）
+	PaneID         string                `json:"pane_id"` // tmux のペイン ID（%12）
+	Note           Note                  `json:"note"`
+	ReportPath     string                `json:"report_path"`
+	Summary        reportsummary.Summary `json:"summary"`
+	StateChangedAt string                `json:"state_changed_at"` // working から idle に変わったのを見た時刻（RFC3339）
 }
 
 // AskingPayload は pane.asking の POST 本文。同じイベントの再送では、本文は 1 バイトも変わらない。
@@ -71,11 +75,12 @@ func eventID(session, paneID string, changedAt time.Time) string {
 	return "evt_" + hex.EncodeToString(sum[:16])
 }
 
-func newPayload(reportDir string, p *pane.PaneState, e *entry) Payload {
+func newPayload(reportDir string, p *pane.PaneState, e *entry, sum reportsummary.Summary) Payload {
 	pl := Payload{
 		Event: EventPaneIdleReport, EventID: e.EventID, Session: p.Session, Pane: p.LocalPos(), PaneID: p.ID,
 		Note:           Note{Items: []string{}},
 		ReportPath:     pane.ReportPath(reportDir, p.ReportPos()),
+		Summary:        sum,
 		StateChangedAt: e.ChangedAt.UTC().Format(time.RFC3339),
 	}
 	if n := p.Note; n != nil {

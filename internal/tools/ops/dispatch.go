@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -56,7 +57,7 @@ func (e *env) dispatchTool() toolkit.Tool {
 			"title":       toolkit.StrProp("タイトル（shell のとき必須。80 字まで、制御文字なし）"),
 			"command":     toolkit.StrProp("1 行目のスラッシュコマンド（改行・制御文字不可）"),
 			"task":        toolkit.StrProp("やることの本文"),
-			"profile":     toolkit.StrProp("profiles.toml のプロファイル名"),
+			"profile":     toolkit.StrProp("profiles.toml のプロファイル名。マージを頼むときだけ merge（共通の条件を付けない）。merge 以外で command が /merge-closeout だと merge_profile_required"),
 			"extra_rules": toolkit.StrArrayProp("追加の条件（各 1 行）"),
 			"note":        toolkit.ObjectProp("一緒に保存するメモ（note_set の set と同じ項目）"),
 			"model":       toolkit.StrProp(modelPropDesc + "。shell のペインを起動するときだけ。idle などの起動済みペインに付けると start_options_not_applicable"),
@@ -139,6 +140,9 @@ func (e *env) checkDispatchArgs(a *dispatchArgs) (render.DispatchInput, error) {
 		if err := e.Safety.CheckLine(*a.Command, config.MaxTextRunes); err != nil {
 			return in, toolkit.WithField(err, "command")
 		}
+		if in.Profile != config.MergeProfile && isMergeCommand(*a.Command) {
+			return in, apperr.New(apperr.MergeProfileRequired, "field", "command")
+		}
 		in.Command = *a.Command
 	}
 	for _, r := range a.ExtraRules {
@@ -152,6 +156,15 @@ func (e *env) checkDispatchArgs(a *dispatchArgs) (render.DispatchInput, error) {
 		}
 	}
 	return in, nil
+}
+
+// mergeCommand はマージを頼むスラッシュコマンド（dotfiles 側の定義。Issue #175）。
+const mergeCommand = "/merge-closeout"
+
+// isMergeCommand は command の先頭のトークンが /merge-closeout か。マージは profile=merge だけが頼める（自動では profile を切り替えない）。
+func isMergeCommand(command string) bool {
+	f := strings.Fields(command)
+	return len(f) > 0 && f[0] == mergeCommand
 }
 
 // dispatchTarget はペインの状態が shell のときだけ必要な cwd・title を検証して返す。

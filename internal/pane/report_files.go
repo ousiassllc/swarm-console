@@ -1,12 +1,15 @@
 package pane
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -14,7 +17,9 @@ import (
 // Lstat はシンボリックリンクを辿らない（P-30。リンク先の有無・更新時刻を見せない）。
 type ReportFS interface {
 	Lstat(path string) (fs.FileInfo, error)
-	ReadFile(path string) ([]byte, error)
+	// ReadHead は最終報告ファイルの先頭を最大 limit バイト読む（要点のパース用）。通常のファイルでなければ（無い・リンク・ディレクトリ）
+	// fs.ErrNotExist を返す。
+	ReadHead(path string, limit int) ([]byte, error)
 	MkdirAll(path string, perm os.FileMode) error
 	Rename(oldPath, newPath string) error
 }
@@ -25,8 +30,42 @@ type OSReportFS struct{}
 // Lstat は os.Lstat（リンクを辿らない）。
 func (OSReportFS) Lstat(path string) (fs.FileInfo, error) { return os.Lstat(path) }
 
-// ReadFile は os.ReadFile。
-func (OSReportFS) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) } //nolint:gosec // 呼び出し側が report_dir 配下の固定形式のパスだけを渡す
+// ReadHead は ReadReportHead（リンクは辿らない。P-30）。
+func (OSReportFS) ReadHead(path string, limit int) ([]byte, error) {
+	data, _, ok, err := ReadReportHead(path, limit)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return data, nil
+}
+
+// ReadReportHead は最終報告ファイルの先頭を最大 limit バイト読み、更新時刻を返す。通常ファイルでなければ（無い・リンク・ディレクトリ）ok=false。
+// エージェントが書く場所なので、リンクをたどって別のファイルを読まない（O_NOFOLLOW。P-30）。FIFO などで固まらないよう O_NONBLOCK で開く。
+func ReadReportHead(path string, limit int) (data []byte, mtime time.Time, ok bool, err error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // report_dir 配下の固定形式のパス
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
+			return nil, time.Time{}, false, nil
+		}
+		return nil, time.Time{}, false, err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, false, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, time.Time{}, false, nil
+	}
+	data, err = io.ReadAll(io.LimitReader(f, int64(limit)))
+	if err != nil {
+		return nil, time.Time{}, false, err
+	}
+	return data, st.ModTime(), true, nil
+}
 
 // MkdirAll は os.MkdirAll。
 func (OSReportFS) MkdirAll(path string, perm os.FileMode) error { return os.MkdirAll(path, perm) }

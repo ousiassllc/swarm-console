@@ -86,10 +86,27 @@ omp が tern の画面（TSP。`capture-pane` が空）を出しているペイ�
 | `session` | string | 任意 |
 
 ```json
-{"exists": true, "path": "/tmp/swarm-console/reports/B4.md", "updated_at": "2026-10-31T22:01:00+09:00", "text": "...", "truncated": false}
+{
+  "exists": true, "path": "/tmp/swarm-console/reports/B4.md", "updated_at": "2026-10-31T22:01:00+09:00", "text": "...", "truncated": false,
+  "summary": {
+    "ok": true,
+    "what_done": "#172 の修正を入れ、PR #174 を出した",
+    "result": "PR #174、head 4eda7cda6d65b8032c3951b2a6c9505108f0a711、CI pass",
+    "ask": "なし",
+    "next": "レビュー待ち",
+    "truncated": false
+  }
+}
 ```
 
-ファイルがなければ `{"exists": false}`。`path` のファイル名は、セッション内の位置ではなく全体の位置から付く（既定セッションは `T1.md`、それ以外の `1:T1` は `1_T1.md`。ER §7）ので、別のセッションのファイルは衝突しない。
+`summary` は、最終報告の先頭にある `## 要点` ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」。書式は [機能要件 FR-R4](../requirements/functional.md)）を読んだもの。JSON のキーは `what_done`（やったこと）・`result`（結果）・`ask`（悠太さんに聞きたいこと）・`next`（次の一手）。`text` は今までどおり全文（20,000 字まで）で、`summary` は `text` と同じ 20,000 字の窓の中だけを読む。
+
+- 各値は 1,000 字まで。超えたら切って `summary.truncated: true`（値は足さない）。
+- 読めなかったときは `"summary": {"ok": false, "error": "<理由>"}` だけで、値は 1 つも入れない（作らない・推測しない）。`error` は固定の語：`missing_block`（`## 要点` が窓の中に無い。窓の外にあるときを含む）・`truncated_block`（ブロックが窓の終わりまで続き、終わりが読めない）・`missing_key`（4 つのキーのどれかが無い）・`malformed_key`（未知のキー・同じキーの重複・`- キー: 値` の形でない行・空の値）。
+- ブロックは `## 要点` の行から、次の空行か次の見出し（`#` で始まる行）まで。行は `- キー: 値`（`*` も、`:` は全角も可）で、キーは 4 つを 1 回ずつ。コードブロックの中の見出しは数えない。
+- 要点は報告ファイルだけから読む。GitHub には問い合わせない。ファイルはシンボリックリンクを辿らずに開く（`O_NOFOLLOW`。P-30）。
+
+ファイルがなければ `{"exists": false}`（`summary` も付かない）。`path` のファイル名は、セッション内の位置ではなく全体の位置から付く（既定セッションは `T1.md`、それ以外の `1:T1` は `1_T1.md`。ER §7）ので、別のセッションのファイルは衝突しない。
 
 ### 5.2 操作する（`/ops` のみ）
 

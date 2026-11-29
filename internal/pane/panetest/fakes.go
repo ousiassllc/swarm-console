@@ -240,15 +240,15 @@ func (m *MemFS) Lstat(p string) (fs.FileInfo, error) {
 	return memInfo{path.Base(p), int64(len(d))}, nil
 }
 
-// ReadFile は内容。
-func (m *MemFS) ReadFile(p string) ([]byte, error) {
+// ReadHead は内容の先頭（最大 max バイト）。
+func (m *MemFS) ReadHead(p string, limit int) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.files[p]
 	if !ok {
 		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
 	}
-	return d, nil
+	return d[:min(len(d), limit)], nil
 }
 
 // MkdirAll はディレクトリを記録する。

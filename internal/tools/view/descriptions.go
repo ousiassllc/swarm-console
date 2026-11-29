@@ -13,7 +13,8 @@ const (
 	descPaneTail = "1 ペインの最後の n 行を、枠線・TODO 表示・ステータス行を取り除いた本文だけで返す。" +
 		"raw=true なら飾りも残す。unknown のペインは飾りの除去をしない。"
 	descAskCard    = "ペインの質問カード（質問・選択肢・カーソル・自由入力の可否）を返す。質問中でなければ {\"asking\":false}。"
-	descReportRead = "ペインの最終報告ファイル（<位置>.md）を読む。ファイルがなければ {\"exists\":false}。"
+	descReportRead = "ペインの最終報告ファイル（<位置>.md）を読む。ファイルがなければ {\"exists\":false}。" +
+		"あれば、先頭の「## 要点」ブロックを読んだ summary（ok・what_done・result・ask・next・truncated。読めなければ ok: false と error）も返す。"
 	descHostStatus = "サーバーの負荷・CPU 数・CPU 使用率・メモリ・スワップ・ディスク（使用率つき）・tmux セッションの有無・" +
 		"エージェント種別ごとのペイン数・稼働時間と、使用状況（usage）・omp の新しい版の確認（omp）・" +
 		"Nefos Hub の新しい版の確認の結果と自己更新の状況（update）を返す。"

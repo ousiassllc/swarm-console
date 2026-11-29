@@ -78,11 +78,14 @@ func New(t *testing.T) *Fixture {
 	return f
 }
 
-// DefaultProfiles は fix プロファイルを持つ profiles。
+// DefaultProfiles は fix と merge（共通の条件を付けない）のプロファイルを持つ profiles。
 func DefaultProfiles() *config.Profiles {
 	return &config.Profiles{
-		Common:   []string{"報告は {report_path} に書く"},
-		Profiles: map[string]config.Profile{"fix": {Name: "fix", Rules: []string{"小さく直す"}}},
+		Common: []string{"報告は {report_path} に書く"},
+		Profiles: map[string]config.Profile{
+			"fix":   {Name: "fix", Rules: []string{"小さく直す"}},
+			"merge": {Name: "merge", Rules: []string{"マージだけする。報告は {report_path} に書く"}, NoCommon: true},
+		},
 	}
 }
 

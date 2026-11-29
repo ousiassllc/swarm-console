@@ -117,8 +117,9 @@ erDiagram
     PROFILE ||--o{ RULE : "rules"
 
     PROFILE {
-        string name PK "sweep | fix | investigate（追加可）"
-        array rules "共通の条件に足す条件"
+        string name PK "sweep | fix | investigate | merge（追加可）"
+        bool inherit_common "既定 true。false なら共通の条件を付けない"
+        array rules "共通の条件に足す条件（inherit_common = false ならこれだけ）"
     }
     RULE {
         string text "1 行。{report_path} が使える"
@@ -137,7 +138,7 @@ rules = [
   "トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
   "オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
   "CI が緑になったら止める。",
-  "最終報告（PR・head・CI・Issue 番号・残りの判断）を {report_path} にも書く。",
+  "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
 ]
 
 [profile.sweep]
@@ -151,22 +152,52 @@ rules = [
   "調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。",
   "分かったこと・根拠・残りの判断を報告する。",
 ]
+
+# マージだけを頼む profile（Issue #175）。共通の条件を付けない。
+[profile.merge]
+inherit_common = false
+rules = [
+  "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。",
+  "`pr` と `head`（40 桁の完全 SHA）は必須。短い SHA は受け付けない。",
+  "マージする前に、PR の head が指定された SHA と一致し、CI が緑で、マージ可能（CLEAN）なことを確かめる。1 つでも違えばマージせず、理由を報告して止まる。",
+  "`--delete-branch` は付けない。リモートブランチは消さない。",
+  "close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない。それ以外を閉じようとしたら、何も続けず止まって報告する。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
+  "リリース・タグ・デプロイを手で起こさない。",
+  "マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
+  "トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
+  "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
+]
 ```
+
+組み込みの初期値の正本は `internal/config/profiles.default.toml` の 1 つだけ（`[profile.merge]` もここ。コード側に文面を重複して持たない）。
 
 | 検証 | 内容 |
 |------|------|
-| 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可） |
+| 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可）。`merge` は必須にしない（Issue #175） |
+| `merge` | `profiles.toml` に `[profile.merge]` が無ければ、組み込みの `merge`（上記の初期値）を使う。書いてあればそれを使う（組み込みで上書きしない） |
 | 規則 | 各 `rules` は空でない 1 行の文字列（改行不可）。プレースホルダーは `{report_path}` だけ。他の `{...}` は起動時エラー |
+| `inherit_common` | 任意の bool（既定 `true`）。`true` を省略した今までの `profiles.toml` はそのまま動く。bool 以外（文字列・数値）・綴り違いなどの未知のキーは起動時エラー。`common` には書けない（未知のキー） |
+| 必須条件 | `inherit_common = false` の profile（`merge` を含む）は、`rules` に次の 2 つの条件が無ければ起動時エラー（警告ではない。FR-DIS-3） |
 | 不在 | ファイルが無ければ、上記の初期値を組み込みで使う |
+
+`inherit_common = false` の必須条件の判定基準（固定の部分一致。組み込みの `merge` の文面と同じ語を使う。`internal/config/profiles.go`）：
+
+| 条件 | 判定（`rules` のうち 1 つの rule が、次の語をすべて含む） |
+|------|------------------------------------------------------|
+| 秘密を書かない | 「秘密」と「書かない」 |
+| 最終報告（`## 要点` ブロックの指定） | `{report_path}`・「## 要点」・要点の 4 つのキー（「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）の全部 |
+
+根拠：言い回しの違いを解釈する判定（自然言語の理解）はサーバーに持たせず、組み込み文面の語を固定の基準にして、テストで固定する（`profiles_test.go`）。語は 1 つの rule の中でそろえるので、別々の rule に散らした語の寄せ集めでは通らず、関係の無い rule に偶然現れた語で通ることもない。共通の条件を付ける profile（既定）には適用しないので、通常のカスタム profile は誤検出で壊れない。
 
 ## 7. 最終報告ファイル
 
 | 項目 | 内容 |
 |------|------|
 | パス | `<report_dir>/<位置>.md`（`<位置>` はセッション内の位置ではなく全体の位置。既定セッションは `T1`、それ以外は `1:T1`。位置の `:`・`/`・`\` はすべて `_`。`/`・`\` はパスの外へ出さないため。例 `work:B2` → `work_B2.md`、`1:T1` → `1_T1.md`、`a/b:T1` → `a_b_T1.md`）。別のセッションの `T1` と衝突しない（FR-SESS-7・P-82） |
-| 書き手 | エージェント（指示文の最後の条件で書かせる）。サーバーは読むだけ（`report_read`）。置き場は起動時に検査する（`report_dir` が自分の uid 所有の 0700 のフォルダ（リンクでない）で、親フォルダも他人が差し替えられないこと。違えば起動拒否。§5・P-122） |
+| 書き手 | エージェント（指示文の最後の条件で、先頭に `## 要点` ブロックを置いて書かせる。Issue #176）。サーバーは読むだけ（`report_read`、と `pane.idle_report` の件を作るときの要点のパース。どちらも `O_NOFOLLOW`）。置き場は起動時に検査する（`report_dir` が自分の uid 所有の 0700 のフォルダ（リンクでない）で、親フォルダも他人が差し替えられないこと。違えば起動拒否。§5・P-122） |
 | 移動 | `dispatch`・`pane_close` が古いファイルを `<report_dir>/archive/<位置>-<unix 秒>.md` へ移す（サーバーが書く唯一の操作）。アーカイブ名の `<位置>` も上のパスと同じ規則（`:`・`/`・`\` → `_`。例 `a_b_T1-1730000000.md`） |
 | 読み取り上限 | 20,000 字。超えたら先頭から切って `truncated: true` |
+| 要点（`## 要点`） | 先頭の 20,000 字の窓の中にあるブロックだけをパースする（FR-R4）。`report_read` は読むたびに、`pane.idle_report` は件を作るとき（enqueue）に 1 回だけパースして `summary` を作る（本文は台帳にバイト列で固定。FR-STATE-2）。全文は返さない・送らない。GitHub には問い合わせない |
 | 存在判定 | 通常ファイルがあれば `report_exists: true`。空ファイルは存在扱い。シンボリックリンクは辿らず「無し」（P-30） |
 
 ## 8. 自己更新のファイル
@@ -221,7 +252,7 @@ rules = [
   "outbox": {
     "evt_0123456789abcdef0123456789abcdef": {
       "event_id": "evt_0123456789abcdef0123456789abcdef",
-      "payload": {"event": "pane.idle_report", "event_id": "evt_0123456789abcdef0123456789abcdef", "…": "FR-STATE-3 の本文そのもの"},
+      "payload": {"event": "pane.idle_report", "event_id": "evt_0123456789abcdef0123456789abcdef", "…": "FR-STATE-3 の本文そのもの（summary を含む）"},
       "attempts": 1
     },
     "evt_fedcba9876543210fedcba9876543210": {

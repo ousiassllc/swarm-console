@@ -69,9 +69,9 @@ func (f *fakeFS) Lstat(p string) (fs.FileInfo, error) {
 	}
 	return fakeInfo{filepath.Base(p), rf}, nil
 }
-func (*fakeFS) ReadFile(string) ([]byte, error)    { return nil, fs.ErrNotExist }
-func (*fakeFS) MkdirAll(string, os.FileMode) error { return nil }
-func (*fakeFS) Rename(string, string) error        { return nil }
+func (*fakeFS) ReadHead(string, int) ([]byte, error) { return nil, nil } // 要点ブロックの無い報告（要点の検証は webhooktests の実ファイル）
+func (*fakeFS) MkdirAll(string, os.FileMode) error   { return nil }
+func (*fakeFS) Rename(string, string) error          { return nil }
 
 // hit は受け手が受けた POST 1 回分。
 type hit struct {

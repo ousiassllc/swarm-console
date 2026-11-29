@@ -44,8 +44,8 @@ erDiagram
     PANE_NOTE ||--o| HISTORY_ENTRY : "pane_close で移る"
     HISTORY_ENTRY ||--o{ NOTE_LOG : "log を持ち越す"
 
-    PROFILE ||--o{ RULE : "rules"
-    DISPATCH ||--|| PROFILE : "profile を選ぶ"
+    PROFILE ||--o{ RULE : "rules（inherit_common = false なら共通を付けずこれだけ）"
+    DISPATCH ||--|| PROFILE : "profile を選ぶ（merge は組み込み）"
     DISPATCH ||--o| PANE_NOTE : "note を保存"
 ```
 
@@ -268,3 +268,4 @@ erDiagram
 | 1.27 | 2026-11-22 | ファイル一覧の最終報告の権限欄、§5 `config.toml` の検証表に `report_dir` の検査の行、§7 の書き手に、`report_dir` の起動時検査（自分の uid 所有・フォルダ・リンクでない・親フォルダの持ち主／書き込み権／リンクも根へ向かって検査。違えば起動拒否、権限だけなら 0700 に直す）を追加（#128 で入った実装を #137 で親フォルダへ広げた。P-122） | Issue #128・#137・#140 |
 | 1.28 | 2026-11-22 | §5 `config.toml`（er-config.md）：`report_dir` は `/tmp/swarm-console` の下だけ（P-123）、親フォルダの検査はグループ書き込みを gid == uid のときだけ許す（gid != uid の 0775 は拒否。P-122）。NFR-SEC-20 を参照に足す | Issue #136・#143・#144 |
 | 1.29 | 2026-11-28 | §5 `config.toml`（er-config.md）：`update_check_interval` の既定を `24h` から `6h` にした変更（1f45e3a）を改訂履歴に補う。本文は変えない | Issue #79（記録の補完は Issue #163） |
+| 1.30 | 2026-11-29 | §6 `profiles.toml`（er-config.md）：ER 図の PROFILE に `inherit_common`、初期値の toml に `[profile.merge]`（`inherit_common = false`）と共通の条件 8（`## 要点` ブロックの指定）、検証表に `merge` は必須にせず無ければ組み込みを使うこと・`inherit_common` の検証・`inherit_common = false` の必須条件の判定基準を追加。§7 最終報告ファイル：書き手の条件（先頭に `## 要点`）と、件を作るとき・`report_read` での要点のパース、§9 の `payload` に `summary` が入ること | Issue #175・#176 |

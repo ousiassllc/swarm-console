@@ -19,7 +19,7 @@
 | `text` | string | `file`・`task` がなければ必須 | 8000 字まで。許可する制御文字は `\n`・`\t` のみ。そのままの文を貼る（今までの使い方。組み立てない） |
 | `file` | string | `text`・`task` がなければ必須 | サーバー上のファイル。`file_roots` の下、UTF-8 で 8000 字まで |
 | `task` | string | `text`・`file` がなければ必須 | 作業中に足す追加の指示の本文。`dispatch` と同じ形に組み立てて貼る（下の「追加の指示の組み立て」）。`profile` が必須 |
-| `profile` | string | `task` のとき必須 | `profiles.toml` のプロファイル名（`dispatch` と同じ。未知は `invalid_args`）。`task` なしで指定すると `invalid_args`（`details.field` は `task`） |
+| `profile` | string | `task` のとき必須 | `profiles.toml` のプロファイル名（`dispatch` と同じ。未知は `invalid_args`）。`merge`（マージを頼む profile）は受け付けず `invalid_args`（`details.field` は `profile`。使えるのは `dispatch` と `dispatch_task` だけ。Issue #175）。`task` なしで指定すると `invalid_args`（`details.field` は `task`） |
 | `extra_rules` | string[] | 任意（`task` のときだけ） | 追加の条件（各 1 行。`dispatch` と同じ検証）。`task` なしで指定すると `invalid_args` |
 
 `text`・`file`・`task` は 1 つだけ指定する（2 つ以上、またはどれも無ければ `invalid_args`）。

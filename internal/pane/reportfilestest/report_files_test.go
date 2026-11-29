@@ -1,6 +1,8 @@
 package reportfilestest
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,5 +87,25 @@ func TestReportExistsDoesNotFollowSymlink(t *testing.T) {
 	}
 	if fi, err := os.Lstat(filepath.Join(dir, "archive", "T2-1700000000-1.md")); err != nil || !fi.Mode().IsRegular() {
 		t.Fatalf("リンクを上書きせず -1 に移るはず: %v", err)
+	}
+}
+
+// ReadHead は先頭だけを読み、リンク・ディレクトリ・無いファイルは fs.ErrNotExist（P-30。要点のパースの O_NOFOLLOW）。
+func TestOSReportFSReadHead(t *testing.T) {
+	dir := t.TempDir()
+	fsys := pane.OSReportFS{}
+	if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fsys.ReadHead(filepath.Join(dir, "a.md"), 4); err != nil || string(got) != "0123" {
+		t.Errorf("先頭 4 バイト = %q, %v", got, err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "a.md"), filepath.Join(dir, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"link.md", "none.md", "."} {
+		if _, err := fsys.ReadHead(filepath.Join(dir, name), 4); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: err = %v, want ErrNotExist", name, err)
+		}
 	}
 }

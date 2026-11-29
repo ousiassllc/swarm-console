@@ -3,17 +3,14 @@ package view
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
-	"os"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -21,7 +18,7 @@ import (
 const (
 	tailDefaultLines = 30
 	tailMaxLines     = 200
-	reportReadMax    = 20000
+	reportReadMax    = reportsummary.WindowRunes
 )
 
 type paneTailArgs struct {
@@ -133,6 +130,8 @@ type reportReadJSON struct {
 	UpdatedAt string `json:"updated_at"`
 	Text      string `json:"text"`
 	Truncated bool   `json:"truncated"`
+	// Summary は先頭の「## 要点」ブロックの要点（FR-R4）。text の窓（reportReadMax 字）の中だけを読み、読めなければ {ok:false,error}。
+	Summary reportsummary.Summary `json:"summary"`
 }
 
 func (e *env) reportReadTool() toolkit.Tool {
@@ -162,7 +161,7 @@ func (e *env) reportRead(ctx context.Context, c auth.Client, raw json.RawMessage
 	if !ok {
 		return toolkit.Result{Text: `{"exists":false}`}, nil
 	}
-	out := reportReadJSON{Exists: true, Path: path, UpdatedAt: mtime.Format(time.RFC3339)}
+	out := reportReadJSON{Exists: true, Path: path, UpdatedAt: mtime.Format(time.RFC3339), Summary: reportsummary.Parse(text)}
 	if utf8.RuneCountInString(text) > reportReadMax {
 		text, out.Truncated = string([]rune(text)[:reportReadMax]), true
 	}
@@ -170,28 +169,12 @@ func (e *env) reportRead(ctx context.Context, c auth.Client, raw json.RawMessage
 	return toolkit.MarshalResult(out)
 }
 
-// readReportFile は最終報告ファイルを読む。通常ファイルでなければ（無い・リンク・ディレクトリ）ok=false。
-// エージェントが書く場所なので、リンクをたどって別のファイルを読まない（O_NOFOLLOW）。
+// readReportFile は最終報告ファイルを読む。通常ファイルでなければ（無い・リンク・ディレクトリ）ok=false（pane.ReadReportHead）。
 func readReportFile(path string) (text string, mtime time.Time, ok bool, err error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // report_dir 配下の固定形式のパス
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
-			return "", time.Time{}, false, nil
-		}
-		return "", time.Time{}, false, err
-	}
-	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		return "", time.Time{}, false, err
-	}
-	if !st.Mode().IsRegular() {
-		return "", time.Time{}, false, nil
-	}
 	// 1 字は UTF-8 で最大 4 バイト。上限字数ぶん＋1 字だけ読めば切り詰めの判定ができる。
-	data, err := io.ReadAll(io.LimitReader(f, (reportReadMax+1)*utf8.UTFMax))
-	if err != nil {
+	data, mtime, ok, err := pane.ReadReportHead(path, reportsummary.WindowBytes)
+	if err != nil || !ok {
 		return "", time.Time{}, false, err
 	}
-	return strings.ToValidUTF8(string(data), "\uFFFD"), st.ModTime(), true, nil
+	return strings.ToValidUTF8(string(data), "\uFFFD"), mtime, true, nil
 }
