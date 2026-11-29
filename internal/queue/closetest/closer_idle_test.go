@@ -30,28 +30,77 @@ func TestAutoCloseIdleBoundary(t *testing.T) {
 	}
 }
 
-// idle の間に working へ戻ったら数え直す（working の前の idle は数えない）。
-func TestAutoCloseIdleResetsWhenWorkingAgain(t *testing.T) {
+// idle に戻ったあとで作業中（working・asking・stalled）になったペインは、対象から外す（新しく始めた作業を、前の依頼の完了とみなして閉じない）。
+// 作業が終わって idle に戻っても、前の依頼の対象には戻らず、閉じない。次に dispatch_task が受理した依頼が新しい対象になる。
+func TestAutoCloseTargetDroppedWhenPaneBusyAgain(t *testing.T) {
+	for _, busy := range []agent.State{agent.StateWorking, agent.StateAsking, agent.StateStalled} {
+		t.Run(string(busy), func(t *testing.T) {
+			g := newCloseRig(t)
+			g.finish(t)
+			g.setState(finishedAt, agent.StateIdle)
+			g.pass(t)
+			g.setState(finishedAt+4*time.Minute, agent.StateIdle)
+			g.pass(t)
+			if len(g.Targets(g.Reg.get())) != 1 {
+				t.Fatal("idle に戻ったのに対象になっていない")
+			}
+			g.setState(finishedAt+4*time.Minute+time.Second, busy) // 続きの作業を始めた
+			if got := g.Targets(g.Reg.get()); len(got) != 0 {
+				t.Fatalf("%s になったのに対象に残っている: %+v", busy, got)
+			}
+			g.pass(t)
+			g.reopen(t) // 外れたことは queue.json にも書かれている
+			if got := g.Targets(g.Reg.get()); len(got) != 0 {
+				t.Fatalf("再起動のあとに対象が戻った: %+v", got)
+			}
+			// 作業が終わって idle に戻り、4 条件が揃って見えても、前の依頼は閉じない。
+			g.setState(finishedAt+10*time.Minute, agent.StateIdle)
+			g.pass(t)
+			g.setState(finishedAt+10*time.Minute+queue.IdleWindow, agent.StateIdle)
+			g.pass(t)
+			if g.cl.count() != 0 || len(g.Targets(g.Reg.get())) != 0 {
+				t.Fatal("作業中になって外れた対象を閉じた・対象に戻した")
+			}
+		})
+	}
+}
+
+// 作業中になって外れたあと、dispatch_task が受理した依頼は新しい対象になり、その完了で閉じる。
+func TestAutoCloseNewAcceptanceAfterBusyBecomesTarget(t *testing.T) {
 	g := newCloseRig(t)
 	g.finish(t)
 	g.setState(finishedAt, agent.StateIdle)
 	g.pass(t)
-	g.setState(finishedAt+4*time.Minute, agent.StateIdle)
-	g.pass(t)
-	g.setState(finishedAt+4*time.Minute+time.Second, agent.StateWorking) // 続きを始めた
-	g.pass(t)
-	restart := finishedAt + 4*time.Minute + 10*time.Second
-	g.setState(restart, agent.StateIdle)
-	g.pass(t)
-	g.setState(restart+queue.IdleWindow-time.Second, agent.StateIdle) // 最初の idle からは 9 分あるが、数え直しなので足りない
-	g.pass(t)
-	if g.cl.count() != 0 {
-		t.Fatal("working をはさんだのに、前の idle から数えて閉じた")
+	g.setState(finishedAt+time.Minute, agent.StateWorking)
+	if len(g.Targets(g.Reg.get())) != 0 {
+		t.Fatal("working で外れていない")
 	}
-	g.setState(restart+queue.IdleWindow, agent.StateIdle)
+	g.setState(finishedAt+2*time.Minute, agent.StateIdle)
+	g.entry = entry("issue-sweep", 173)
+	g.accept(t) // idle の T1 に次の依頼が流れて受理される
+	g.finish(t)
+	g.setState(finishedAt, agent.StateIdle)
+	g.pass(t)
+	got := g.Targets(g.Reg.get())
+	if len(got) != 1 || !got[0].AcceptedAt.Equal(g.accepted) {
+		t.Fatalf("新しい受理が対象になっていない: %+v", got)
+	}
+	g.setState(finishedAt+queue.IdleWindow, agent.StateIdle)
 	g.pass(t)
 	if g.cl.count() != 1 {
-		t.Fatal("数え直して 5 分たったのに閉じない")
+		t.Fatal("新しい依頼の完了で閉じない")
+	}
+}
+
+// unknown（判定できない）では対象を外さない。idle の数え直しだけになる。
+func TestAutoCloseUnknownKeepsTarget(t *testing.T) {
+	g := newCloseRig(t)
+	g.finish(t)
+	g.setState(finishedAt, agent.StateIdle)
+	g.pass(t)
+	g.setState(finishedAt+time.Minute, agent.StateUnknown)
+	if len(g.Targets(g.Reg.get())) != 1 {
+		t.Fatal("unknown で対象を外した")
 	}
 }
 

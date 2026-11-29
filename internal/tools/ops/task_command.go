@@ -2,6 +2,7 @@ package ops
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,10 +71,7 @@ func (e *env) buildIssues(a *taskArgs, en *queue.Entry) error {
 		tags[i] = "#" + strconv.Itoa(n)
 	}
 	en.Issues = slices.Clone(a.Issues)
-	flags, err := leadingFlags(deref(a.Comment))
-	if err != nil {
-		return err
-	}
+	flags := leadingFlags(deref(a.Comment))
 	parts := append([]string{"/" + en.Skill}, tags...)
 	parts = append(parts, flags...)
 	if en.Base != "" {
@@ -121,10 +119,22 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry) error {
 	return nil
 }
 
-// leadingFlags は comment の先頭に並んだ値なしのフラグ（--single-pr など）を取り出す。
+// baseFlagRE は単語として現れる --base / --base=（前後が英数字・_・- でない。--baseline や --base-dir には当たらない）。
+var baseFlagRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])--base(?:$|[^A-Za-z0-9_-])`)
+
+// rejectBaseInComment は comment のどこかに --base（--base=）があれば invalid_args（field=comment）にする。
+// ベースは base 引数だけで渡す（command に付く --base と二重にならない）。
+func rejectBaseInComment(comment string) error {
+	if baseFlagRE.MatchString(comment) {
+		return toolkit.InvalidArg("comment")
+	}
+	return nil
+}
+
+// leadingFlags は comment の先頭に並んだ値なしのフラグ（--single-pr など）を、maxCommentFlags 個まで取り出す。
 // フラグは「--」＋小文字英数字とハイフンで、直後が行末・空白・ASCII 以外の字のときだけ（--a=b や --a_b は止まる）。
-// 取り出したフラグも comment 全文も、そのまま末尾の条件に残る。--base は base 引数で渡すので comment には書けない。
-func leadingFlags(comment string) ([]string, error) {
+// 取り出したフラグも comment 全文も、そのまま末尾の条件に残る。
+func leadingFlags(comment string) []string {
 	var flags []string
 	rest := comment
 	for len(flags) < maxCommentFlags {
@@ -136,14 +146,10 @@ func leadingFlags(comment string) ([]string, error) {
 		if r, _ := utf8.DecodeRuneInString(rest[end:]); end < len(rest) && !unicode.IsSpace(r) && r < utf8.RuneSelf {
 			break
 		}
-		flag := rest[m[2]:end]
-		if flag == "--base" {
-			return nil, toolkit.InvalidArg("comment")
-		}
-		flags = append(flags, flag)
+		flags = append(flags, rest[m[2]:end])
 		rest = rest[end:]
 	}
-	return flags, nil
+	return flags
 }
 
 func deref(p *string) string {

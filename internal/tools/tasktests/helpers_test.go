@@ -57,6 +57,32 @@ func (r *reg) setState(id string, st agent.State) {
 	r.snap = &next
 }
 
+// setCwd は全ペインの作業フォルダを cwd にした新しいスナップショットに差し替える。
+func (r *reg) setCwd(cwd string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := *r.snap
+	next.Panes = append([]pane.PaneState(nil), r.snap.Panes...)
+	for i := range next.Panes {
+		next.Panes[i].Cwd = cwd
+	}
+	r.snap = &next
+}
+
+// setPaneCwd は id のペインの作業フォルダだけを変えた新しいスナップショットに差し替える。
+func (r *reg) setPaneCwd(id, cwd string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := *r.snap
+	next.Panes = append([]pane.PaneState(nil), r.snap.Panes...)
+	for i := range next.Panes {
+		if next.Panes[i].ID == id {
+			next.Panes[i].Cwd = cwd
+		}
+	}
+	r.snap = &next
+}
+
 // rec は pane.Ops のうち Dispatch だけを記録する（ペインごとの回数と引数）。同時に呼ばれても安全。
 type rec struct {
 	toolstest.Ops
@@ -143,6 +169,10 @@ func newEnv(t *testing.T, states map[string]agent.State) *env {
 	if err := os.Mkdir(cwd, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if cwd, err = filepath.EvalSymlinks(cwd); err != nil {
+		t.Fatal(err)
+	}
+	r.setCwd(cwd) // idle のペインは、いまの作業フォルダが依頼の cwd と同じときだけ空き
 	return &env{Fixture: f, reg: r, ops: ops, cwd: cwd}
 }
 

@@ -18,13 +18,22 @@ import (
 const queueComment = "COMMENT-全文-ここは webhook に出さない"
 
 // writeQueue は home の queue.json に、repo の issue-sweep（comment つき）の waiting を 1 件置く（前回から残った待ち）。
+// 依頼の cwd は、擬似エージェントのペインの作業フォルダ（テストを動かしているフォルダ。tmux はここで起動する）にする。
+// idle のペインは、作業フォルダが依頼の cwd と同じときだけ空きになる。
 func writeQueue(t *testing.T, home string) string {
 	t.Helper()
 	id := "q_" + strings.Repeat("1", 32)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wd, err = filepath.EvalSymlinks(wd); err != nil {
+		t.Fatal(err)
+	}
 	entry := queue.Entry{
 		ID: id, QueuedAt: time.Now().Add(-time.Hour).UTC(), State: queue.StateWaiting, Session: "0", Repo: "ousiassllc/swarm-console",
 		Skill: "issue-sweep", Issues: []int{172}, Title: "swarm-console issue-sweep #172", Comment: queueComment,
-		Agent: "omp", Cwd: home, Profile: "sweep", Command: "/issue-sweep #172", Task: "task " + queueComment,
+		Agent: "omp", Cwd: wd, Profile: "sweep", Command: "/issue-sweep #172", Task: "task " + queueComment,
 	}
 	body, err := json.Marshal(map[string]any{"version": 1, "entries": []queue.Entry{entry}, "active": []any{}})
 	if err != nil {

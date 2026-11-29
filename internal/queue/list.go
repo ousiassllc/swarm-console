@@ -45,15 +45,16 @@ func (s *Scheduler) Get(id string, visible func(session string) bool) (Listed, e
 }
 
 // CancelResult は Cancel の結果。Canceled が false のとき、State は消せなかった理由の状態
-// （starting・failed・作業中は working）、Pane は starting・作業中のペインの位置。
+// （starting・作業中は working）、Pane は予約中・作業中のペインの位置。
 type CancelResult struct {
 	Canceled bool
 	State    string
 	Pane     string
 }
 
-// Cancel は waiting の依頼だけを消す。starting・作業中（ペインが working など）・failed は消さず、
-// Canceled: false と Pane を返す（動いている omp には何も送らない。Esc も送らない）。
+// Cancel は waiting と failed の依頼を消す（failed を消すと、その重複の鍵はすぐ外れる。消していない failed は 7 日残る）。
+// starting・作業中（ペインが working・asking・stalled の受理済み）は消さず、Canceled: false と Pane を返す
+// （動いている omp には何も送らない。Esc も送らない）。
 // 無い・session が許可外は not_found。
 func (s *Scheduler) Cancel(ctx context.Context, id string, visible func(session string) bool) (CancelResult, error) {
 	snap, err := s.panes.Current(ctx)
@@ -64,7 +65,7 @@ func (s *Scheduler) Cancel(ctx context.Context, id string, visible func(session 
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
 	if e, i := s.entryLocked(id); e != nil && visible(e.Session) {
-		if e.State != StateWaiting {
+		if e.State == StateStarting {
 			return CancelResult{State: string(e.State), Pane: e.PanePos}, nil
 		}
 		s.removeLocked(i)

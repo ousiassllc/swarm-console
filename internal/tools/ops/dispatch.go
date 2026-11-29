@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -167,10 +168,10 @@ func (e *env) checkDispatchArgs(a *dispatchArgs) (render.DispatchInput, error) {
 // mergeCommand はマージを頼むスラッシュコマンド（dotfiles 側の定義。Issue #175）。
 const mergeCommand = "/merge-closeout"
 
-// isMergeCommand は command の先頭のトークンが /merge-closeout か。マージは profile=merge だけが頼める（自動では profile を切り替えない）。
+// isMergeCommand は command を空白で区切ったトークンのどれかが /merge-closeout か。マージは profile=merge だけが頼める（自動では profile を切り替えない）。
+// task・extra_rules の本文は見ない。
 func isMergeCommand(command string) bool {
-	f := strings.Fields(command)
-	return len(f) > 0 && f[0] == mergeCommand
+	return slices.Contains(strings.Fields(command), mergeCommand)
 }
 
 // dispatchTarget はペインの状態が shell のときだけ必要な cwd・title を検証して返す。

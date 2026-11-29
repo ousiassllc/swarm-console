@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -100,7 +101,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 		if e.State != StateWaiting {
 			continue
 		}
-		p := s.freePaneLocked(snap, e.Session, e.Agent)
+		p := s.freePaneLocked(snap, e.Session, e.Agent, e.Cwd)
 		if p == nil {
 			continue
 		}
@@ -122,19 +123,24 @@ func (s *Scheduler) undoClaimLocked(c *Claim) {
 }
 
 // freePaneLocked は session のペインを位置順（T1→T2→…→B4）に見て、最初の空きを返す。無ければ nil。
-// 空きは shell と idle（idle は agentName のエージェントが起動しているものだけ。shell と idle は区別しない）で、
-// 予約中・受理済みで作業中のものは除く。
-func (s *Scheduler) freePaneLocked(snap *pane.Snapshot, session, agentName string) *pane.PaneState {
+// 空きは shell と idle（shell と idle は区別しない）で、予約中・受理済みで作業中のものは除く。
+// idle は agentName のエージェントが起動していて、いまの作業フォルダが cwd と同じものだけ（違うペインは選ばず、次の空きへ）。
+func (s *Scheduler) freePaneLocked(snap *pane.Snapshot, session, agentName, cwd string) *pane.PaneState {
 	for i := range snap.Panes {
 		p := &snap.Panes[i]
 		if p.Session != session || s.busyLocked(p.ID) {
 			continue
 		}
-		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == agentName) {
+		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == agentName && sameDir(p.Cwd, cwd)) {
 			return p
 		}
 	}
 	return nil
+}
+
+// sameDir は 2 つの絶対パスが同じ場所か（字面を Clean して比べる。空は一致しない。リンクの解決はしない：cwd は検証のときに解決済みで、tmux は実パスを返す）。
+func sameDir(a, b string) bool {
+	return a != "" && b != "" && filepath.Clean(a) == filepath.Clean(b)
 }
 
 // busyLocked は id のペインが予約中、または受理済みで作業中として記録されているか。

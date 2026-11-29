@@ -97,8 +97,6 @@ func TestIssueSweepCommandFromIssuesCommentAndBase(t *testing.T) {
 			t.Errorf("comment %q: command = %q, want %q", comment, got, wantCmd)
 		}
 	}
-	_, err := e.call(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1],"comment":"--base evil"`))
-	wantErr(t, err, apperr.InvalidArgs)
 }
 
 // 同じ skill+issues+comment+pane なら、条件ブロックは通常の dispatch と同じ順（共通 → profile → extra）で、全文が一致する。

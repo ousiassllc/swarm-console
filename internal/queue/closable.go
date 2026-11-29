@@ -50,6 +50,7 @@ func (s *Scheduler) dropClosableLocked(paneID string) {
 }
 
 // pruneClosableLocked は自動クローズの対象のうち、閉じるものが無くなった（shell に戻った・ペインが消えた・エージェントが無くなった）、
+// ペインが idle 以外の作業（working・asking・stalled）になった（新しい作業を始めたペインは閉じない。次に dispatch_task が受理するまで対象に戻らない）、
 // または別のペイン（tmux サーバーの再起動・エージェントの起動し直し）になったものを外す。変わったら true。
 // ペインの一覧が空のスナップショットは、tmux に繋がらなかっただけかもしれないので、消えたとは見ない。
 func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
@@ -63,6 +64,8 @@ func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
 		case !ok:
 			return len(snap.Panes) > 0
 		case p.State == agent.StateShell || p.Agent == "":
+			return true
+		case p.State == agent.StateWorking || p.State == agent.StateAsking || p.State == agent.StateStalled:
 			return true
 		case snap.ServerStart != "" && snap.ServerStart != c.ServerStart:
 			return true

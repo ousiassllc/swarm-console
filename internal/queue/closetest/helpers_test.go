@@ -92,7 +92,7 @@ func layout(session string, states map[string]agent.State) *pane.Snapshot {
 			if st == agent.StateShell {
 				ag = ""
 			}
-			ps = append(ps, pane.PaneState{ID: "%" + string(rune('0'+id)), Pos: pos, Session: session, State: st, Agent: ag})
+			ps = append(ps, pane.PaneState{ID: "%" + string(rune('0'+id)), Pos: pos, Session: session, State: st, Agent: ag, Cwd: "/w"})
 			id++
 		}
 	}

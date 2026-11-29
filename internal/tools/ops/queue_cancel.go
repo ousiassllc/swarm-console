@@ -13,8 +13,8 @@ type queueCancelArgs struct {
 	QueueID *string `json:"queue_id"`
 }
 
-// queueCancelJSON は queue_cancel の応答。消せたら ok: true・canceled: true。
-// 消さなかったときは ok: false・canceled: false に、いまの state（starting・failed・作業中は working）と、ペインがあれば pane。
+// queueCancelJSON は queue_cancel の応答。消せたら（waiting・failed）ok: true・canceled: true。
+// 消さなかったときは ok: false・canceled: false に、いまの state（starting・作業中は working）と、ペインがあれば pane。
 type queueCancelJSON struct {
 	OK       bool   `json:"ok"`
 	Canceled bool   `json:"canceled"`

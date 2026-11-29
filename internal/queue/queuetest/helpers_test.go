@@ -53,6 +53,20 @@ func (r *panes) set(at time.Time, states map[string]agent.State) {
 	r.snap = &next
 }
 
+// edit は pos のペインを fn で書き換える（時刻は変えない）。
+func (r *panes) edit(pos string, fn func(*pane.PaneState)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := *r.snap
+	next.Panes = append([]pane.PaneState(nil), r.snap.Panes...)
+	for i := range next.Panes {
+		if next.Panes[i].Pos == pos {
+			fn(&next.Panes[i])
+		}
+	}
+	r.snap = &next
+}
+
 // layout は T1..T4・B1..B4 を上段・下段に並べた位置順（T1→B4）のペイン。states に無い位置は working。
 func layout(session string, states map[string]agent.State) *pane.Snapshot {
 	var ps []pane.PaneState
@@ -68,7 +82,7 @@ func layout(session string, states map[string]agent.State) *pane.Snapshot {
 			if st == agent.StateShell {
 				ag = ""
 			}
-			ps = append(ps, pane.PaneState{ID: "%" + string(rune('0'+id)), Pos: pos, Session: session, State: st, Agent: ag})
+			ps = append(ps, pane.PaneState{ID: "%" + string(rune('0'+id)), Pos: pos, Session: session, State: st, Agent: ag, Cwd: "/w"})
 			id++
 		}
 	}

@@ -115,7 +115,7 @@ func (s *Scheduler) Claimable(snap *pane.Snapshot) bool {
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
 	for _, e := range s.entries {
-		if e.State == StateWaiting && s.freePaneLocked(snap, e.Session, e.Agent) != nil {
+		if e.State == StateWaiting && s.freePaneLocked(snap, e.Session, e.Agent, e.Cwd) != nil {
 			return true
 		}
 	}

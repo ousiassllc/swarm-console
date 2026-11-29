@@ -10,7 +10,6 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
-	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -165,20 +164,6 @@ func TestQueueCancelPerState(t *testing.T) {
 	wantErr(t, err, apperr.NotFound)
 	_, err = e.call(t, "queue_cancel", `{"queue_id":"bad"}`)
 	wantErr(t, err, apperr.InvalidArgs)
-}
-
-func TestQueueCancelFailed(t *testing.T) {
-	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
-	e.ops.res = pane.DispatchResult{Sent: true}
-	m := e.must(t, "dispatch_task", e.task(sweepArgs))
-	id := m["queue_id"].(string)
-	c := e.must(t, "queue_cancel", `{"queue_id":"`+id+`"}`)
-	if c["ok"] != false || c["canceled"] != false || c["state"] != "failed" || c["pane"] != "T1" {
-		t.Errorf("failed の取り消し = %v", c)
-	}
-	if got := e.list(t); len(got) != 1 {
-		t.Errorf("一覧 = %v", got)
-	}
 }
 
 // 既存の dispatch（pane 指定）は、予約中（starting）・dispatch_task が受理して作業中のペインを invalid_state で断る。

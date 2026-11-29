@@ -7,6 +7,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 )
 
@@ -52,6 +53,40 @@ func TestSubmitSkipsIdlePaneOfOtherAgentAndOtherSession(t *testing.T) {
 	sub := mustSubmit(t, r, entry("issue-sweep", 1), true)
 	if sub.Claim != nil {
 		t.Errorf("omp 以外の idle・別セッションのペインを選びました: %s", sub.Claim.Ref.Pos)
+	}
+}
+
+// idle のペインは、いまの作業フォルダが依頼の cwd と同じときだけ空き。違うペインは選ばず、次の空きへ。shell は cwd へ移って起動するので cwd を問わない。
+func TestSubmitIdlePaneNeedsSameCwd(t *testing.T) {
+	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle, "T3": agent.StateShell})
+	r.Reg.snap.Panes[0].Cwd = "/other"
+	r.Reg.snap.Panes[2].Cwd = "/elsewhere"
+	// 依頼の cwd は /w。T1（/other の idle）は飛ばして、同じ /w の T2 を選ぶ。末尾のスラッシュは Clean して比べる。
+	e := entry("issue-sweep", 1)
+	e.Cwd = "/w/"
+	if sub := mustSubmit(t, r, e, true); sub.Claim == nil || sub.Claim.Ref.Pos != "T2" {
+		t.Fatalf("選ばれたペイン = %+v", sub.Claim)
+	}
+	// 残りは T1（cwd が違う idle）と T3（cwd が違っても空きの shell）。T1 は飛ばされ、T3 が選ばれる。
+	if sub := mustSubmit(t, r, entry("issue-sweep", 2), true); sub.Claim == nil || sub.Claim.Ref.Pos != "T3" || sub.Claim.PaneState != agent.StateShell {
+		t.Fatalf("shell が選ばれません: %+v", sub.Claim)
+	}
+	// 空きは cwd の違う idle の T1 だけ → 流さず順番待ち。
+	sub := mustSubmit(t, r, entry("issue-sweep", 3), true)
+	if sub.Claim != nil || sub.Entry.State != queue.StateWaiting {
+		t.Fatalf("cwd の違う idle に流れました: %+v", sub.Claim)
+	}
+	if r.Claimable(r.Reg.get()) {
+		t.Error("cwd の違う idle だけなのに Claimable")
+	}
+	if _, err := r.Submit(context.Background(), entry("issue-sweep", 4), false); codeOf(err) != apperr.NoFreePane {
+		t.Errorf("wait: false: %v", err)
+	}
+	// T1 の作業フォルダが /w になれば、待ちが流れる。
+	r.Reg.edit("T1", func(p *pane.PaneState) { p.Cwd = "/w" })
+	c, err := r.ClaimNext(context.Background())
+	if err != nil || c == nil || c.Ref.Pos != "T1" || c.Entry.ID != sub.Entry.ID {
+		t.Fatalf("ClaimNext = %+v %v", c, err)
 	}
 }
 

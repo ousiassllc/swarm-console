@@ -212,7 +212,7 @@ func TestCancelEachState(t *testing.T) {
 	for _, c := range []struct {
 		id, state, pane string
 	}{
-		{starting.Entry.ID, "starting", "T1"}, {working.Entry.ID, "working", "T2"}, {failed.Entry.ID, "failed", "T3"},
+		{starting.Entry.ID, "starting", "T1"}, {working.Entry.ID, "working", "T2"},
 	} {
 		res, err := r.Cancel(ctx, c.id, all)
 		if err != nil || res.Canceled || res.State != c.state || res.Pane != c.pane {
@@ -221,6 +221,22 @@ func TestCancelEachState(t *testing.T) {
 	}
 	if l := r.List(all); len(l) != 2 { // starting と failed だけが残る
 		t.Errorf("取り消しのあとの一覧 = %+v", l)
+	}
+	// failed も消せる。消したキーはすぐ重複判定から外れる。
+	if _, err := r.Submit(ctx, entry("issue-sweep", 3), true); codeOf(err) != apperr.DuplicateRequest {
+		t.Fatalf("消す前の failed は重複のはず: %v", err)
+	}
+	if res, err := r.Cancel(ctx, failed.Entry.ID, all); err != nil || !res.Canceled {
+		t.Fatalf("failed の取り消し = %+v %v", res, err)
+	}
+	if l := r.List(all); len(l) != 1 || l[0].ID != starting.Entry.ID {
+		t.Errorf("failed を消したあとの一覧 = %+v", l)
+	}
+	if _, err := r.Cancel(ctx, failed.Entry.ID, all); codeOf(err) != apperr.NotFound {
+		t.Errorf("消した failed: %v", err)
+	}
+	if _, err := r.Submit(ctx, entry("issue-sweep", 3), true); err != nil {
+		t.Errorf("failed を消したのに出し直せない: %v", err)
 	}
 	if _, err := r.Cancel(ctx, "q_"+strings.Repeat("0", 32), all); codeOf(err) != apperr.NotFound {
 		t.Errorf("存在しない queue_id: %v", err)
@@ -231,6 +247,9 @@ func TestCancelEachState(t *testing.T) {
 	// 取り消したあとは同じ依頼を出し直せる。session が見えない相手には not_found。
 	if _, err := r.Submit(ctx, entry("issue-sweep", 4), true); err != nil {
 		t.Errorf("出し直し: %v", err)
+	}
+	if l := r.List(all); len(l) != 3 { // starting・出し直した 3 と 4
+		t.Errorf("出し直しのあとの一覧 = %+v", l)
 	}
 	hidden := func(string) bool { return false }
 	if _, err := r.Cancel(ctx, starting.Entry.ID, hidden); codeOf(err) != apperr.NotFound {

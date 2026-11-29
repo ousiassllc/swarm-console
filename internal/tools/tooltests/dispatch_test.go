@@ -175,11 +175,11 @@ func TestDispatchMergeProfileOmitsCommonRules(t *testing.T) {
 	}
 }
 
-// Issue #175: merge 以外の profile で command の先頭が /merge-closeout なら、何も送らず merge_profile_required。自動では profile を切り替えない。
+// Issue #175: merge 以外の profile で command のトークンのどれかが /merge-closeout なら、何も送らず merge_profile_required。自動では profile を切り替えない。
 func TestDispatchMergeCommandNeedsMergeProfile(t *testing.T) {
 	f := toolstest.New(t)
 	f.Ops.DispatchRes = pane.DispatchResult{OK: true}
-	for _, command := range []string{"/merge-closeout 5 --head abc", "/merge-closeout", "  /merge-closeout\t5"} {
+	for _, command := range []string{"/merge-closeout 5 --head abc", "/merge-closeout", "  /merge-closeout\t5", "/issue-sweep /merge-closeout", "/issue-sweep #1  /merge-closeout 5 --head abc"} {
 		args, _ := json.Marshal(map[string]any{"pane": "T1", "agent": "omp", "task": "x", "profile": "fix", "command": command, "note": map[string]any{"from": "x"}})
 		_, err := call(t, f, "dispatch", string(args))
 		d := wantCode(t, err, apperr.MergeProfileRequired)
@@ -196,11 +196,16 @@ func TestDispatchMergeCommandNeedsMergeProfile(t *testing.T) {
 	if ids := f.Notes.ActiveIDs(); len(ids) != 0 {
 		t.Errorf("メモが保存されました: %v", ids)
 	}
-	// 別のスラッシュコマンド・語の途中・引数の中の /merge-closeout は、このガードの対象ではない。
-	for _, command := range []string{"/issue-sweep #1", "/merge-closeout2 1", "/issue-sweep /merge-closeout"} {
+	// 別のスラッシュコマンド・語の途中は、このガードの対象ではない。task・extra_rules の本文は見ない。
+	for _, command := range []string{"/issue-sweep #1", "/merge-closeout2 1", "/issue-sweep x/merge-closeout"} {
 		args, _ := json.Marshal(map[string]any{"pane": "T1", "agent": "omp", "task": "x", "profile": "fix", "command": command})
 		if _, err := call(t, f, "dispatch", string(args)); err != nil {
 			t.Errorf("%q: %v", command, err)
 		}
+	}
+	body, _ := json.Marshal(map[string]any{"pane": "T1", "agent": "omp", "task": "/merge-closeout 5 を参考にする", "profile": "fix",
+		"command": "/issue-sweep #1", "extra_rules": []string{"/merge-closeout は使わない"}})
+	if _, err := call(t, f, "dispatch", string(body)); err != nil {
+		t.Errorf("task・extra_rules の /merge-closeout でエラーになった: %v", err)
 	}
 }

@@ -87,6 +87,9 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 	if en.Base, err = optionalBase(a.Base); err != nil {
 		return en, err
 	}
+	if err = rejectBaseInComment(deref(a.Comment)); err != nil {
+		return en, err
+	}
 	if en.Profile == config.MergeProfile {
 		err = e.buildMerge(a, &en)
 	} else {
