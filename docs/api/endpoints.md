@@ -131,7 +131,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `invalid_thinking` | `thinking` が空、許可リスト（`off`・`minimal`・`low`・`medium`・`high`・`xhigh`・`max`・`auto`）の外、または `claude` で `off`・`minimal`・`auto`（`details.field` は `thinking`） | `pane_start`・`dispatch` |
 | `thinking_not_applicable` | そのエージェントに `thinking` の専用の起動旗が無い（今は `codex`。`details.field` は `thinking`）。キーは送らない | `pane_start`・`dispatch` |
 | `start_options_not_applicable` | 起動済み（`idle`）のペインへの `dispatch` に `model` または `thinking` が付いた。メッセージ `すでに起動中のペインには model / thinking を指定できません`。キーもペーストも送らない | `dispatch` |
-| `merge_profile_required` | 自由文の `dispatch` で、`profile` が `merge` 以外なのに `command` の先頭のトークンが `/merge-closeout`。メッセージ `マージは profile=merge で頼んでね`。`details.field` は `command`。何も送らない（自動では `profile` を切り替えない。Issue #175） | `dispatch` |
+| `merge_profile_required` | 自由文の `dispatch` で、`profile` が `merge` 以外なのに `command` を空白で区切ったトークンのどれかが `/merge-closeout`（`task`・`extra_rules` の本文は見ない）。メッセージ `マージは profile=merge で頼んでね`。`details.field` は `command`。何も送らない（自動では `profile` を切り替えない。Issue #175） | `dispatch` |
 | `busy_timeout` | 同じペインの前の操作が `lock_timeout` 内に終わらない | 操作系全部 |
 | `exit_timeout` | `pane_close` の終了コマンドを送ったあと、`accept_timeout` 内にペインが `shell` へ戻らない（`details.state` は最後に見た状態。`cd ~` 以降は送っていない） | `pane_close` |
 | `tmux_error` | tmux の呼び出しに失敗 | 全部 |
@@ -216,3 +216,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.35 | 2026-11-29 | §1.1 の窓口ごとのツール（`/report` 12・`/ops` 24）、§3.2 のエラーコード `duplicate_request`・`no_free_pane`（`not_found`・`invalid_state` の説明も）、§4.1 の `session` 引数（`dispatch_task` は取る。`queue_*` は取らない）。endpoints-report.md に §5.7 `dispatch_task`・`queue_list`・`queue_get`・`queue_cancel`（空きペインの自動選択・順番待ち・`dispatch` と共通のロック）、§5.6 の拒否に予約中・作業中のペインを追加 | Issue #177 |
 | 1.36 | 2026-11-29 | endpoints-report.md §5.7：順番待ちの自動消化（ペインが空いたら流す）・`accepted: false` の再送（ペインを閉じて 1 回だけ）・再起動時の `starting` の整理を追記し、`dispatch_task` の失敗の説明（`reason`: `not_accepted`・`close_failed`・`interrupted`）を直す。イベント `queue.started`・`queue.failed`（ログと webhook。本文の項目と理由コード）を追加 | Issue #177 |
 | 1.37 | 2026-11-29 | endpoints-autoclose.md §5.8（新しいファイル。endpoints-report.md が 300 行を大きく超えないよう分けた）：完了したペインの自動クローズ（対象は `dispatch_task` が受理したペインだけ。4 条件をすべて満たしたときだけ。閉じる前に `archive/` へ最終報告をコピーしメモを書き出す。閉じている間の `dispatch` は `invalid_state`・`details.state: "closing"`）と、イベント `queue.closed`（ログと webhook。`report_archive`・`note_archive` のパスだけを載せる）を追加 | Issue #177 |
+| 1.38 | 2026-11-29 | endpoints-report.md §5.6・§5.7：`merge_profile_required` は `command` のトークンのどれかが `/merge-closeout` のとき（先頭だけではない）。`dispatch_task`：`comment` のどこにあっても `--base`・`--base=` は `invalid_args`、`cwd` は必須で `idle` のペインはいまの作業フォルダが同じときだけ空き、`queue_cancel` は `waiting` と `failed` を消せる（`starting`・作業中は消さない）。決定事項の節を追加。endpoints-autoclose.md §5.8：対象のペインが作業中になったら対象から外す。§3.2 のエラー表も同じ | Issue #175・#177 |

@@ -120,7 +120,7 @@
 | `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインで実際のエージェントと違えば `invalid_args` |
 | `cwd` | string | `shell` のとき必須 | `pane_start` と同じ規則。`idle` のペインでは無視（省略可） |
 | `title` | string | `shell` のとき必須 | `pane_start` と同じ規則 |
-| `command` | string | 任意 | 1 行目のスラッシュコマンド（例：`/issue-sweep #982 --single-pr --base main`）。改行・制御文字不可。`profile` が `merge` 以外で、先頭のトークンが `/merge-closeout` のときは `merge_profile_required`（何も送らない。自動では `profile` を切り替えない。Issue #175） |
+| `command` | string | 任意 | 1 行目のスラッシュコマンド（例：`/issue-sweep #982 --single-pr --base main`）。改行・制御文字不可。`profile` が `merge` 以外で、トークン（空白で区切る）のどれかが `/merge-closeout` のときは `merge_profile_required`（何も送らない。自動では `profile` を切り替えない。Issue #175） |
 | `task` | string | 必須 | やることの本文 |
 | `profile` | string | 必須 | `profiles.toml` のプロファイル名（`sweep`・`fix`・`investigate`・`merge` ほか）。`merge` はマージを頼む組み込みの profile で、共通の条件を付けない（[条件の一覧](../requirements/functional-report.md#71-条件の初期値)）。マージを頼めるのは `merge` だけ |
 | `extra_rules` | string[] | 任意 | 追加の条件（各 1 行） |
@@ -189,9 +189,9 @@
 | `base` | string | 任意 | ベースブランチ。`command` に `--base <base>` として付く（`merge-closeout` には付けられない） |
 | `skill` | string | 必須 | `issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個（`code-review`・`code-review-en`・`code-review-git`・`code-review-git-en`・`doc-drift`・`doc-drift-en`・`doc-drift-git`・`doc-drift-git-en`・`spec-audit`・`spec-audit-en`・`spec-audit-git`・`atomic-review`・`halt-review`・`halt-review-en`・`design-review`・`design-review-en`）→`investigate`。それ以外（`pr-merge`・`merge-chain`・未知）は `invalid_args`（`details.field` は `skill`）。勝手に `merge` にはしない |
 | `issues` | integer[] | `issue-sweep`・`bug-fix-wt` は必須 | Issue 番号（1 以上・重複なし・20 個まで）。調査系は省略できる（リポジトリ全体）。`merge-closeout` に付けると `invalid_args` |
-| `comment` | string | 任意 | 末尾の追加条件になる（1 行 1 条件。`extra_rules` と同じ検証）。先頭に並べた値なしのフラグ（`--single-pr` など）は `command` にも写る。`--base` は書けない（`base` 引数）。`wait` の判定には使わない |
-| `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインは同じエージェントが起動しているものだけを空きとみなす |
-| `cwd` | string | 必須 | リポジトリ直下の、許可されたフォルダの下の既存ディレクトリ。`pane_start` と同じ `CheckCWD`（無い・許可外は `forbidden_path`。git は走らない）。キューに入れる前に検証する |
+| `comment` | string | 任意 | 末尾の追加条件になる（1 行 1 条件。`extra_rules` と同じ検証）。先頭に並べた値なしのフラグ（`--single-pr` など）は `command` にも写る。`--base`・`--base=` は、`comment` のどこに書いても `invalid_args`（`details.field = "comment"`。`--baseline` など別の語には当たらない。ベースは `base` 引数）。`wait` の判定には使わない |
+| `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインは同じエージェントが起動しているものだけを空きとみなす（`cwd` も同じときだけ） |
+| `cwd` | string | 必須 | リポジトリ直下の、許可されたフォルダの下の既存ディレクトリ。省略は `invalid_args`（`details.field = "cwd"`）。`idle` のペインは、いまの作業フォルダがこの `cwd` と同じときだけ使う（違えば選ばず次の空きへ。空きが無ければ待つ。`cd` は送らない）。`pane_start` と同じ `CheckCWD`（無い・許可外は `forbidden_path`。git は走らない）。キューに入れる前に検証する |
 | `title` | string | 任意 | 省略すると `{リポ名} {skill} {PR #n または #issues}`（例 `nefos-spec merge-closeout PR #175`）。80 字まで・制御文字なし |
 | `model`・`thinking` | string | 任意 | 規則は `pane_start` と同じ。`agent` が `omp` のとき、省略すると `anthropic/claude-sonnet-5-5`・`high`。`shell` から起動するときだけ旗になる（`idle` のペインには渡さない） |
 | `wait` | boolean | 任意 | 既定 `true`。空きが無いとき `true` なら順番待ち、`false` ならすぐ `no_free_pane` |
@@ -231,7 +231,7 @@
 
 #### 空きペインの選び方と共通のロック
 
-- 空きは `shell` と `idle` を区別せず、`session` のペインを T1→T2→T3→T4→B1→B2→B3→B4 の順に見て最初の 1 つ。予約中（`starting`）と、`dispatch_task` が受理して作業中のペインは除く。順番待ちがあるときは、先に入れた依頼から流す（あとから来た依頼が追い越さない）。
+- 空きは `shell` と `idle` を区別せず、`session` のペインを T1→T2→T3→T4→B1→B2→B3→B4 の順に見て最初の 1 つ。`idle` は、`agent` と同じエージェントが起動していて、いまの作業フォルダが依頼の `cwd` と同じものだけ（違うペインは飛ばす。`shell` は `cwd` へ移って起動するので `cwd` を問わない）。予約中（`starting`）と、`dispatch_task` が受理して作業中のペインは除く。順番待ちがあるときは、先に入れた依頼から流す（あとから来た依頼が追い越さない）。
 - 空き→予約中→作業中は、サーバーの 1 つのロックで一度に切り替える。tmux への送信はロックを持たずに行い（予約をロック内で確定 → 送信 → 結果をロック内で反映）、送信の間も別のペインの操作は止まらない。
 - 既存の `dispatch`（`pane` 指定）も同じロックの対象で、そのペインが予約中・作業中なら `invalid_state`（§5.6）。
 
@@ -245,14 +245,14 @@
 
 #### `queue_cancel`（`/ops` のみ）
 
-`queue_id`（必須）の依頼を取り消す。消せるのは `waiting` だけ。
+`queue_id`（必須）の依頼を取り消す。消せるのは `waiting` と `failed`。`failed` を消すと、その鍵はすぐ重複判定から外れる（消していない `failed` は 7 日残る）。
 
 ```json
 {"ok": true, "canceled": true, "queue_id": "q_..."}
 {"ok": false, "canceled": false, "queue_id": "q_...", "state": "starting", "pane": "T1"}
 ```
 
-`starting`（`state: "starting"`）・受理されて作業中（`state: "working"`）・`failed`（`state: "failed"`）は消さず `ok: false`。`pane` は予約中・作業中・送ろうとしたペインの位置。動いている omp には何も送らない（Esc も送らない）。無い・許可外のセッションの依頼は `not_found`。
+`starting`（`state: "starting"`）と、受理されてペインが作業中（`working`・`asking`・`stalled`。`state: "working"`）の依頼は消さず `ok: false`。`pane` は予約中・作業中のペインの位置。動いている omp には何も送らない（Esc も送らない）。無い・許可外のセッションの依頼は `not_found`。
 
 #### 順番待ちの自動消化・再送・再起動
 
@@ -278,6 +278,8 @@
 | `reason` | `queue.failed` の固定の理由コード：`not_accepted`（再送しても受理されない）・`close_failed`（再送の前にペインを閉じられない）・`interrupted`（再起動のとき、送ったか確かめられなかった）・送信のエラーコード（`tmux_error` など）。`queue.started` は `""` |
 | `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
 | 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |
+
+**決定事項（Issue #175・#177。P-130）**：（1）`queue_cancel` は `waiting` と `failed` を消せる（`starting` と、作業中の `working`・`asking`・`stalled` は消さない。前の「待ち中だけ消せる」「`failed` は消さない」は置き換え）。（2）自動クローズの対象のペインが `working`・`asking`・`stalled` になったら対象から外し、次に `dispatch_task` が受理した依頼が新しい対象になる。（3）`cwd` は必須で、`idle` のペインはいまの作業フォルダが `cwd` と同じときだけ空き（違えば次の空きへ。空きが無ければ待つ。`cd` は送らない）。（4）`comment` のどこにあっても単語としての `--base`・`--base=` は `invalid_args`。（5）`command` のトークンのどれかが `/merge-closeout` で `profile` が `merge` 以外ならエラー（`task`・`extra_rules` は見ない）。（6）再送の前の `pane_close` が `working`・`asking`・`stalled` で失敗したら受理として扱う。（7）`merge-closeout` に `base` を付けるとエラー。（8）`issues` は 20 個まで、`comment` 先頭の値なしフラグは 8 個まで。（9）`model`・`thinking` の既定は `agent` が `omp` のときだけ付ける。（10）`idle` のペインは、起動中のエージェントが依頼の `agent` と同じときだけ空き。（11）自動クローズの通知は `pane.idle_report` に足さず、別イベント `queue.closed` にする。（12）自動クローズの「バックグラウンドジョブ無し」は、画面の `waiting on N job(s)` 行で判定する。
 
 完了したペインの自動クローズと、そのイベント `queue.closed`（控えのパスだけを載せる）は [§5.8](endpoints-autoclose.md#58-自動クローズと-queueclosedissue-177) にある。
 
