@@ -52,7 +52,7 @@ func (a *App) startWebhook(ctx context.Context) (wait func()) {
 	return a.webhook.Start(ctx)
 }
 
-// queueSinks は順番待ちの流れ始め（queue.started）・failed（queue.failed）の出口。ログには常に出し、
+// queueSinks は順番待ちの流れ始め（queue.started）・failed（queue.failed）・自動クローズ（queue.closed）の出口。ログには常に出し、
 // webhook が有効なときだけ、pane.idle_report・pane.asking と同じ送信の道（台帳・署名・再送）にも載せる（P-128）。
 func queueSinks(logger *slog.Logger, wh *webhook.Notifier) queue.EventSink {
 	log := queue.LogSink{Logger: logger}
@@ -62,7 +62,7 @@ func queueSinks(logger *slog.Logger, wh *webhook.Notifier) queue.EventSink {
 	return queue.Sinks(log, queuehook.New(wh, logger))
 }
 
-// snapshotFan は Registry の Observer を束ねる。順番待ちのランナーは Registry より後に作る（Registry を使う）ので、あとから足せる。
+// snapshotFan は Registry の Observer を束ねる。順番待ちのランナー・自動クローズは Registry より後に作る（Registry を使う）ので、あとから足せる。
 // 足すのは Registry の最初のスナップショットより前だけ。Observe は束ねた順に呼ぶ（どれも通信を待たずに戻る）。
 type snapshotFan struct {
 	mu   sync.RWMutex

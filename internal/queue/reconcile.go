@@ -40,7 +40,7 @@ func (s *Scheduler) Reconcile(ctx context.Context) error {
 			continue
 		}
 		if p, ok := snap.Find(e.Pane); ok && slices.Contains([]agent.State{agent.StateWorking, agent.StateAsking, agent.StateStalled}, p.State) {
-			s.acceptLocked(e.ID, e.Key(), e.Session, e.Pane, e.PanePos)
+			s.acceptLocked(e, e.Pane, e.PanePos)
 			continue
 		}
 		if ev, ok := s.failLocked(id, ref, ReasonInterrupted); ok {

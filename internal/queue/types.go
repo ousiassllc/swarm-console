@@ -134,4 +134,21 @@ type active struct {
 	Pane       string    `json:"pane"`
 	PanePos    string    `json:"pane_pos"`
 	AcceptedAt time.Time `json:"accepted_at"`
+
+	// 以下は自動クローズの通知（queue.closed）に載せる、依頼の識別（Entry と同じ項目。comment・task・note は持たない）。
+	Repo   string `json:"repo,omitempty"`
+	Skill  string `json:"skill,omitempty"`
+	Issues []int  `json:"issues,omitempty"`
+	PR     int    `json:"pr,omitempty"`
+	Title  string `json:"title,omitempty"`
+}
+
+// closable は自動クローズの対象（Issue #177 決定事項 7）：dispatch_task が受理して、ペインが idle に戻った（active から外れた）依頼。
+// ペイン ID（%N）は tmux の再起動で使い回され、利用者がペインでエージェントを起動し直すこともあるので、
+// idle に戻った時点の tmux サーバーの起動時刻とエージェントの pid を持ち、違っていれば（別のペインとみなして）外す。
+// ペインごとに 1 件（同じペインへの新しい受理で置き換わる）。
+type closable struct {
+	active
+	ServerStart string `json:"server_start"`
+	AgentPID    int    `json:"agent_pid"`
 }

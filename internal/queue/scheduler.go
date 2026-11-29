@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -51,6 +52,7 @@ type Scheduler struct {
 	mu       sync.Mutex
 	entries  []*Entry          // 作った順。waiting・starting・failed
 	active   []active          // 受理済み（ペインが作業中）の重複判定用
+	closable []closable        // 受理したペインが idle に戻った依頼（自動クローズの対象。ペインごとに 1 件）
 	reserved map[string]string // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
 	restored []string          // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
 
@@ -62,6 +64,8 @@ type fileData struct {
 	Version int      `json:"version"`
 	Entries []*Entry `json:"entries"`
 	Active  []active `json:"active"`
+	// Closable は自動クローズの対象。再起動しても、idle に戻ったペインを閉じ忘れない（idle の経過時間は持たず、起動し直したら数え直す）。
+	Closable []closable `json:"closable"`
 }
 
 // New は opts.Path の queue.json を開く。無ければ空で始める。壊れていれば queue.json.corrupt-<時刻> に退避して空で始める
@@ -137,7 +141,7 @@ func (s *Scheduler) load() error {
 		s.log.Warn("queue.json が壊れているため退避して空で開始します", "path", s.path, "moved_to", dest, "reason", perr.Error())
 		return nil
 	}
-	s.entries, s.active = d.Entries, d.Active
+	s.entries, s.active, s.closable = d.Entries, d.Active, d.Closable
 	for _, e := range s.entries {
 		if e.State == StateStarting {
 			s.reserved[e.Pane] = e.ID
@@ -197,12 +201,15 @@ func (s *Scheduler) quarantine() (string, error) {
 
 // saveLocked は現在の状態を書き出す。
 func (s *Scheduler) saveLocked() error {
-	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active}
+	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active, Closable: s.closable}
 	if d.Entries == nil {
 		d.Entries = []*Entry{}
 	}
 	if d.Active == nil {
 		d.Active = []active{}
+	}
+	if d.Closable == nil {
+		d.Closable = []closable{}
 	}
 	b, err := json.MarshalIndent(&d, "", "  ")
 	if err != nil {
@@ -240,35 +247,98 @@ func (s *Scheduler) expireLocked() bool {
 }
 
 // refreshLocked は時間とペインで決まる後始末を行い、変わったら書き出す。failed を 7 日で消し、
-// 受理済みの記録のうちペインが idle・shell に戻った（または消えた）ものを外す。
+// 受理済みの記録のうちペインが idle・shell に戻った（または消えた）ものを外す。idle に戻ったものは、自動クローズの対象
+// （closable）に移す（shell に戻った・消えたものは移さない。閉じるものが無い）。自動クローズの対象のうち、別のペインになったものも外す。
 // 書き込みを伴うので、読むだけのツール（queue_list・queue_get。/report にも出る）からは呼ばない。
 func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
 	changed := s.expireLocked()
 	keptActive := s.active[:0]
 	for _, a := range s.active {
-		if stillBusy(snap, a) {
+		fate, p := fateOf(snap, a)
+		if fate == fateBusy {
 			keptActive = append(keptActive, a)
 			continue
 		}
 		changed = true
+		if fate == fateIdle {
+			s.addClosableLocked(snap, a, p)
+		}
 	}
+	clear(s.active[len(keptActive):])
 	s.active = keptActive
+	if s.pruneClosableLocked(snap) {
+		changed = true
+	}
 	if changed {
 		s.saveBestEffortLocked()
 	}
 }
 
-// stillBusy は受理済みの記録のペインが、まだ作業中か。idle・shell に戻ったか、ペインが消えたときだけ外す
+// fate は受理済みの記録のペインが、いまどうなっているか。
+type fate int
+
+const (
+	fateBusy fate = iota // まだ作業中（記録を残す）
+	fateIdle             // idle に戻った（自動クローズの対象にして、記録は外す）
+	fateGone             // shell に戻った・消えた（記録を外す）
+)
+
+// fateOf は受理済みの記録のペインの状態を見る。idle・shell に戻ったか、ペインが消えたときだけ外す
 // （unknown など判定できない状態は外さない）。受理より前に取ったスナップショットは古いので、その時点の状態は信じない（残す）。
-func stillBusy(snap *pane.Snapshot, a active) bool {
+func fateOf(snap *pane.Snapshot, a active) (fate, *pane.PaneState) {
 	if !snap.At.After(a.AcceptedAt) {
-		return true
+		return fateBusy, nil
 	}
 	p, ok := snap.Find(a.Pane)
 	if !ok {
-		return false
+		return fateGone, nil
 	}
-	return p.State != agent.StateIdle && p.State != agent.StateShell
+	switch p.State {
+	case agent.StateIdle:
+		return fateIdle, p
+	case agent.StateShell:
+		return fateGone, nil
+	}
+	return fateBusy, nil
+}
+
+// addClosableLocked は idle に戻った a を自動クローズの対象にする（同じペインの古い記録は置き換える）。
+// エージェントの pid・tmux サーバーの起動時刻が分からないペインは、別のペインと取り違えないと確かめられないので対象にしない。
+func (s *Scheduler) addClosableLocked(snap *pane.Snapshot, a active, p *pane.PaneState) {
+	s.dropClosableLocked(a.Pane)
+	if p == nil || p.Agent == "" || p.AgentPID == 0 || snap.ServerStart == "" {
+		return
+	}
+	s.closable = append(s.closable, closable{active: a, ServerStart: snap.ServerStart, AgentPID: p.AgentPID})
+}
+
+func (s *Scheduler) dropClosableLocked(paneID string) {
+	s.closable = slices.DeleteFunc(s.closable, func(c closable) bool { return c.Pane == paneID })
+}
+
+// pruneClosableLocked は自動クローズの対象のうち、閉じるものが無くなった（shell に戻った・ペインが消えた・エージェントが無くなった）、
+// または別のペイン（tmux サーバーの再起動・エージェントの起動し直し）になったものを外す。変わったら true。
+// ペインの一覧が空のスナップショットは、tmux に繋がらなかっただけかもしれないので、消えたとは見ない。
+func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
+	n := len(s.closable)
+	s.closable = slices.DeleteFunc(s.closable, func(c closable) bool {
+		if !snap.At.After(c.AcceptedAt) {
+			return false
+		}
+		p, ok := snap.Find(c.Pane)
+		switch {
+		case !ok:
+			return len(snap.Panes) > 0
+		case p.State == agent.StateShell || p.Agent == "":
+			return true
+		case snap.ServerStart != "" && snap.ServerStart != c.ServerStart:
+			return true
+		case p.AgentPID != 0 && p.AgentPID != c.AgentPID:
+			return true
+		}
+		return false
+	})
+	return len(s.closable) != n
 }
 
 func (s *Scheduler) entryLocked(id string) (*Entry, int) {

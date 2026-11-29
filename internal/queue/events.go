@@ -22,7 +22,11 @@ type Event struct {
 	PR        int
 	Title     string
 	Reason    string // failed のときだけ。固定の理由コード（not_accepted・close_failed・interrupted、送信のエラーコード）
-	At        time.Time
+	// ReportArchive・NoteArchive は closed（自動クローズ）のときだけ。閉じる前に控えを置いたパス（サーバーが組み立てたものだけ。中身は載せない）。
+	// メモが無かったときの NoteArchive は ""。
+	ReportArchive string
+	NoteArchive   string
+	At            time.Time
 }
 
 func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
@@ -40,6 +44,7 @@ func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
 type EventSink interface {
 	Started(Event) // 予約して送り始めた（starting になった）
 	Failed(Event)  // failed になった
+	Closed(Event)  // 完了とみなして自動クローズした（ペインを閉じた）
 }
 
 // Sinks は複数の出口へ順に通知する EventSink。
@@ -59,6 +64,12 @@ func (m multiSink) Failed(e Event) {
 	}
 }
 
+func (m multiSink) Closed(e Event) {
+	for _, s := range m {
+		s.Closed(e)
+	}
+}
+
 // LogSink は通知をログに出す EventSink。webhook が無効でも、順番待ちの動きはログに残る。
 type LogSink struct{ Logger *slog.Logger }
 
@@ -70,4 +81,9 @@ func (l LogSink) Started(e Event) {
 // Failed は queue.failed をログに出す。
 func (l LogSink) Failed(e Event) {
 	l.Logger.Warn("queue.failed", "queue_id", e.QueueID, "pane", e.Pane, "reason", e.Reason)
+}
+
+// Closed は queue.closed をログに出す（パスだけ。中身は出さない）。
+func (l LogSink) Closed(e Event) {
+	l.Logger.Info("queue.closed", "queue_id", e.QueueID, "pane", e.Pane, "report_archive", e.ReportArchive, "note_archive", e.NoteArchive)
 }

@@ -76,6 +76,7 @@ type App struct {
 	values   *reportvalues.Collector
 	webhook  *webhook.Notifier // [webhook] の url が無ければ nil
 	runner   *queue.Runner     // 順番待ちの自動消化（Issue #177）
+	closer   *queue.Closer     // 完了したペインの自動クローズ（Issue #177 決定事項 7）
 }
 
 // New は設定を読み、テンプレート・プロファイル・アダプタ・tokens.toml を検証して一式を組み立てる。
@@ -158,8 +159,13 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
-	runner := queue.NewRunner(sched, reg, registry.TaskSender(), queue.ClosePane(paneOps), logger)
+	closePane := queue.ClosePane(paneOps)
+	runner := queue.NewRunner(sched, reg, registry.TaskSender(), closePane, logger)
+	closer := queue.NewCloser(queue.CloserOptions{
+		Scheduler: sched, Panes: reg, Adapters: adapters, ReportDir: cfg.ReportDir, Notes: store, Close: closePane, Logger: logger,
+	})
 	fan.add(runner) // 最初のスナップショットの前（Run のサンプラーより前）に入れる
+	fan.add(closer)
 	o := mcpapi.Options{Tools: registry, Version: version, Audit: server.AuditFunc(logger)}
 	srv, err := server.New(server.Options{
 		ListenAddr: cfg.ListenAddr, Auth: authn, Logger: logger,
@@ -169,7 +175,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
-	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh, runner: runner}, nil
+	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh, runner: runner, closer: closer}, nil
 }
 
 // prepareReportDir は report_dir を作り、持ち主（uid）・権限（0700）・シンボリックリンクでないことと、
@@ -250,6 +256,7 @@ func (a *App) Run(parent context.Context) error {
 	a.update.setExit(exit)
 	waitWebhook := a.startWebhook(ctx) // 最初のスナップショットの前に始める
 	waitRunner := a.runner.Start(ctx)  // 前回から残った starting の整理と、永続化された待ちの消化
+	waitCloser := a.closer.Start(ctx)  // 完了したペインの自動クローズ
 	samplerCtx, stopSampler := context.WithCancel(context.WithoutCancel(ctx))
 	samplerDone := make(chan struct{})
 	go func() {
@@ -265,6 +272,7 @@ func (a *App) Run(parent context.Context) error {
 	waitUpdate()
 	waitValues()
 	waitRunner() // 送信中の依頼の終了を待つ（webhook の通知はそのあとに閉じる）
+	waitCloser() // 閉じている最中のペインの終了を待つ（queue.closed の通知を出し終えてから webhook を閉じる）
 	waitWebhook()
 	stopSampler()
 	<-samplerDone

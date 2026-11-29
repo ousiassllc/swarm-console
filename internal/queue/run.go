@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -168,17 +169,21 @@ func (s *Scheduler) requeue(c Claim) {
 func (s *Scheduler) markAccepted(c Claim) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.acceptLocked(c.Entry.ID, c.Entry.Key(), c.Entry.Session, c.Ref.ID, c.Ref.Pos)
+	s.acceptLocked(&c.Entry, c.Ref.ID, c.Ref.Pos)
 }
 
-func (s *Scheduler) acceptLocked(id, key, session, paneID, panePos string) {
-	if _, i := s.entryLocked(id); i >= 0 {
+// acceptLocked は e を一覧から外し、受理済みの記録（作業中）に移す。e は entries の要素でもよい（先に必要な項目を写す）。
+func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
+	a := active{
+		Key: e.Key(), QueueID: e.ID, Session: e.Session, Pane: paneID, PanePos: panePos, AcceptedAt: s.clk.Now(),
+		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title,
+	}
+	if _, i := s.entryLocked(e.ID); i >= 0 {
 		s.removeLocked(i)
 	}
 	delete(s.reserved, paneID)
-	s.active = append(s.active, active{
-		Key: key, QueueID: id, Session: session, Pane: paneID, PanePos: panePos, AcceptedAt: s.clk.Now(),
-	})
+	s.dropClosableLocked(paneID) // 同じペインに新しい依頼が受理された。前の依頼の自動クローズの対象は外す
+	s.active = append(s.active, a)
 	s.saveBestEffortLocked()
 }
 

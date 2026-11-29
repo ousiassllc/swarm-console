@@ -196,8 +196,12 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
-	if _, ok := s.reserved[ref.ID]; ok {
-		return nil, apperr.New(apperr.InvalidState, "pane", ref.Pos, "state", string(StateStarting))
+	if owner, ok := s.reserved[ref.ID]; ok {
+		state := string(StateStarting)
+		if owner == closeOwner {
+			state = stateClosing
+		}
+		return nil, apperr.New(apperr.InvalidState, "pane", ref.Pos, "state", state)
 	}
 	for _, a := range s.active {
 		if a.Pane == ref.ID {

@@ -89,6 +89,11 @@ func ReportExists(f ReportFS, dir, pos string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
+// ArchiveStem は archive/ に置くファイル名の拡張子の前（<位置>-<unix 秒>）。ArchiveReport と、自動クローズの控え（P-129）が同じ規則を使う。
+func ArchiveStem(pos string, now time.Time) string {
+	return reportBase(pos) + "-" + strconv.FormatInt(now.Unix(), 10)
+}
+
 // ArchiveReport は古い最終報告ファイルを <dir>/archive/<位置>-<unix 秒>.md へ移す（P-11）。
 // ディレクトリは 0700 で作り、同名があれば拡張子の前に -1・-2… を足す。ファイルが無ければ moved=false。
 func ArchiveReport(f ReportFS, dir, pos string, now time.Time) (moved bool, err error) {
@@ -99,7 +104,7 @@ func ArchiveReport(f ReportFS, dir, pos string, now time.Time) (moved bool, err 
 	if err := f.MkdirAll(archive, 0o700); err != nil {
 		return false, fmt.Errorf("pane: アーカイブ先を作れません: %w", err)
 	}
-	stem := reportBase(pos) + "-" + strconv.FormatInt(now.Unix(), 10)
+	stem := ArchiveStem(pos, now)
 	dst := filepath.Join(archive, stem+".md")
 	for i := 1; ; i++ {
 		if _, err := f.Lstat(dst); err != nil {

@@ -166,3 +166,78 @@ func TestQueueEventWithoutDestinationIsNotQueued(t *testing.T) {
 	}
 	g.drain()
 }
+
+// Issue #177 決定事項 7（FR-STATE-16）: 自動クローズの queue.closed は、控えのパス 2 つだけを載せる（最終報告・メモの中身は載せない）。
+// pane.idle_report とは別のイベント（件を作るときにバイト列を固定する pane.idle_report には、あとからパスを足さない。P-129）。
+func TestQueueClosedCarriesOnlyArchivePaths(t *testing.T) {
+	r := newReceiver(t, "KEY-QC-0000", "TOK-QC-0000")
+	g := newRig(t, r.target(3))
+	sink := queuehook.New(g.n, nil)
+	ev := queueEvent(queueID("e"))
+	ev.ReportArchive = "/tmp/swarm-console/reports/archive/T2-1780000000.md"
+	ev.NoteArchive = "/tmp/swarm-console/reports/archive/T2-1780000000.note.json"
+	sink.Closed(ev)
+	sink.Closed(ev) // 同じ件はまだ outbox にあるか、送り終えて二度と作られない
+	hits := waitHits(t, r, 1)
+	g.drain()
+
+	var m map[string]any
+	if err := json.Unmarshal(hits[0].body, &m); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if got := strings.Join(keys, ","); got != "at,event,event_id,issues,note_archive,pane,pane_id,pr,queue_id,repo,report_archive,session,skill,title" {
+		t.Errorf("本文の項目 = %s", got)
+	}
+	if m["event"] != queuehook.EventClosed || m["report_archive"] != ev.ReportArchive || m["note_archive"] != ev.NoteArchive || m["queue_id"] != ev.QueueID ||
+		m["pane"] != "T2" || m["pane_id"] != "%3" || m["at"] != "2026-11-29T01:00:00Z" || m["event_id"] != queuehook.EventID(queuehook.EventClosed, ev.QueueID) {
+		t.Errorf("queue.closed = %v", m)
+	}
+	if hits[0].header.Get("X-Swarm-Console-Event-Id") != m["event_id"] || hits[0].header.Get("Authorization") != "Bearer "+r.token || hits[0].header.Get("X-Swarm-Console-Signature") == "" {
+		t.Errorf("ヘッダー = %v", hits[0].header)
+	}
+	if m["event_id"] == queuehook.EventID(queuehook.EventStarted, ev.QueueID) {
+		t.Error("queue.started と event_id が重なっています")
+	}
+}
+
+// メモが無かったときの note_archive は空の文字列（形を固定する）。再起動をまたぐ再送でも、本文は 1 バイトも変わらない。
+func TestQueueClosedRetryKeepsSameBytes(t *testing.T) {
+	r := newReceiver(t, "KEY-QX-0000", "TOK-QX-0000")
+	r.setStatus(http.StatusServiceUnavailable)
+	cfg := r.target(5)
+	g := bareRig(t)
+	sleeping := make(chan struct{}, 1)
+	g.sleep = func(ctx context.Context, _ time.Duration) error {
+		select {
+		case sleeping <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	g.build(cfg)
+	sink := queuehook.New(g.n, nil)
+	ev := queueEvent(queueID("f"))
+	ev.ReportArchive = "/tmp/swarm-console/reports/archive/T2-1780000000.md"
+	sink.Closed(ev)
+	testutil.Recv(t, sleeping, "再送の待ち")
+	g.cancel()
+	g.wait()
+
+	r.setStatus(http.StatusOK)
+	g.sleep = nil
+	g.build(cfg) // 再起動
+	hits := waitHits(t, r, 2)
+	g.drain()
+	if !bytes.Equal(hits[0].body, hits[1].body) || !bytes.Contains(hits[0].body, []byte(`"note_archive":""`)) {
+		t.Fatalf("本文が変わっています:\n%s\n%s", hits[0].body, hits[1].body)
+	}
+	if hits[0].header.Get("X-Swarm-Console-Signature") != hits[1].header.Get("X-Swarm-Console-Signature") {
+		t.Error("署名が変わっています")
+	}
+}
