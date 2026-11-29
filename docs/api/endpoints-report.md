@@ -221,7 +221,7 @@
  "sent": "/issue-sweep #172 --single-pr --base main\n\n## やること\n...", "note_saved": true}
 ```
 
-受理されなかった（`accepted: false`）ときは `ok: false`・`state: "failed"`、送れなかった（`tmux_error` など）ときはそのエラー（`details.queue_id` つき）。どちらも予約を解除し、依頼は `failed`（`queue_get` の `reason` は `not_accepted` かエラーコード）になる。
+受理されなかった（`accepted: false`）ときは、そのペインを `pane_close` と同じ経路で閉じ、`shell` から 1 回だけ再送する（応答は再送の結果。受理されれば上の形）。再送も受理されなかった・閉じられなかったときは `ok: false`・`state: "failed"`、送れなかった（`tmux_error` など）ときはそのエラー（`details.queue_id` つき）。いずれも予約を解除し、依頼は `failed`（`queue_get` の `reason` は `not_accepted`・`close_failed`・`interrupted` かエラーコード）になる。
 
 | 拒否 | エラー |
 |------|--------|
@@ -253,6 +253,31 @@
 ```
 
 `starting`（`state: "starting"`）・受理されて作業中（`state: "working"`）・`failed`（`state: "failed"`）は消さず `ok: false`。`pane` は予約中・作業中・送ろうとしたペインの位置。動いている omp には何も送らない（Esc も送らない）。無い・許可外のセッションの依頼は `not_found`。
+
+#### 順番待ちの自動消化・再送・再起動
+
+- 空きペインが無いときの `waiting` は、ペインが空いたら（スナップショットを作るたびの観測、または待ちの変化で）自動で流れる。同じセッション・同じエージェントの待ちは作った順で、1 つのペインに流れる依頼は 1 件だけ。サーバーの起動時にも 1 回流す。GitHub には問い合わせない（FR-DIS-16）。
+- `accepted: false` は、そのペインを閉じて 1 回だけ再送する。再送の回数（`resends`）は `queue.json` に保存し、再起動で戻らない。再送も失敗したら `failed` にしてペインを空きに戻し、次の待ちを流す。同じ依頼を並べ直さない。閉じようとしたらペインがもう作業中（`working`・`asking`・`stalled`）なら、重ねて送らず受理として扱う（FR-DIS-17）。
+- 再起動のとき `starting` だった依頼：送り始めていなければ `waiting` に戻し、送り始めていてペインが作業中なら受理済み、それ以外（`idle`・`shell`・`unknown`・ペインなし）は送ったか確かめられないので再送せず `failed`（`reason: interrupted`）にする（FR-DIS-18）。
+
+#### イベント（`queue.started`・`queue.failed`）
+
+流れ始めたとき（ペインを予約して送り始めた。再送では増やさない）に `queue.started`、`failed` になったときに `queue.failed` を出す（FR-DIS-19）。ログには常に出す（`queue_id`・`pane`・`failed` は `reason`）。`[webhook]` を設定していれば、`pane.idle_report`・`pane.asking` と同じ送り先（依頼の `session` の `[webhook.sessions."<名>"]`、無ければ `[webhook]`）・署名・`Authorization`・再送・台帳で、依頼ごと・イベントごとに 1 件 POST する（FR-STATE-14・15。P-128）。`event_id` は `event` と `queue_id` から決まり、再送・再起動後も本文は 1 バイトも変わらない。
+
+```json
+{"event": "queue.failed", "event_id": "evt_…", "session": "0", "pane": "T2", "pane_id": "%3",
+ "queue_id": "q_0123456789abcdef0123456789abcdef", "repo": "ousiassllc/swarm-console", "skill": "issue-sweep",
+ "issues": [172, 173], "pr": 0, "title": "swarm-console issue-sweep #172 #173", "reason": "not_accepted", "at": "2026-11-29T01:00:00Z"}
+```
+
+| 項目 | 内容 |
+|------|------|
+| `event` | `queue.started` か `queue.failed` |
+| `pane`・`pane_id` | セッション内の位置（`T2`。固定名があればそれ）と tmux のペイン ID（`%3`）。`pane.idle_report` と同じ |
+| `issues`・`pr` | `issues` は `merge-closeout` のとき `[]`、`pr` は `merge-closeout` 以外のとき `0` |
+| `reason` | `queue.failed` の固定の理由コード：`not_accepted`（再送しても受理されない）・`close_failed`（再送の前にペインを閉じられない）・`interrupted`（再起動のとき、送ったか確かめられなかった）・送信のエラーコード（`tmux_error` など）。`queue.started` は `""` |
+| `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
+| 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |
 
 #### 保存・重複・保持
 

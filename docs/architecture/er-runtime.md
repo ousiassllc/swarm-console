@@ -153,8 +153,11 @@ erDiagram
         object note "repo・items"
         string pane "starting のとき予約中のペイン ID。failed は送ろうとしたペイン"
         string pane_pos "同じペインの位置（接頭辞つき）"
+        string pane_local "同じペインのセッション内の位置（webhook の pane）"
+        string sending_at "送り始める直前に書く。予約しただけなら無い（再起動の starting の整理に使う）"
+        int resends "accepted: false のあとの再送の回数（0〜1）。再起動で戻らない"
         string failed_at "failed のとき"
-        string reason "failed のとき。not_accepted かエラーコード"
+        string reason "failed のとき。not_accepted・close_failed・interrupted かエラーコード"
     }
     ACTIVE_REQUEST {
         string key "repo + skill + (pr または 並べ替えた issues)"
@@ -189,7 +192,9 @@ erDiagram
 | `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットでは外さない。`unknown` など判定できない状態でも外さない |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
 | 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head` は見ない |
-| 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す（再起動しても予約は残る）。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない |
+| 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |
+| 再起動時の `starting` | `sending_at` が無い（予約しただけ）→ `waiting` に戻す。あって、そのペインが `working`・`asking`・`stalled` → 受理済み（`entries` から外し `active` に鍵を持つ）。それ以外（`idle`・`shell`・`unknown`・ペインなし。貼ったか確かめられない）→ `failed`（`reason: interrupted`）。再送はしない（二重送信を避ける） |
+| 再送 | `accepted: false` のとき `resends` を 1 にして書いてからペインを閉じ、`shell` から再送する。`resends` が 1 のときは閉じも再送もせず `failed`（`not_accepted`）。`sending_at` は送り始めるたびに書き直す（書けなければ送らず `waiting` に戻す） |
 | 書き込み方式 | `notes.json` と同じ（一時ファイル → `fsync` → `rename`。権限 600）。ロックの中で書く。空き・予約・受理の反映と同じロックの下で行い、tmux の送信はロックの外 |
 | 壊れたファイル | 読み込めない・`version` が違う・`queue_id` が空か重複・未知の `state`・`starting` に `pane` が無い・`failed` に `failed_at` が無いときは、`queue.json.corrupt-<時刻>` に退避し、空で開始して警告ログ（NFR-AVL-3） |
 | 秘密 | 保存するのは検証済みの値だけ（`comment` と `note` は `dispatch` と同じ秘密の検査を通ったもの）。トークン・`url`・`secret` は入らない |
