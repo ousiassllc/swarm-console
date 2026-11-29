@@ -62,6 +62,7 @@ type Config struct {
 	NotesPath        string // ~/.local/share/swarm-console/notes.json
 	ProfilesPath     string // ConfigDir/profiles.toml
 	WebhookStatePath string // ~/.local/share/swarm-console/webhook-state.json（webhook の送信済みの台帳）
+	QueuePath        string // ~/.local/share/swarm-console/queue.json（dispatch_task の順番待ち。Issue #177）
 }
 
 // Profile は dispatch の条件のひな形 1 つ。

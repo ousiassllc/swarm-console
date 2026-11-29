@@ -42,6 +42,8 @@ const (
 	StartOptionsNA       Code = "start_options_not_applicable"
 	ThinkingNA           Code = "thinking_not_applicable"
 	MergeProfileRequired Code = "merge_profile_required"
+	DuplicateRequest     Code = "duplicate_request"
+	NoFreePane           Code = "no_free_pane"
 	BusyTimeout          Code = "busy_timeout"
 	ExitTimeout          Code = "exit_timeout"
 	TmuxError            Code = "tmux_error"
@@ -80,6 +82,8 @@ var messages = map[Code]string{ //nolint:gosec // G101 の誤検知（unauthoriz
 	StartOptionsNA:       "すでに起動中のペインには model / thinking を指定できません",
 	ThinkingNA:           "このエージェントには thinking を指定できません",
 	MergeProfileRequired: "マージは profile=merge で頼んでね",
+	DuplicateRequest:     "同じ依頼がすでにあります（取り消してから出し直してください）",
+	NoFreePane:           "空きペインがありません（wait: false のため順番待ちに入れていません）",
 	BusyTimeout:          "同じペインの前の操作が終わりませんでした",
 	ExitTimeout:          "エージェントが時間内に終了せず、shell に戻りませんでした（cd ~ 以降は送っていません）",
 	TmuxError:            "tmux の呼び出しに失敗しました",

@@ -20,6 +20,11 @@ const (
 	descDispatch = "空きペイン（shell または idle）へ、決まった形の指示文（command・やること・条件）を組み立てて送る。" +
 		"shell なら先にエージェントを起動する（model・thinking を指定すれば起動コマンドの末尾に旗を足す。省略すると足さない）。note があれば一緒に保存する。送った指示文の全文を sent に返す。" +
 		"model・thinking を指定して起動したときは、応答に model・thinking・start_command を返し、メモにも書く。idle のペインに指定すると start_options_not_applicable で、何も送らない。"
+	descDispatchTask = "リポジトリ・スキル・Issue 番号（merge-closeout は PR と head の 40 桁 SHA）・コメントから、profile・command・やること・メモを組み立てて空きペインへ流す（dispatch と同じ送信。git・worktree はサーバーでは扱わない）。" +
+		"空きは shell と idle を区別せず、T1→T2→T3→T4→B1→B2→B3→B4 の順でいちばん若いものを選ぶ。空きが無ければ順番待ち（wait 既定 true。件数・期限の上限なし。ディスクに保存）に入れ、wait: false ならすぐ no_free_pane。" +
+		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
+		"skill は issue-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ。"
+	descQueueCancel  = "dispatch_task の順番待ち（waiting）を取り消す。消せるのは waiting だけ（ok: true・canceled: true）。starting・作業中・failed は消さず ok: false と state（あれば pane）を返し、動いている omp には何も送らない（Esc も送らない）。"
 	modelPropDesc    = "起動時のモデル。英数字と . _ : / @ - だけ・100 字まで（例 anthropic/claude-opus-5-5）。照合・実在確認はしない。省略すると旗を付けない"
 	thinkingPropDesc = "起動時の思考の強さ。off・minimal・low・medium・high・xhigh・max・auto のどれか（小文字）。" +
 		"omp は --thinking。claude は --effort で、low・medium・high・xhigh・max だけ（off・minimal・auto は invalid_thinking）。codex は指定できない（thinking_not_applicable）。省略すると旗を付けない"

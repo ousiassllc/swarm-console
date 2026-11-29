@@ -21,6 +21,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/reportvalues"
 	"github.com/ousiassllc/swarm-console/internal/safety"
@@ -142,9 +143,13 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
+	sched, err := queue.New(queue.Options{Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger})
+	if err != nil {
+		return nil, fmt.Errorf("queue.json を開けません: %w", err)
+	}
 	registry, err := tools.New(toolkit.Deps{
 		Cfg: cfg, Registry: reg, Ops: ops.New(reg), Notes: store, Safety: policy, Host: hostReader,
-		Profiles: profiles, Templates: tpl, Clock: clk, Logger: logger,
+		Profiles: profiles, Templates: tpl, Queue: sched, Clock: clk, Logger: logger,
 	})
 	if err != nil {
 		return nil, err

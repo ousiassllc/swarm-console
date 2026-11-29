@@ -98,7 +98,13 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	if args.Cwd, args.Title, err = e.dispatchTarget(ctx, ref, &a); err != nil {
 		return toolkit.Result{}, err
 	}
+	// 予約中（dispatch_task の starting）・作業中のペインは、dispatch_task と共通のロックで断る（Issue #177）。
+	release, err := e.Queue.Guard(ctx, ref)
+	if err != nil {
+		return toolkit.Result{}, err
+	}
 	res, err := e.Ops.Dispatch(ctx, ref, args)
+	release()
 	if err != nil {
 		return toolkit.Result{}, apperr.As(err)
 	}

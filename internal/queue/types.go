@@ -1,0 +1,127 @@
+// Package queue は dispatch_task の順番待ち（Issue #177。FR-DIS-11〜）を持つ。
+// 待ちの一覧・空きペインの選択・予約（空き→予約中→作業中）・重複判定・永続化を、1 つのロック（Scheduler）で扱う。
+// 送信そのもの（tmux の操作）はロックの外で行う。
+package queue
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// State は一覧に出る状態。作業中（受理のあと）は一覧に出さず、ペインの state（working）で表す。
+type State string
+
+// 一覧に出る状態は 3 つだけ。starting は予約から受理（accepted）まで。
+const (
+	StateWaiting  State = "waiting"
+	StateStarting State = "starting"
+	StateFailed   State = "failed"
+)
+
+const (
+	// IDPrefix は queue_id の接頭辞。続けて 32 桁の小文字 hex（16 バイトの暗号学的乱数）。
+	IDPrefix = "q_"
+	// FailedRetention は failed を一覧と重複判定に残す期間。
+	FailedRetention = 7 * 24 * time.Hour
+)
+
+var idRE = regexp.MustCompile(`^q_[0-9a-f]{32}$`)
+
+// ValidID は s が queue_id の形（q_ ＋ 32 桁の小文字 hex）か。
+func ValidID(s string) bool { return idRE.MatchString(s) }
+
+// NewID は新しい queue_id を作る。
+func NewID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("queue_id の乱数を作れません: %w", err)
+	}
+	return IDPrefix + hex.EncodeToString(b[:]), nil
+}
+
+// Entry は 1 件の依頼。送信に要るもの（command・task・メモなど）は組み立て済みで持つ
+// （指示文の {report_path} だけは送り先のペインが決まってから埋めるので、render は送るときに行う）。
+type Entry struct {
+	ID       string    `json:"queue_id"`
+	QueuedAt time.Time `json:"queued_at"`
+	State    State     `json:"state"`
+	Session  string    `json:"session"`
+	Repo     string    `json:"repo"`
+	Base     string    `json:"base,omitempty"`
+	Skill    string    `json:"skill"`
+	Issues   []int     `json:"issues,omitempty"`
+	PR       int       `json:"pr,omitempty"`
+	Head     string    `json:"head,omitempty"`
+	Title    string    `json:"title"`
+	Comment  string    `json:"comment,omitempty"`
+
+	// 送信の内容（検証済み）。Model・Thinking は shell のペインを起動するときだけ使う。
+	Agent      string                     `json:"agent"`
+	Cwd        string                     `json:"cwd"`
+	Model      string                     `json:"model,omitempty"`
+	Thinking   string                     `json:"thinking,omitempty"`
+	Profile    string                     `json:"profile"`
+	Command    string                     `json:"command,omitempty"`
+	Task       string                     `json:"task"`
+	ExtraRules []string                   `json:"extra_rules,omitempty"`
+	Note       map[string]json.RawMessage `json:"note,omitempty"`
+
+	// Pane・PanePos は starting のとき予約中のペイン（tmux ID・位置）。failed には、送ろうとしたペインを残す。
+	Pane     string     `json:"pane,omitempty"`
+	PanePos  string     `json:"pane_pos,omitempty"`
+	FailedAt *time.Time `json:"failed_at,omitempty"`
+	Reason   string     `json:"reason,omitempty"`
+}
+
+// Key は重複判定の鍵。repo + skill + （pr があれば pr、なければ issues を順序なしで正規化）。comment・title は見ない。
+func (e *Entry) Key() string { return Key(e.Repo, e.Skill, e.Issues, e.PR) }
+
+// Key は Entry.Key と同じ規則で鍵を作る。repo は大文字小文字を区別しない（GitHub と同じ）。
+func Key(repo, skill string, issues []int, pr int) string {
+	target := "pr:" + strconv.Itoa(pr)
+	if pr == 0 {
+		sorted := slices.Clone(issues)
+		slices.Sort(sorted)
+		parts := make([]string, len(sorted))
+		for i, n := range sorted {
+			parts[i] = strconv.Itoa(n)
+		}
+		target = "issues:" + strings.Join(parts, ",")
+	}
+	return strings.ToLower(repo) + "\x00" + skill + "\x00" + target
+}
+
+func (e *Entry) clone() Entry {
+	c := *e
+	c.Issues = slices.Clone(e.Issues)
+	c.ExtraRules = slices.Clone(e.ExtraRules)
+	if e.FailedAt != nil {
+		t := *e.FailedAt
+		c.FailedAt = &t
+	}
+	if e.Note != nil {
+		c.Note = make(map[string]json.RawMessage, len(e.Note))
+		for k, v := range e.Note {
+			c.Note[k] = slices.Clone(v)
+		}
+	}
+	return c
+}
+
+// active は受理された（ペインが作業中の）依頼の重複判定用の記録。一覧には出さない。
+// 受理したペインが idle・shell に戻るか消えるまで残す（working・asking・stalled など、それ以外の間は残す）。
+type active struct {
+	Key        string    `json:"key"`
+	QueueID    string    `json:"queue_id"`
+	Session    string    `json:"session"`
+	Pane       string    `json:"pane"`
+	PanePos    string    `json:"pane_pos"`
+	AcceptedAt time.Time `json:"accepted_at"`
+}

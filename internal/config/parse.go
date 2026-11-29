@@ -47,5 +47,6 @@ func parse(data []byte, path, home string) (*Config, error) {
 	cfg.ProfilesPath = filepath.Join(dir, "profiles.toml")
 	cfg.NotesPath = filepath.Join(home, ".local", "share", "swarm-console", "notes.json")
 	cfg.WebhookStatePath = filepath.Join(home, ".local", "share", "swarm-console", "webhook-state.json")
+	cfg.QueuePath = filepath.Join(home, ".local", "share", "swarm-console", "queue.json")
 	return cfg, nil
 }

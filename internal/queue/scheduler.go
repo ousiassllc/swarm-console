@@ -1,0 +1,251 @@
+package queue
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"sync"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/clock"
+	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/store"
+)
+
+const (
+	fileVersion = 1
+	fileMode    = 0o600
+	// dispatchOwner は、queue_id を持たない通常の dispatch がペインを予約するときの持ち主の印。
+	dispatchOwner = ""
+)
+
+// Options は New の設定。
+type Options struct {
+	Path   string        // queue.json の場所（必須）
+	Clock  clock.Clock   // nil なら clock.Real
+	Panes  pane.Registry // 必須。空きと作業中の判定に使うスナップショット
+	Events EventSink     // nil なら LogSink
+	Logger *slog.Logger  // nil なら捨てる
+	// 以下はテスト用の差し込み。nil なら本番の既定（NewID・store.WriteFileAtomic）。
+	NewID func() (string, error)
+	Write func(path string, data []byte, perm os.FileMode) error
+}
+
+// Scheduler は順番待ちの状態と、ペインの予約（空き→予約中→作業中）を 1 つのロックで持つ。
+// ロックの中でするのは状態の切り替えと queue.json の書き込みだけで、tmux の操作・スナップショットの取得は外で行う
+// （予約をロック内で確定 → ロックを離して送信 → 結果をロック内で反映）。
+// 既存の dispatch（ペイン指定）も Guard で同じロックの対象になる。
+type Scheduler struct {
+	clk    clock.Clock
+	log    *slog.Logger
+	panes  pane.Registry
+	events EventSink
+	path   string
+	newID  func() (string, error)
+	write  func(string, []byte, os.FileMode) error
+
+	mu       sync.Mutex
+	entries  []*Entry          // 作った順。waiting・starting・failed
+	active   []active          // 受理済み（ペインが作業中）の重複判定用
+	reserved map[string]string // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
+}
+
+// fileData は queue.json の中身（ER §2.5）。
+type fileData struct {
+	Version int      `json:"version"`
+	Entries []*Entry `json:"entries"`
+	Active  []active `json:"active"`
+}
+
+// New は opts.Path の queue.json を開く。無ければ空で始める。壊れていれば queue.json.corrupt-<時刻> に退避して空で始める
+// （notes.json と同じ。NFR-AVL-3）。
+func New(opts Options) (*Scheduler, error) {
+	if opts.Path == "" || opts.Panes == nil {
+		return nil, errors.New("queue: Path と Panes が必要です")
+	}
+	s := &Scheduler{
+		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path,
+		newID: opts.NewID, write: opts.Write, reserved: map[string]string{},
+	}
+	if s.clk == nil {
+		s.clk = clock.Real{}
+	}
+	if s.log == nil {
+		s.log = slog.New(slog.DiscardHandler)
+	}
+	if s.events == nil {
+		s.events = LogSink{Logger: s.log}
+	}
+	if s.newID == nil {
+		s.newID = NewID
+	}
+	if s.write == nil {
+		s.write = store.WriteFileAtomic
+	}
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Scheduler) load() error {
+	raw, err := os.ReadFile(s.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("queue: 読み込み失敗: %w", err)
+	}
+	d, perr := parseData(raw)
+	if perr != nil {
+		dest, qerr := s.quarantine()
+		if qerr != nil {
+			return qerr
+		}
+		s.log.Warn("queue.json が壊れているため退避して空で開始します", "path", s.path, "moved_to", dest, "reason", perr.Error())
+		return nil
+	}
+	s.entries, s.active = d.Entries, d.Active
+	for _, e := range s.entries {
+		if e.State == StateStarting {
+			s.reserved[e.Pane] = e.ID
+		}
+	}
+	return nil
+}
+
+// parseData は queue.json を読み、形を検査する。読めない・版が違う・不正な件があるときはエラー（退避の対象）。
+func parseData(raw []byte) (fileData, error) {
+	var d fileData
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return fileData{}, err
+	}
+	if d.Version != fileVersion {
+		return fileData{}, fmt.Errorf("未対応の version %d", d.Version)
+	}
+	seen := map[string]bool{}
+	for _, e := range d.Entries {
+		if e == nil || e.ID == "" || seen[e.ID] {
+			return fileData{}, errors.New("queue_id が不正です")
+		}
+		seen[e.ID] = true
+		switch e.State {
+		case StateWaiting:
+		case StateStarting:
+			if e.Pane == "" {
+				return fileData{}, errors.New("starting に pane がありません")
+			}
+		case StateFailed:
+			if e.FailedAt == nil {
+				return fileData{}, errors.New("failed に failed_at がありません")
+			}
+		default:
+			return fileData{}, fmt.Errorf("未知の state %q", e.State)
+		}
+	}
+	return d, nil
+}
+
+// quarantine は壊れたファイルを .corrupt-<時刻> へ移す。同名があれば連番を付ける。
+func (s *Scheduler) quarantine() (string, error) {
+	base := s.path + ".corrupt-" + s.clk.Now().Format("20060102T150405")
+	dest := base
+	for i := 1; ; i++ {
+		if _, err := os.Lstat(dest); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		dest = fmt.Sprintf("%s-%d", base, i)
+	}
+	if err := os.Rename(s.path, dest); err != nil {
+		return "", fmt.Errorf("queue: 壊れたファイルを退避できません: %w", err)
+	}
+	return dest, nil
+}
+
+// saveLocked は現在の状態を書き出す。
+func (s *Scheduler) saveLocked() error {
+	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active}
+	if d.Entries == nil {
+		d.Entries = []*Entry{}
+	}
+	if d.Active == nil {
+		d.Active = []active{}
+	}
+	b, err := json.MarshalIndent(&d, "", "  ")
+	if err != nil {
+		return apperr.Wrap(apperr.Internal, err)
+	}
+	if err := s.write(s.path, append(b, '\n'), fileMode); err != nil {
+		return apperr.Wrap(apperr.Internal, err)
+	}
+	return nil
+}
+
+// saveBestEffortLocked は、すでに事実になった変更（送信済み・期限切れ・ペインの状態の反映）の書き出し。
+// 失敗しても状態は戻せないので、ログに残して続ける（次の変更で書き直される）。
+func (s *Scheduler) saveBestEffortLocked() {
+	if err := s.saveLocked(); err != nil {
+		s.log.Warn("queue.json を書けませんでした", "err", err)
+	}
+}
+
+// refreshLocked は時間とペインで決まる後始末を行う。failed を 7 日で消し、受理済みの記録のうちペインが作業中でなくなったものを外す。
+// snap が nil のときは後者をしない（スナップショットを取れなかった）。
+func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
+	changed := false
+	now := s.clk.Now()
+	kept := s.entries[:0]
+	for _, e := range s.entries {
+		if e.State == StateFailed && !now.Before(e.FailedAt.Add(FailedRetention)) {
+			changed = true
+			continue
+		}
+		kept = append(kept, e)
+	}
+	clear(s.entries[len(kept):])
+	s.entries = kept
+	if snap != nil {
+		keptActive := s.active[:0]
+		for _, a := range s.active {
+			if stillBusy(snap, a) {
+				keptActive = append(keptActive, a)
+				continue
+			}
+			changed = true
+		}
+		s.active = keptActive
+	}
+	if changed {
+		s.saveBestEffortLocked()
+	}
+}
+
+// stillBusy は受理済みの記録のペインが、まだ作業中か。idle・shell に戻ったか、ペインが消えたときだけ外す
+// （unknown など判定できない状態は外さない）。受理より前に取ったスナップショットは古いので、その時点の状態は信じない（残す）。
+func stillBusy(snap *pane.Snapshot, a active) bool {
+	if !snap.At.After(a.AcceptedAt) {
+		return true
+	}
+	p, ok := snap.Find(a.Pane)
+	if !ok {
+		return false
+	}
+	return p.State != agent.StateIdle && p.State != agent.StateShell
+}
+
+func (s *Scheduler) entryLocked(id string) (*Entry, int) {
+	for i, e := range s.entries {
+		if e.ID == id {
+			return e, i
+		}
+	}
+	return nil, -1
+}
+
+func (s *Scheduler) removeLocked(i int) {
+	s.entries = append(s.entries[:i], s.entries[i+1:]...)
+}

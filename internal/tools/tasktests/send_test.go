@@ -1,0 +1,274 @@
+package tasktests_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
+)
+
+// 空きがあれば、応答にすぐ queue_id・選んだ pane・sent 全文が入る。無ければ queue_id と waiting だけ。
+func TestDispatchTaskResponseSentAndWaiting(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T2": agent.StateIdle})
+	m := e.must(t, "dispatch_task", e.task(sweepArgs))
+	id, _ := m["queue_id"].(string)
+	if !queue.ValidID(id) || m["pane"] != "T2" || m["ok"] != true || m["accepted"] != true || m["state"] != "working" || m["started"] != false {
+		t.Fatalf("応答 = %v", m)
+	}
+	if sent, _ := m["sent"].(string); !strings.HasPrefix(sent, "/issue-sweep #172 #173 --base main\n\n## やること\n") || !strings.Contains(sent, "## 条件\n") {
+		t.Errorf("sent = %q", m["sent"])
+	}
+	if m["note_saved"] != true {
+		t.Errorf("note_saved = %v", m["note_saved"])
+	}
+	// 受理されたので一覧から外れ、ペインの state（working）が作業中を表す。
+	if l := e.list(t); len(l) != 0 {
+		t.Errorf("受理のあとも一覧にあります: %v", l)
+	}
+	w := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[300]`))
+	if !queue.ValidID(w["queue_id"].(string)) || w["state"] != "waiting" || w["position"] != float64(1) || w["ok"] != true {
+		t.Errorf("waiting の応答 = %v", w)
+	}
+	for _, k := range []string{"pane", "sent", "accepted"} {
+		if _, ok := w[k]; ok {
+			t.Errorf("waiting の応答に %s があります: %v", k, w)
+		}
+	}
+}
+
+func TestWaitFalseFailsFastWithoutFreePane(t *testing.T) {
+	e := newEnv(t, allWorking)
+	_, err := e.call(t, "dispatch_task", e.task(sweepArgs+`,"wait":false`))
+	wantErr(t, err, apperr.NoFreePane)
+	if len(e.list(t)) != 0 || e.ops.total() != 0 {
+		t.Errorf("キューに残った・送った: %v", e.list(t))
+	}
+	// wait の既定は true。comment に wait: false と書いても見ない。
+	m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1],"comment":"wait: false で。wait=false"`))
+	if m["state"] != "waiting" {
+		t.Errorf("state = %v", m["state"])
+	}
+	m = e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[2],"wait":true`))
+	if m["state"] != "waiting" || len(e.list(t)) != 2 {
+		t.Errorf("wait:true の応答 = %v", m)
+	}
+	// wait: false でも空きがあれば流れる。
+	e = newEnv(t, map[string]agent.State{"B4": agent.StateShell})
+	if m := e.must(t, "dispatch_task", e.task(sweepArgs+`,"wait":false`)); m["pane"] != "B4" {
+		t.Errorf("pane = %v", m["pane"])
+	}
+}
+
+// T1→T2→T3→T4→B1→B2→B3→B4 の順で、shell と idle を区別せず、いちばん若いものを選ぶ。
+func TestPaneSelectionOrderIgnoresShellVsIdle(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{
+		"T2": agent.StateIdle, "T4": agent.StateShell, "B1": agent.StateIdle, "B3": agent.StateShell, "B4": agent.StateIdle,
+	})
+	var got []string
+	for i := 1; i <= 5; i++ {
+		m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[`+string(rune('0'+i))+`]`))
+		p, _ := m["pane"].(string)
+		got = append(got, p)
+	}
+	if want := "T2 T4 B1 B3 B4"; strings.Join(got, " ") != want {
+		t.Errorf("選ばれた順 = %v, want %s", got, want)
+	}
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[6]`)); m["state"] != "waiting" {
+		t.Errorf("6 件目 = %v", m)
+	}
+}
+
+func TestShellPaneStartsWithModelAndThinkingDefaults(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateShell, "T2": agent.StateIdle})
+	e.ops.res.Started = true
+	e.ops.res.StartCommand = "omp --model=anthropic/claude-sonnet-5-5 --thinking=high"
+	m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7]`))
+	if m["pane"] != "T1" || m["started"] != true || m["model"] != "anthropic/claude-sonnet-5-5" || m["thinking"] != "high" || m["start_command"] == nil {
+		t.Errorf("応答 = %v", m)
+	}
+	got := e.ops.last()
+	if got.Cwd != e.cwd || got.Title != "swarm-console bug-fix-wt #7" || got.Agent != "omp" ||
+		got.Start != (agent.StartOptions{Model: "anthropic/claude-sonnet-5-5", Thinking: "high"}) {
+		t.Errorf("Ops への引数 = %+v", got)
+	}
+	// 引数で上書きできる。
+	e = newEnv(t, map[string]agent.State{"T1": agent.StateShell})
+	e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7],"model":"anthropic/claude-opus-5-5","thinking":"xhigh","title":"t"`))
+	if got := e.ops.last(); got.Title != "t" || got.Start != (agent.StartOptions{Model: "anthropic/claude-opus-5-5", Thinking: "xhigh"}) {
+		t.Errorf("上書き = %+v", got)
+	}
+	// 起動済み（idle）のペインに起動時の指定は効かないので、渡さない（start_options_not_applicable にならない）。
+	e = newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7]`)); m["pane"] != "T1" || m["accepted"] != true {
+		t.Errorf("idle の応答 = %v", m)
+	}
+	if got := e.ops.last(); !got.Start.IsZero() {
+		t.Errorf("idle に起動時の指定を渡しました: %+v", got.Start)
+	}
+	for field, extra := range map[string]string{"model": `"model":"a b"`, "thinking": `"thinking":"HIGH"`} {
+		_, err := e.call(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[8],`+extra))
+		if d := apperr.As(err).Details; d["field"] != field {
+			t.Errorf("%s: err = %v", field, err)
+		}
+	}
+	// 別のエージェント（claude）には omp の既定のモデルを付けない。
+	e = newEnv(t, map[string]agent.State{"T1": agent.StateShell})
+	e.must(t, "dispatch_task", strings.Replace(e.task(`"skill":"bug-fix-wt","issues":[7]`), `"agent":"omp"`, `"agent":"claude"`, 1))
+	if got := e.ops.last(); !got.Start.IsZero() || got.Agent != "claude" {
+		t.Errorf("claude = %+v", got)
+	}
+}
+
+// 空きの idle はそのエージェントが起動しているペインだけ（別のエージェントの idle へは送れない）。
+func TestIdlePaneOfOtherAgentIsNotFree(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle})
+	e.reg.snap.Panes[0].Agent = "claude"
+	m := e.must(t, "dispatch_task", e.task(sweepArgs))
+	if m["pane"] != "T2" {
+		t.Errorf("pane = %v", m["pane"])
+	}
+}
+
+// メモ（repo・items。FR-NOTE-2）は送信後に保存する。shell から起動したときは model・thinking も重なる。
+func TestNoteSavedAfterSend(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle, "T3": agent.StateShell})
+	e.must(t, "dispatch_task", e.task(sweepArgs))
+	n, ok := e.Notes.Get("%1")
+	if !ok || n.Repo != "ousiassllc/swarm-console" || strings.Join(n.Items, ",") != "#172,#173" {
+		t.Fatalf("メモ = %+v", n)
+	}
+	e.must(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":175,"head":"`+strings.Repeat("a", 40)+`"`))
+	n, ok = e.Notes.Get("%3")
+	if !ok || strings.Join(n.Items, ",") != "PR #175" || n.Model != "anthropic/claude-sonnet-5-5" || n.Thinking != "high" {
+		t.Fatalf("shell のメモ = %+v", n)
+	}
+	// 送れなかった（Sent: false）ときはメモを残さない。
+	e = newEnv(t, map[string]agent.State{"T1": agent.StateShell})
+	e.ops.res = pane.DispatchResult{OK: false, State: agent.StateShell}
+	m := e.must(t, "dispatch_task", e.task(sweepArgs))
+	if _, ok := e.Notes.Get("%1"); ok || m["sent"] != nil || m["note_saved"] != nil {
+		t.Errorf("送っていないのにメモ・sent があります: %v", m)
+	}
+}
+
+// accepted: false や送信失敗は Q1 では予約を解除して failed にし、エラー（または state: failed）を返す。
+func TestNotAcceptedAndSendErrorBecomeFailed(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle})
+	e.ops.res = pane.DispatchResult{OK: false, State: agent.StateIdle, Sent: true}
+	m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1]`))
+	if m["state"] != "failed" || m["accepted"] != false || m["ok"] != false {
+		t.Errorf("accepted:false の応答 = %v", m)
+	}
+	e.ops.mu.Lock()
+	e.ops.err = apperr.New(apperr.TmuxError)
+	e.ops.mu.Unlock()
+	_, err := e.call(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[2]`))
+	d := wantErr(t, err, apperr.TmuxError)
+	id, _ := d["queue_id"].(string)
+	got := e.get(t, id)
+	if got["state"] != "failed" || got["reason"] != string(apperr.TmuxError) || got["failed_at"] == nil {
+		t.Errorf("failed の依頼 = %v", got)
+	}
+	states := []string{}
+	for _, it := range e.list(t) {
+		states = append(states, it["state"].(string))
+	}
+	if strings.Join(states, ",") != "failed,failed" {
+		t.Errorf("一覧の state = %v", states)
+	}
+	// 予約は解除されている（同じ T1・T2 が空きに戻り、別の依頼が流れる）。failed の依頼は 7 日、重複になる。
+	e.ops.mu.Lock()
+	e.ops.err, e.ops.res = nil, pane.DispatchResult{OK: true, State: agent.StateWorking, Accepted: true, Sent: true}
+	e.ops.mu.Unlock()
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[3]`)); m["pane"] != "T1" {
+		t.Errorf("failed のあとの空き = %v", m)
+	}
+	_, err = e.call(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1]`))
+	if d := wantErr(t, err, apperr.DuplicateRequest); d["state"] != "failed" || !queue.ValidID(d["queue_id"].(string)) {
+		t.Errorf("failed の重複 = %v", d)
+	}
+}
+
+func TestDuplicateReturnsExistingQueueIDAndPane(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
+	working := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[172,173]`))
+	waiting := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[5]`))
+	if waiting["state"] != "waiting" {
+		t.Fatal(waiting)
+	}
+	// 作業中: queue_id と pane。issues の順序・comment・title・base が違っても同じ依頼。
+	_, err := e.call(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[173,172],"comment":"別","title":"x","base":"develop"`))
+	if d := wantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != working["queue_id"] || d["pane"] != "T1" {
+		t.Errorf("作業中の重複 = %v", d)
+	}
+	// 待ち中: queue_id。取り消してから出し直せる。
+	_, err = e.call(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[5],"comment":"違う"`))
+	if d := wantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != waiting["queue_id"] || d["state"] != "waiting" {
+		t.Errorf("待ち中の重複 = %v", d)
+	}
+	if c := e.must(t, "queue_cancel", `{"queue_id":"`+waiting["queue_id"].(string)+`"}`); c["canceled"] != true {
+		t.Fatal(c)
+	}
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[5]`)); m["state"] != "waiting" || m["queue_id"] == waiting["queue_id"] {
+		t.Errorf("出し直し = %v", m)
+	}
+	// 重複は何も送らない（送信は最初の 1 回だけ）。
+	if e.ops.total() != 1 {
+		t.Errorf("送信 = %d 回", e.ops.total())
+	}
+	// merge-closeout の重複は pr で見る。
+	sha := strings.Repeat("c", 40)
+	m := e.must(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":175,"head":"`+sha+`"`))
+	_, err = e.call(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":175,"head":"`+strings.Repeat("d", 40)+`","close":"#1"`))
+	if d := wantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != m["queue_id"] {
+		t.Errorf("merge の重複 = %v", d)
+	}
+}
+
+func TestCwdIsValidatedBeforeQueueing(t *testing.T) {
+	e := newEnv(t, allFree())
+	other := t.TempDir()
+	for name, cwd := range map[string]string{"許可外": other, "存在しない": e.Root + "/nope"} {
+		b, _ := json.Marshal(cwd)
+		_, err := e.call(t, "dispatch_task", `{"repo":"o/r","agent":"omp","skill":"issue-sweep","issues":[1],"cwd":`+string(b)+`}`)
+		wantErr(t, err, apperr.ForbiddenPath)
+		_ = name
+	}
+	_, err := e.call(t, "dispatch_task", `{"repo":"o/r","agent":"omp","skill":"issue-sweep","issues":[1]}`)
+	if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "cwd" {
+		t.Errorf("details = %v", d)
+	}
+	if e.ops.total() != 0 || len(e.list(t)) != 0 {
+		t.Errorf("送った・キューに入れた: %d / %v", e.ops.total(), e.list(t))
+	}
+}
+
+// 引数・指示文の検証に落ちた依頼は、空きが無くてもキューに乗せない（送れない依頼を待たせない）。
+func TestInvalidRequestsAreNeverQueued(t *testing.T) {
+	e := newEnv(t, allWorking)
+	for name, extra := range map[string]string{
+		"repo なし":       `"repo":""`,
+		"repo の形":       `"repo":"not a repo"`,
+		"base の形":       `"skill":"issue-sweep","issues":[1],"base":"-x y"`,
+		"comment の制御文字": `"skill":"issue-sweep","issues":[1],"comment":"a\u001bb"`,
+		"全文が 8000 字超":   `"skill":"issue-sweep","issues":[1],"comment":"` + strings.Repeat("あ", 4000) + `\n` + strings.Repeat("あ", 4000) + `"`,
+		"agent":         `"skill":"issue-sweep","issues":[1],"agent":"vim"`,
+		"未知のキー":         `"skill":"issue-sweep","issues":[1],"profile":"merge"`,
+	} {
+		args := e.task(extra)
+		if name == "repo なし" {
+			args = e.task(`"skill":"issue-sweep","issues":[1]`)
+			args = strings.Replace(args, `"repo":"ousiassllc/swarm-console"`, extra, 1)
+		}
+		if _, err := e.call(t, "dispatch_task", args); err == nil {
+			t.Errorf("%s: 成功しました（%s）", name, args)
+		}
+	}
+	if len(e.list(t)) != 0 {
+		t.Errorf("キューに入っています: %v", e.list(t))
+	}
+}

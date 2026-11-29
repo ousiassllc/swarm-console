@@ -13,11 +13,11 @@ import (
 )
 
 var viewTools = []string{
-	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history",
+	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history", "queue_list", "queue_get",
 }
 
 var opsTools = []string{
-	"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "note_set", "note_log", "file_get", "dir_list",
+	"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "note_set", "note_log", "file_get", "dir_list",
 }
 
 func names(ts []toolkit.Tool) []string {

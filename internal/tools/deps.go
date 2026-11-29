@@ -9,7 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
-// New はツール 20 個を組み立てる。必須の依存が無ければエラー。
+// New はツール 24 個を組み立てる。必須の依存が無ければエラー。
 func New(d toolkit.Deps) (*Registry, error) {
 	switch {
 	case d.Cfg == nil:
@@ -28,6 +28,8 @@ func New(d toolkit.Deps) (*Registry, error) {
 		return nil, errors.New("tools: Profiles が必要です")
 	case d.Templates == nil:
 		return nil, errors.New("tools: Templates が必要です")
+	case d.Queue == nil:
+		return nil, errors.New("tools: Queue が必要です")
 	}
 	if d.Clock == nil {
 		d.Clock = clock.Real{}
