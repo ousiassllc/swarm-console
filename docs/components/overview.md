@@ -76,8 +76,8 @@ swarm-console/
 │   ├── mcpapi/               MCP サーバー（/report・/ops）、ツール・prompts・resources の登録
 │   ├── tools/                ツールの組み立て（`New`・`Registry`。resources 用の窓口）。Linterly のディレクトリ上限のため、ハンドラは下の 3 つに分ける
 │   │   ├── toolkit/          ハンドラの共有部品（`Tool`・`Result`・`Deps`・`Env`、引数の検証、JSON Schema の部品、エラー本文、監査用の `Audit`）
-│   │   ├── view/             読み取り系 10 ツールのハンドラと、resources が使う同じ本文の組み立て
-│   │   └── ops/              操作系 10 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`）
+│   │   ├── view/             読み取り系 12 ツールのハンドラと、resources が使う同じ本文の組み立て
+│   │   └── ops/              操作系 12 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`、`dispatch_task` は `ops/task*.go`、`queue_cancel` は `ops/queue_cancel.go`）
 │   ├── pane/                 ペイン台帳、位置解決、スナップショット、サンプラー、ロック、操作の実行
 │   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）
 │   ├── agent/                Adapter インターフェース、レジストリ、共通ヘルパー
@@ -85,6 +85,7 @@ swarm-console/
 │   │   │   └── transcript/   会話の記録（セッションの jsonl）の末尾の読み取りと、`ask` ツールの引数の解析（tern の画面の土台。Issue #121）
 │   │   ├── claude/
 │   │   └── codex/
+│   ├── queue/                `dispatch_task` の順番待ち・ペインの予約（`Scheduler`。`queue.json`。FR-DIS-13〜15）
 │   ├── notes/                メモ・履歴、検証、秘密検出
 │   ├── render/               report のテンプレート組み立てと、dispatch の指示文の組み立て（`profiles.toml` の条件から。テンプレートなし）
 │   ├── safety/               パス検証、制御文字・長さの検証、秘密文字列
@@ -124,9 +125,10 @@ swarm-console/
 | `auth` | `tokens.toml` の読み込み（更新時刻で再読込）、`allowed_sessions` の検証、定数時間照合、スコープ判定、`token add/revoke/list`（`add` は `--sessions`。`pair` も `add` を使う）、`Add`・`Revoke` が書く前に `<tokens.toml>.lock` を `flock` してプロセス間も直列化する（`List` はロックしない） | `Open(path, clk, logger)`（`logger` は再読み込み失敗の警告の出力先。nil なら出さない）、`Authenticator.Authenticate(header) (Client, error)`、`Client{Name, Scope, AllowedSessions []string}`（`nil` は `sessions` 全部、値があれば明示のリスト）、`Add`（名前が使われていれば `ErrNameInUse` を `errors.Is` で判定できる形で返す）・`Revoke`・`List(path) ([]Info, error)`（`Info` はハッシュ・平文を持たない） | NFR-SEC-3〜6, FR-SESS-1〜3, FR-PAIR-6〜7 |
 | `pair` | `swarm-console pair`：`listen_addr` から tailnet の IP の `url` を作る（決められなければ発行しない）、接続文字列の組み立て（順は `v`・`url`・`token`・`name`・`sessions`。4,096 バイトを仮の token で事前確認）、自動の token 名（`viewer-<ホスト名>-<yyyymmdd>`、`--scope ops` は `viewer-ops-<ホスト名>-<yyyymmdd>`。重なれば `-2`…。`auth.ErrNameInUse`）、`--scope`（`report` 既定・`ops`）に応じた発行（`auth.Add`）と `url` の path（`/report`・`/ops`）、`ops` の標準エラーの警告 | `Run(args, stdout, stderr) error`、`Help`、`ErrUsage`（テストでは `Deps{Hostname, Now}` を差し替える） | FR-PAIR-1〜6 |
 | `mcpapi` | 公式 SDK で 2 つの MCP サーバーを作り、窓口ごとにツールを登録（`/report` には見るツールだけ）。prompts・resources の登録。`tools/call` ごとに `toolkit.Audit` を ctx に載せ、`file_get` が埋めた取得先のパス・サイズを監査ログの `Event`（`Path`・`Size`・`HasSize`）に写す | `NewReportServer(Options)`、`NewOpsServer(Options)`（`Options{Tools, Version, Logger, Audit}`）、`NewHTTPHandler(s)` | FR-SAFE-6, NFR-SEC-12 |
-| `tools` | ツール 20 個のハンドラ。引数検証、窓口の権限確認、`session` の決定と `pane` の解決（`session` パッケージ経由）、エラーコードへの変換。`dir_list`（`tools/ops/dir.go`）は `pane_start` の `cwd` の候補を 1 階層ずつ返す（隠し・ファイル・`denied_paths` の配下・外へ出るリンクは載せない）。`file_get`（`tools/ops/file.go`）は許可リスト（ペインの `cwd`・`report_dir`・`file_get_roots`）の組み立て、有限読み取り、先頭 12 バイトでの種類判定（違えば残りを読まない）を持つ | `New(toolkit.Deps)`、`Registry`。共有部品は `toolkit` パッケージ（`Tool` 構造体（名前・説明・スキーマ・ハンドラ・`Scope`）、`Deps`、`ErrorText`、`WithAudit(ctx)`・`Audit`（ツールが監査ログへ足す値））。ハンドラは `tools/view`（見る 10）と `tools/ops`（操作 10） | API 仕様 §5 |
+| `tools` | ツール 24 個のハンドラ。`dispatch_task`・`queue_list`・`queue_get`・`queue_cancel` は `queue.Scheduler` を使う（`toolkit.Deps.Queue`）。引数検証、窓口の権限確認、`session` の決定と `pane` の解決（`session` パッケージ経由）、エラーコードへの変換。`dir_list`（`tools/ops/dir.go`）は `pane_start` の `cwd` の候補を 1 階層ずつ返す（隠し・ファイル・`denied_paths` の配下・外へ出るリンクは載せない）。`file_get`（`tools/ops/file.go`）は許可リスト（ペインの `cwd`・`report_dir`・`file_get_roots`）の組み立て、有限読み取り、先頭 12 バイトでの種類判定（違えば残りを読まない）を持つ | `New(toolkit.Deps)`、`Registry`。共有部品は `toolkit` パッケージ（`Tool` 構造体（名前・説明・スキーマ・ハンドラ・`Scope`）、`Deps`、`ErrorText`、`WithAudit(ctx)`・`Audit`（ツールが監査ログへ足す値））。ハンドラは `tools/view`（見る 10）と `tools/ops`（操作 10） | API 仕様 §5 |
 | `session` | 許可セッション（`auth.Client.AllowedSessions` と `config.sessions` の共通部分）の計算、`session` 引数の決め方（`invalid_args`・`session_forbidden`・`session_required`）、決めたセッションの中での `pane` の解決（別のセッションのペインに当たるときの `session_forbidden`・`invalid_args`）。`tools` と `mcpapi`（resources）が使う | `Allowed(granted, configured)`、`Pick(allowed, configured, arg)`、`Resolve(snap, allowed, in, arg)` | FR-SESS-4〜6・11 |
 | `pane` | スナップショットとサンプラー、位置の命名（全体の名前とセッション内の名前）、ペインロック（`pane/ops` の `Operator.Lock`）、`send_text`・`ask_pick` などの操作実行（ペイン引数の解決は `session` パッケージ） | `Registry`（`Current`・`Refresh`・`Tail`・`Card`）、`Snapshot`（`Find`・`ForSession(session)`。`ServerStart` は tmux の起動時刻）、`Deps.Observer`（`SnapshotObserver`。`build` が作ったスナップショットを作った順に 1 つずつ受け取る。nil なら何もしない）、`Ops` | FR-POS, FR-STATE, FR-O |
+| `queue` | 順番待ち・空きペインの選択・予約（空き→予約中→作業中）・重複判定・`failed` の保持・取り消しを 1 つのミューテックスで持つ（`Scheduler`）。`queue.json`（600・アトミック書き・壊れたら退避）に保存する。ロックの中で tmux に触れず、送信は予約を確定してからロックの外で行う（`Run` が結果をロック内で反映）。`dispatch`（ペイン指定）も `Guard` で同じロックの対象 | `New(Options)`、`Submit`・`ClaimNext`・`Run`・`Fail`・`Guard`・`List`・`Get`・`Cancel`、`EventSink`（流れ始め・`failed` の通知の出口） | FR-DIS-13〜15 |
 | `agent` | アダプタの契約（下記 §4）とレジストリ。設定の上書きの適用。組み込みのエージェント名の一覧（`Builtin()`・`IsBuiltin(name)`。並びの定義はここ 1 か所）。起動時の `model`・`thinking` の検査と起動行の組み立て（`startopts.go`。シェルを通る値の検査はここ 1 か所。`notes` の `model`・`thinking` の検査も同じ関数） | `Adapter`、`Register(name, factory)`、`New(name, ov)`、`Names()`、`Builtin()`、`IsBuiltin(name)`、`StartOptions`（`NewStartOptions(agent, model, thinking)`・`Validate`・`Command(agent, base)`・`IsZero`）、`ValidModel`・`ValidThinking` | FR-AD |
 | `notes` | `notes.json` の読み書き、`note_set` のマージ・検証、履歴、孤児化 | `Store`、`Get/Set/Log/Archive/History` | FR-NOTE |
 | `render` | `report`（markdown/json、`ja`/`en`）と `dispatch` の指示文のレンダリング。純関数（スナップショット＋設定 → 文字列） | `Report(ReportInput)`、`Dispatch(DispatchInput)` | FR-REP, FR-DIS |

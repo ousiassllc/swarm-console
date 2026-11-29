@@ -1,6 +1,6 @@
-# ER / データモデル：tokens.toml・実行時のペイン状態
+# ER / データモデル：tokens.toml・実行時のペイン状態・順番待ち
 
-[ER / データモデル](er.md) の続き。§3 tokens.toml と §4 実行時のペイン状態（メモリ）を定める。
+[ER / データモデル](er.md) の続き。§3 tokens.toml、§4 実行時のペイン状態（メモリ）、§10 順番待ち（queue.json）を定める。
 
 改訂履歴は [ER / データモデル（本書）](er.md#改訂履歴) にまとめてある。
 
@@ -120,3 +120,76 @@ erDiagram
 | セッションでの絞り込み | スナップショットは全セッション分を持つ。`session` を取るツールは、決まったセッションのペインだけを取り出し、`layout`・`warnings` もそのセッションの分に絞って返す（FR-SESS-7・8）。並びの変化（`layout_changed`）の検知もセッションごと |
 | `elapsed` | アダプタが画面の経過時間表示を読めたらそれ。読めなければ、サーバーが `working` を観測し始めた時刻からの経過。それも不明なら `null` |
 | 持たないもの | 画面の全文は保持しない（`pane_tail`・`ask_card` は呼ばれたとき取り直す）。ハッシュだけ残す |
+
+## 10. 順番待ち（queue.json）
+
+`dispatch_task`（Issue #177。FR-DIS-11〜15）の順番待ちと、受理した依頼の重複判定用の記録。`~/.local/share/swarm-console/queue.json`（権限 600、ディレクトリ 700）。`serve` は起動時に開く（無ければ空で始める）。変更のたびに `store.WriteFileAtomic`（一時ファイル → `fsync` → `rename`）で書く。
+
+```mermaid
+erDiagram
+    QUEUE_FILE ||--o{ QUEUE_ENTRY : "entries（作った順）"
+    QUEUE_FILE ||--o{ ACTIVE_REQUEST : "active"
+    QUEUE_ENTRY {
+        string queue_id PK "q_ + 32 桁の小文字 hex（16 バイトの crypto/rand）"
+        string queued_at "RFC 3339"
+        string state "waiting | starting | failed"
+        string session "依頼したセッション"
+        string repo "owner/name"
+        string base "任意"
+        string skill "issue-sweep など"
+        array issues "merge-closeout 以外"
+        int pr "merge-closeout のとき"
+        string head "40 桁の小文字 hex。merge-closeout のとき"
+        string title
+        string comment "全文（queue_get だけが出す）"
+        string agent "omp | claude | codex"
+        string cwd "検証済みの実パス"
+        string model "任意"
+        string thinking "任意"
+        string profile "sweep | fix | investigate | merge"
+        string command "組み立て済みの 1 行目"
+        string task "組み立て済みの本文"
+        array extra_rules "comment の各行"
+        object note "repo・items"
+        string pane "starting のとき予約中のペイン ID。failed は送ろうとしたペイン"
+        string pane_pos "同じペインの位置（接頭辞つき）"
+        string failed_at "failed のとき"
+        string reason "failed のとき。not_accepted かエラーコード"
+    }
+    ACTIVE_REQUEST {
+        string key "repo + skill + (pr または 並べ替えた issues)"
+        string queue_id
+        string session
+        string pane "受理したペイン ID"
+        string pane_pos
+        string accepted_at "RFC 3339"
+    }
+```
+
+```json
+{
+  "version": 1,
+  "entries": [
+    {"queue_id": "q_0123456789abcdef0123456789abcdef", "queued_at": "2026-11-29T10:00:00Z", "state": "waiting",
+     "session": "0", "repo": "ousiassllc/swarm-console", "skill": "issue-sweep", "issues": [172], "title": "swarm-console issue-sweep #172",
+     "agent": "omp", "cwd": "/mnt/nvme/ousiassllc/swarm-console", "model": "anthropic/claude-sonnet-5-5", "thinking": "high",
+     "profile": "sweep", "command": "/issue-sweep #172 --base main", "task": "ousiassllc/swarm-console の #172 を issue-sweep で扱う（ベース main）。",
+     "note": {"repo": "ousiassllc/swarm-console", "items": ["#172"]}}
+  ],
+  "active": [
+    {"key": "ousiassllc/swarm-console\u0000bug-fix-wt\u0000issues:5", "queue_id": "q_fedcba9876543210fedcba9876543210",
+     "session": "0", "pane": "%2", "pane_pos": "T2", "accepted_at": "2026-11-29T09:50:00Z"}
+  ]
+}
+```
+
+| 項目 | 規則 |
+|------|------|
+| 状態 | `entries[].state` は `waiting`（空きを待つ）・`starting`（ペインを予約してから受理まで）・`failed`（受理されなかった・送れなかった。7 日残る）だけ。作業中は `entries` に持たず、受理したら `entries` から外して `active` に鍵を移す。作業中はペインの `state: working` で表す |
+| `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットでは外さない。`unknown` など判定できない状態でも外さない |
+| `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
+| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head` は見ない |
+| 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す（再起動しても予約は残る）。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない |
+| 書き込み方式 | `notes.json` と同じ（一時ファイル → `fsync` → `rename`。権限 600）。ロックの中で書く。空き・予約・受理の反映と同じロックの下で行い、tmux の送信はロックの外 |
+| 壊れたファイル | 読み込めない・`version` が違う・`queue_id` が空か重複・未知の `state`・`starting` に `pane` が無い・`failed` に `failed_at` が無いときは、`queue.json.corrupt-<時刻>` に退避し、空で開始して警告ログ（NFR-AVL-3） |
+| 秘密 | 保存するのは検証済みの値だけ（`comment` と `note` は `dispatch` と同じ秘密の検査を通ったもの）。トークン・`url`・`secret` は入らない |

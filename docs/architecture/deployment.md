@@ -12,6 +12,7 @@
 | バイナリ | `~/bin/swarm-console/swarm-console`（GitHub Releases から。最初の導入は `make install`。Releases への掲載は main の CI 成功ごとに自動。`serve` が自分で入れ替える。`update_auto = false` のときは手で入れ替え）。同じフォルダに `swarm-console.new`・`.old`・`.update-pending`・`.update-failed` が一時的にできる（ER §8） |
 | 設定 | `~/.config/swarm-console/`：`config.toml`・`profiles.toml`・`tokens.toml`（600）・`tokens.toml.lock`（600・中身なし・ロック専用。`token add` などが書く前に作る。ER のファイル一覧）・`templates/`（任意） |
 | データ | `~/.local/share/swarm-console/notes.json`（600） |
+| 順番待ち | `~/.local/share/swarm-console/queue.json`（600。`dispatch_task` の待ち。ER §10。FR-DIS-14・15） |
 | 通知の台帳 | `~/.local/share/swarm-console/webhook-state.json`（600。`[webhook] url` を書いたときだけできる。FR-STATE-2・9〜11） |
 | 最終報告 | `/tmp/swarm-console/reports/<位置>.md`（エージェントが書く）、`archive/`（サーバーが移す） |
 | 待ち受け | `config.toml` の `listen_addr`（example-host の tailnet IP:48120） |

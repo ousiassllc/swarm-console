@@ -48,7 +48,7 @@
 |----|------|
 | NFR-AVL-1 | systemd のユーザーサービス `swarm-console.service` で常駐し、落ちたら自動で立ち上げ直す（`Restart=always`、`RestartSec=2`）。ログイン外でも動くよう `loginctl enable-linger` が要る |
 | NFR-AVL-2 | 状態を持つのはメモ（`notes.json`）・トークン・webhook の台帳（`[webhook] url` を書いたときだけ。FR-STATE-2）だけ。画面ハッシュ・スナップショットは再起動で失ってよい（再起動直後は `changed_ago` が「起動以降」になる） |
-| NFR-AVL-3 | メモの書き込みは一時ファイル → fsync → rename で行い、途中で落ちても壊れない。起動時に壊れたファイルを見つけたら `.corrupt-<時刻>` に退避し、空で始めて警告をログに残す |
+| NFR-AVL-3 | メモと順番待ち（`queue.json`。FR-DIS-14。Issue #177）の書き込みは一時ファイル → fsync → rename で行い、途中で落ちても壊れない。起動時に壊れたファイルを見つけたら `.corrupt-<時刻>` に退避し、空で始めて警告をログに残す |
 | NFR-AVL-4 | tmux が落ちている・セッションがないときも落ちない。`panes` を空にして `host_status.tmux_session: false` と警告を返す |
 | NFR-AVL-5 | 1 ペインの tmux 呼び出しの失敗・タイムアウトが他のペインの結果を止めない（そのペインを `unknown` にして警告） |
 | NFR-AVL-6 | 同じペインへの操作は直列化し、デッドロックしない（`lock_timeout` で `busy_timeout`）。異なるペインは並行に処理できる |
@@ -157,3 +157,4 @@
 | 1.30 | 2026-11-22 | NFR-SEC-14：`report_dir` も `/tmp/swarm-console` の下だけと明記（Issue #136）。NFR-SEC-20（`report_dir` の起動時検査。親フォルダのグループ書き込みは gid == uid のときだけ許す。Issue #128・#137・#143）、NFR-AVL-11（`tokens.toml` のプロセス間ロック。Issue #127・#138）、NFR-TEST-20（両方の確かめ方）を追加（Issue #144） | Issue #136・#143・#144 |
 | 1.31 | 2026-11-28 | NFR-OPS-10：`update_check_interval` の既定を `24h` から `6h` にした変更（1f45e3a）を改訂履歴に補う（`1h` 以上は同じ）。本文は変えない | Issue #79（記録の補完は Issue #163） |
 | 1.32 | 2026-11-29 | NFR-SEC-18：「レポートの中身は含めない」を「全文は送らない。許可した要点オブジェクト（`summary`。`## 要点` ブロックの 4 項目だけ・各 1,000 字まで）だけ送る」に改訂（要点は件を作るとき 1 回だけ `O_NOFOLLOW` で読み、台帳に固定する。GitHub には問い合わせない） | Issue #176 |
+| 1.33 | 2026-11-29 | NFR-AVL-3：順番待ち `queue.json` もメモと同じ書き込み方式・退避にする。NFR-SEC-7（サーバーは `git` を実行しない。`dispatch_task` も worktree・ディレクトリを作らない）と NFR-SEC-14（書き込み先は `~/.local/share/swarm-console` の下）の範囲・内容は変えない | Issue #177 |

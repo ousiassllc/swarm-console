@@ -1,6 +1,6 @@
 # API 仕様：レポート・指示・prompts・resources・上限
 
-[API 仕様](endpoints.md) の続き。§5 ツールのうち、§5.5 `report` と §5.6 `dispatch`、さらに §6 prompts と resources、§7 上限一覧を定める。
+[API 仕様](endpoints.md) の続き。§5 ツールのうち、§5.5 `report`・§5.6 `dispatch`・§5.7 `dispatch_task` と順番待ちのツール、さらに §6 prompts と resources、§7 上限一覧を定める。
 
 改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
@@ -172,8 +172,92 @@
 | `idle`（なし） | そのまま指示文を送る。`started: false` |
 | `idle`（`model` または `thinking` あり。どちらか一方でも） | `start_options_not_applicable`。tmux へキーもペーストも送らず、古い最終報告も移さず、メモも更新しない |
 | `working`・`asking`・`stalled`・`unknown` | `invalid_state`（何も送らない）。`model`・`thinking` の有無で緩めない |
+| `dispatch_task` が予約中（`starting`）、または受理して作業中のペイン | `invalid_state`（`details.state` は `starting`・`working`。何も送らない）。`dispatch_task` と同じサーバーのロックで判定する（§5.7） |
 
 送る前に、そのペインの古い最終報告ファイルを `archive/` へ移す。送ったあと（omp の貼り付け確認メニューが開いていれば閉じてから Enter を送る。閉じなければ `sent: true`・`ok: false`・`accepted: false`。`send_text` と同じ。Enter から 2 秒たっても画面が `idle` のままなら、期限の中で 2 秒おきに Enter を送り直す。Issue #101。この期限は、`dispatch` が omp を起動した直後（`started: true`）に限り `start_timeout`（既定 30 秒）まで延びる。Issue #103。送り直しは回数と経過時間をログに残す）、受理を確認し、`note` があれば保存して `note_saved` に入れる。
+
+### 5.7 `dispatch_task` と順番待ち（Issue #177）
+
+#### `dispatch_task`（`/ops` のみ）
+
+`repo`・`skill`・`issues`（`merge-closeout` は `pr`・`head`）・`comment` から、空きペインを選んで `dispatch` と同じ組み立て（`render.Dispatch`）・送信で依頼する。git・worktree はサーバーでは扱わない（NFR-SEC-7 のまま）。
+
+| 引数 | 型 | 必須 | 説明 |
+|------|-----|------|------|
+| `session` | string | 任意 | [API 仕様 §4.1](endpoints.md#41-session-引数と許可セッション)。空きペインを探す・依頼を持つセッション |
+| `repo` | string | 必須 | `owner/name` |
+| `base` | string | 任意 | ベースブランチ。`command` に `--base <base>` として付く（`merge-closeout` には付けられない） |
+| `skill` | string | 必須 | `issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個（`code-review`・`code-review-en`・`code-review-git`・`code-review-git-en`・`doc-drift`・`doc-drift-en`・`doc-drift-git`・`doc-drift-git-en`・`spec-audit`・`spec-audit-en`・`spec-audit-git`・`atomic-review`・`halt-review`・`halt-review-en`・`design-review`・`design-review-en`）→`investigate`。それ以外（`pr-merge`・`merge-chain`・未知）は `invalid_args`（`details.field` は `skill`）。勝手に `merge` にはしない |
+| `issues` | integer[] | `issue-sweep`・`bug-fix-wt` は必須 | Issue 番号（1 以上・重複なし・20 個まで）。調査系は省略できる（リポジトリ全体）。`merge-closeout` に付けると `invalid_args` |
+| `comment` | string | 任意 | 末尾の追加条件になる（1 行 1 条件。`extra_rules` と同じ検証）。先頭に並べた値なしのフラグ（`--single-pr` など）は `command` にも写る。`--base` は書けない（`base` 引数）。`wait` の判定には使わない |
+| `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインは同じエージェントが起動しているものだけを空きとみなす |
+| `cwd` | string | 必須 | リポジトリ直下の、許可されたフォルダの下の既存ディレクトリ。`pane_start` と同じ `CheckCWD`（無い・許可外は `forbidden_path`。git は走らない）。キューに入れる前に検証する |
+| `title` | string | 任意 | 省略すると `{リポ名} {skill} {PR #n または #issues}`（例 `nefos-spec merge-closeout PR #175`）。80 字まで・制御文字なし |
+| `model`・`thinking` | string | 任意 | 規則は `pane_start` と同じ。`agent` が `omp` のとき、省略すると `anthropic/claude-sonnet-5-5`・`high`。`shell` から起動するときだけ旗になる（`idle` のペインには渡さない） |
+| `wait` | boolean | 任意 | 既定 `true`。空きが無いとき `true` なら順番待ち、`false` ならすぐ `no_free_pane` |
+| `pr`・`head` | integer・string | `merge-closeout` のとき必須 | PR 番号（1 以上）と、head の 40 桁の小文字 hex の完全 SHA。短い SHA・大文字・桁違いは `invalid_args`。ほかの skill に付けると `invalid_args` |
+| `close` | string | 任意（`merge-closeout`） | close する Issue 番号を `"#120 #121"` の形で。文字列だけ（配列・数値・形違いは `invalid_args`）。省略と空文字は 1 件も close しない |
+| `yes` | boolean | 任意（`merge-closeout`） | `true` で `command` に `--yes` を付ける |
+
+組み立て（`dispatch` の「指示文の組み立て」と同じ形）：
+
+| 項目 | 内容 |
+|------|------|
+| `command` | `issue-sweep` など：`/<skill> #<issue>… <comment 先頭のフラグ>… [--base <base>]`（例 `/issue-sweep #172 #173 --single-pr --base main`）。`merge-closeout`：`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`（スキルの呼び出し。自動の挿入ではない）。`merge-closeout` 以外の `command` に `/merge-closeout` は付かない |
+| `task` | 固定の短い 1 文（`<repo> の #<n>… を <skill> で扱う（ベース <base>）。` または `<repo> の PR #<n> をマージする。`）。人の名前・経緯は足さない |
+| 条件 | 同じ `skill`＋`issues`（または `pr`）＋`comment`＋ペインなら `dispatch` と同じ順・同じ文面（共通 → profile → `comment` の各行）。`merge` は共通を付けない |
+| `note` | `repo` と `items`（`#172`・`PR #175`）。送信後に保存し（P-23）、`shell` から起動したときは `model`・`thinking` も書く |
+
+応答はすぐ返る。順番待ちに入れたとき：
+
+```json
+{"ok": true, "queue_id": "q_0123456789abcdef0123456789abcdef", "state": "waiting", "position": 2}
+```
+
+空きペインへ流したとき（`dispatch` の応答に `queue_id`・`pane` を足した形。`state` はペインの状態、`started` は `shell` から起動したか）：
+
+```json
+{"ok": true, "queue_id": "q_...", "state": "working", "pane": "T2", "accepted": true, "started": false,
+ "sent": "/issue-sweep #172 --single-pr --base main\n\n## やること\n...", "note_saved": true}
+```
+
+受理されなかった（`accepted: false`）ときは `ok: false`・`state: "failed"`、送れなかった（`tmux_error` など）ときはそのエラー（`details.queue_id` つき）。どちらも予約を解除し、依頼は `failed`（`queue_get` の `reason` は `not_accepted` かエラーコード）になる。
+
+| 拒否 | エラー |
+|------|--------|
+| 引数・指示文・`cwd`・メモの検証に落ちた | `invalid_args`・`forbidden_path`・`forbidden_control_char`・`text_too_long`・`secret_detected` など。何も送らず、キューにも入れない |
+| 同じ依頼がある | `duplicate_request`（`details.queue_id`・`state`・`pane`）。`comment`・`title`・`base` が違っても同じ依頼 |
+| 空きが無く `wait: false` | `no_free_pane` |
+
+#### 空きペインの選び方と共通のロック
+
+- 空きは `shell` と `idle` を区別せず、`session` のペインを T1→T2→T3→T4→B1→B2→B3→B4 の順に見て最初の 1 つ。予約中（`starting`）と、`dispatch_task` が受理して作業中のペインは除く。順番待ちがあるときは、先に入れた依頼から流す（あとから来た依頼が追い越さない）。
+- 空き→予約中→作業中は、サーバーの 1 つのロックで一度に切り替える。tmux への送信はロックを持たずに行い（予約をロック内で確定 → 送信 → 結果をロック内で反映）、送信の間も別のペインの操作は止まらない。
+- 既存の `dispatch`（`pane` 指定）も同じロックの対象で、そのペインが予約中・作業中なら `invalid_state`（§5.6）。
+
+#### `queue_list`（`/report`・`/ops`）
+
+引数なし。許可セッションの依頼を作った順に `{"queue": [...]}` で返す。1 件は `queue_id`・`position`（`waiting`・`starting` の順番。1 から。`failed` は付かない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（`merge-closeout` 以外）または `pr`＋`head`・`title`・`state`。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
+
+#### `queue_get`（`/report`・`/ops`）
+
+`queue_id`（必須。`q_` ＋ 32 桁の小文字 hex。形違いは `invalid_args`）の依頼を 1 件返す。`queue_list` の項目に、`session`・`base`・`comment` 全文・`agent`・`cwd`・`model`・`thinking`・`profile`・`command`・`task`・`pane`（`starting`・`failed` のとき）・`failed_at`・`reason`（`failed` のとき）を足す。無い・許可外のセッションの依頼・受理されて一覧から外れたものは `not_found`。
+
+#### `queue_cancel`（`/ops` のみ）
+
+`queue_id`（必須）の依頼を取り消す。消せるのは `waiting` だけ。
+
+```json
+{"ok": true, "canceled": true, "queue_id": "q_..."}
+{"ok": false, "canceled": false, "queue_id": "q_...", "state": "starting", "pane": "T1"}
+```
+
+`starting`（`state: "starting"`）・受理されて作業中（`state: "working"`）・`failed`（`state: "failed"`）は消さず `ok: false`。`pane` は予約中・作業中・送ろうとしたペインの位置。動いている omp には何も送らない（Esc も送らない）。無い・許可外のセッションの依頼は `not_found`。
+
+#### 保存・重複・保持
+
+- 待ちは `~/.local/share/swarm-console/queue.json`（600。[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）に保存し、再起動で消えない。GitHub には問い合わせない。
+- 重複の鍵は `repo`＋`skill`＋（`merge-closeout` は `pr`、ほかは `issues` を順序なしで正規化）。`comment`・`title`・`base`・`head` は見ない。待ち中・`starting`・作業中・`failed`（7 日以内）の同じ鍵は入れず `duplicate_request`。作業中の鍵は、受理したペインが `idle`・`shell` に戻る（またはペインが消える）まで持つ。`failed` は 7 日で消える。
 
 ## 6. prompts と resources
 

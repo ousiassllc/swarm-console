@@ -176,6 +176,7 @@ timeout = "10s"           # 1 回の送信の上限（1s〜1m）
 | `merge` | `merge` の条件 9 行 → `extra_rules`（**共通の条件は付かない**） | 指定した 1 本の PR を `/merge-closeout` で通常マージする。マージを頼めるのはこの profile だけ |
 
 - 共通の条件の 4 行目は「マージ・Issue の close・デプロイはしない」です。マージを頼むときは、これが付かない `merge` を使います。自由文の `dispatch` で `merge` 以外の profile に `command` の先頭が `/merge-closeout` を書くと、何も送らず `merge_profile_required`（「マージは profile=merge で頼んでね」）になります。`send_text` の `task` は `profile: merge` を受け付けません。
+- `dispatch_task`（`/ops`）は、`repo`・`skill`（`issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個→`investigate`。それ以外はエラー）・`issues`（`merge-closeout` は `pr` と 40 桁の `head`）・`comment` から `command`・`task`・`note` を組み、T1→B4 の順でいちばん若い空きペイン（`shell`・`idle` を区別しない）へ `dispatch` と同じ形で送ります。空きが無ければ順番待ち（`wait` 既定 `true`。`queue.json` に保存）で、`queue_list`・`queue_get` で見て `queue_cancel` で取り消せます（取り消せるのは待ち中だけ）。同じ `repo`＋`skill`＋（`pr` または `issues`）は `duplicate_request` です。仕様は [API 仕様 §5.7](docs/api/endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にあります。
 - 各 profile が付ける条件の全文は [機能要件 §7.1](docs/requirements/functional-report.md#71-条件の初期値)、設定の形と検証は [ER §6](docs/architecture/er-config.md#6-profilestoml) にあります。
 - `profiles.toml` の `[profile.<name>]` に `inherit_common`（bool、既定 `true`）を書けます。`false` にした profile（`merge` を含む）は共通の条件を付けず、その `rules` だけが条件になります。`false` の profile は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と「## 要点」ブロックの指定。キー「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無いと、`serve` は起動しません。`inherit_common` が bool でない・未知のキーがあるときも起動しません。`merge` は必須ではなく、`profiles.toml` に無ければ組み込みを使います。
 - 最終報告（`{report_path}`）の先頭には「## 要点」ブロックを書かせます（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」。「結果」には PR・head・CI、マージしたならマージ SHA と親）。`report_read` はこれを読んだ `summary`（`ok`・`what_done`・`result`・`ask`・`next`・`truncated`）を `text` に加えて返します。ブロックが無い・キーが壊れている・読み取りの窓（先頭 20,000 字）の外にあるときは `{"ok":false,"error":"missing_block"}` のように固定の語だけを返します（値は作りません）。
@@ -222,8 +223,8 @@ MCP（Streamable HTTP）の URL とトークンをクライアントに設定し
 
 | 窓口 | URL | できること | 使えるトークン |
 |------|-----|-----------|---------------|
-| `/report` | `http://<tailnet-ip>:48120/report` | 見るだけ（10 ツール：`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`） | `report` と `ops` のどちらでも |
-| `/ops` | `http://<tailnet-ip>:48120/ops` | 見る＋操作（上の 10 に、`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`note_set`・`note_log`・`file_get`・`dir_list` の 10 を足した 20 ツール） | `ops` だけ |
+| `/report` | `http://<tailnet-ip>:48120/report` | 見るだけ（12 ツール：`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`） | `report` と `ops` のどちらでも |
+| `/ops` | `http://<tailnet-ip>:48120/ops` | 見る＋操作（上の 12 に、`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`note_set`・`note_log`・`file_get`・`dir_list` の 12 を足した 24 ツール） | `ops` だけ |
 
 - 定期レポートのように見るだけでよいクライアントは、`report` のトークンで `/report` につなぎます。`report` のトークンで `/ops` を呼ぶと 403（`forbidden_scope`）です
 - `POST` のみ受け付けます（ステートレス運用）。トークンなし・不一致は 401 です
@@ -255,7 +256,7 @@ claude mcp list                                               # swarm-console �
 
 - `${SWARM_CONSOLE_TOKEN}` は展開されないまま `~/.claude.json` に保存されます（`claude mcp get swarm-console` でも `Bearer ${SWARM_CONSOLE_TOKEN}` と出ます）。トークンの実値を `--header` に直接書かないでください
 - 見るだけなら URL を `/report` にし、`report` か `ops` のトークンを使います。`ops` の窓口（`/ops`）には `ops` のトークンが要ります。`report` のトークンで `/ops` につなぐと `Failed to connect — Server rejected the configured Authorization header (HTTP 403) … forbidden_scope` になります
-- つながると、`/report` は 10 ツール、`/ops` は 20 ツールが見えます。`--header` を付けたときは、Claude Code は `GET`・`DELETE`・`/.well-known/*` を送らず（サーバーのログに 405・404 が出ない）、警告も出ません
+- つながると、`/report` は 12 ツール、`/ops` は 24 ツールが見えます。`--header` を付けたときは、Claude Code は `GET`・`DELETE`・`/.well-known/*` を送らず（サーバーのログに 405・404 が出ない）、警告も出ません
 - 確かめた版：Claude Code 2.1.330・2.1.332（`claude mcp add`・`claude mcp list`・`claude -p` からの `report`・`panes_status` の呼び出し）
 
 ### Codex
@@ -268,7 +269,7 @@ url = "http://<tailnet-ip>:48120/ops"          # 見るだけなら /report
 bearer_token_env_var = "SWARM_CONSOLE_TOKEN"   # codex を起動するシェルで export しておく
 ```
 
-- つながると、`/report` は 10 ツール、`/ops` は 20 ツールが見えます。`report` のトークンで `/ops` につなぐと 403 になり、ツールは 0 件のままです。Codex も `GET`・`DELETE` を送りません（405 がログに出ない）
+- つながると、`/report` は 12 ツール、`/ops` は 24 ツールが見えます。`report` のトークンで `/ops` につなぐと 403 になり、ツールは 0 件のままです。Codex も `GET`・`DELETE` を送りません（405 がログに出ない）
 - **`codex exec`（承認ポリシーが `never`）からツールを呼ぶと、そのままでは `MCP tool call requires approval, but approval policy is never` で失敗します。** 呼ぶサーバーの表に `default_tools_approval_mode = "approve"` を足すと通ります。**承認なしでそのサーバーの全ツールを呼べる**ので、`/ops`（ペインへの送信・起動・終了ができる）に付けるのは、そうしてよい自動実行のときだけにしてください。対話の `codex` での承認の出方は確かめていません
 - 固定のヘッダーでも通ります（`http_headers = { Authorization = "Bearer <トークン>" }`）が、トークンの平文が設定ファイルに残るので勧めません。環境変数から渡すなら `env_http_headers = { Authorization = "<環境変数名>" }`（その環境変数の値を `Bearer <トークン>` の形にする）で通ります
 - 確かめた版：codex-cli 0.172.0（`codex exec` からの `report`・`panes_status` の呼び出し、`codex app-server` の `mcpServerStatus/list` でのツール数）

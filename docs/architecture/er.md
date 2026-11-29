@@ -5,6 +5,7 @@
 | 区分 | 実体 | 置き場 | 権限 |
 |------|------|--------|------|
 | 永続（書き込み） | メモと履歴 `notes.json` | `~/.local/share/swarm-console/notes.json` | 600 |
+| 永続（書き込み） | `dispatch_task` の順番待ち `queue.json`（待ち中・予約中・失敗した依頼と、作業中の重複判定の記録） | `~/.local/share/swarm-console/queue.json` | 600 |
 | 永続（書き込み: CLI のみ） | トークン `tokens.toml` | `~/.config/swarm-console/tokens.toml` | 600（違えば起動拒否） |
 | 永続（書き込み: CLI のみ。ロック専用で中身なし） | `tokens.toml` のロックファイル `tokens.toml.lock`（`token add`・`token revoke`・`pair`・`setup` が書く前に `flock` する。`token list` は作らない・開かない） | `~/.config/swarm-console/tokens.toml.lock` | 600 |
 | 永続（人が編集。`setup` も書く） | 設定 `config.toml` | `~/.config/swarm-console/config.toml` | 644 以下（`setup` が新規に作るときは 600） |
@@ -18,7 +19,7 @@
 この文書は 1 ファイル 300 行の上限（Linterly）のため、次のファイルに分けている。節番号は分割前の通し番号のまま、どのファイルでも同じ番号で引く。
 
 - [ER / データモデル（本書）](er.md)：ファイル一覧、§1 全体 ER 図、§2 notes.json
-- [ER：tokens.toml・実行時のペイン状態](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）
+- [ER：tokens.toml・実行時のペイン状態・順番待ち](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）、§10 順番待ち（queue.json）
 - [ER：config.toml・profiles.toml ほか](er-config.md)：§5 config.toml、§6 profiles.toml、§7 最終報告ファイル、§8 自己更新のファイル、§9 webhook の台帳
 
 ## 1. 全体ER図
@@ -269,3 +270,4 @@ erDiagram
 | 1.28 | 2026-11-22 | §5 `config.toml`（er-config.md）：`report_dir` は `/tmp/swarm-console` の下だけ（P-123）、親フォルダの検査はグループ書き込みを gid == uid のときだけ許す（gid != uid の 0775 は拒否。P-122）。NFR-SEC-20 を参照に足す | Issue #136・#143・#144 |
 | 1.29 | 2026-11-28 | §5 `config.toml`（er-config.md）：`update_check_interval` の既定を `24h` から `6h` にした変更（1f45e3a）を改訂履歴に補う。本文は変えない | Issue #79（記録の補完は Issue #163） |
 | 1.30 | 2026-11-29 | §6 `profiles.toml`（er-config.md）：ER 図の PROFILE に `inherit_common`、初期値の toml に `[profile.merge]`（`inherit_common = false`）と共通の条件 8（`## 要点` ブロックの指定）、検証表に `merge` は必須にせず無ければ組み込みを使うこと・`inherit_common` の検証・`inherit_common = false` の必須条件の判定基準を追加。§7 最終報告ファイル：書き手の条件（先頭に `## 要点`）と、件を作るとき・`report_read` での要点のパース、§9 の `payload` に `summary` が入ること | Issue #175・#176 |
+| 1.31 | 2026-11-29 | §10 順番待ち `queue.json`（er-runtime.md。`dispatch_task` の待ち・予約中・失敗した依頼と、作業中の重複判定の記録）を追加し、ファイル一覧に足す。書き込みは `notes.json` と同じ方式で、`~/.local/share/swarm-console` の下（NFR-SEC-14 の範囲内） | Issue #177 |

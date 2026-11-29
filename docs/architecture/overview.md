@@ -20,7 +20,7 @@ graph TD
         AUTH["認証ミドルウェア（Bearer・窓口スコープ・監査ログ）"]
         MCPR["MCP サーバー /report"]
         MCPO["MCP サーバー /ops"]
-        TOOLS["ツール層（20 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
+        TOOLS["ツール層（24 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
         DOM["ドメイン層（ペイン台帳・状態判定・メモ・指示組み立て・レンダラ・安全ポリシー）"]
         AD["アダプタ層（omp / claude / codex）"]
         INF["インフラ層（tmux クライアント・/proc リーダー・ファイルストア・クロック）"]
@@ -290,3 +290,4 @@ flowchart TD
 | 1.47 | 2026-11-22 | decisions.md P-122：親フォルダのグループ書き込みは gid == uid（自分専用グループ）のときだけ許し、gid != uid の 0775 は拒否のまま・エラーに直し方を出す（Issue #143）。P-123（`report_dir` は `/tmp/swarm-console` の下だけ。NFR-SEC-14。Issue #136）を追加。NFR-SEC-20・NFR-AVL-11・NFR-TEST-20 を要件に追加したので、P-122 に要件 ID を足す（Issue #144）。deployment.md の `report_dir` の行も合わせる | Issue #136・#143・#144 |
 | 1.48 | 2026-11-27 | decisions.md P-22・P-116・P-120 と agent-patterns.md を実機の結果に更新：Claude Code（2.1.332）の作業中（ステータス行の `esc to interrupt`。スピナー行は考え中だけ）・許可確認（4 択）・質問（数字キー `2` だけで確定）、Codex（0.172.0）のファイル編集の承認カード（3 択）・`/quit`・`--model=` を、推定・未確認から確認済みにした。確認していないこと（bypass・auto・plan でのステータス行、Claude の許可確認と `Type something.` の行での数字キー）は未確認のまま | Issue #154・#155 |
 | 1.49 | 2026-11-29 | decisions.md：P-18 に補足（`inherit_common = false` の profile は共通を付けない）、P-30 に `## 要点` のパースも `O_NOFOLLOW` と追記、P-124（`merge` profile・`inherit_common`・必須条件の判定基準・自由文 `dispatch` のガード）、P-125（最終報告の `## 要点` と `summary`）を追加 | Issue #175・#176 |
+| 1.50 | 2026-11-29 | decisions.md に P-126（`dispatch_task` と順番待ち。`skill`→`profile`、`command` の組み立て、空きペインの選び方、重複、`failed` の保持。NFR-SEC-7 は変えない）・P-127（空き→予約中→作業中の 1 つのロック、`dispatch` との共通化、受理後の重複キーの保持の解釈）を追加。ツール層は 24 ツール。deployment.md のデータに `queue.json` | Issue #177 |

@@ -26,10 +26,10 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 
 | 窓口 | ツール | prompts | resources |
 |------|--------|---------|-----------|
-| `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`（10） | `report` | 全部（読み取りのみ） |
-| `/ops` | 上の 10 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`note_set`・`note_log`・`file_get`・`dir_list`（計 20） | `report`・`dispatch` | 全部 |
+| `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`（12） | `report` | 全部（読み取りのみ） |
+| `/ops` | 上の 12 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`note_set`・`note_log`・`file_get`・`dir_list`（計 24） | `report`・`dispatch` | 全部 |
 
-`/report` の `tools/list` には操作のツール（`/ops` だけの 10 個。`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
+`/report` の `tools/list` には操作のツール（`/ops` だけの 12 個。`dispatch_task`・`queue_cancel`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
 
 ### 1.2 curl からの呼び出し例
 
@@ -103,14 +103,14 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 |--------|------|--------------|
 | `unauthorized` | 認証なし・不一致・失効 | 全部（HTTP 401） |
 | `forbidden_scope` | 窓口とスコープが合わない | 全部（HTTP 403） |
-| `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない | HTTP 404・`file_get`・`dir_list` |
+| `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない、`queue_get`・`queue_cancel` の `queue_id` が無い（または許可外のセッションの依頼） | HTTP 404・`file_get`・`dir_list`・`queue_get`・`queue_cancel` |
 | `unknown_tool` | その窓口に出ていないツール | `/report` で操作系 |
 | `invalid_args` | 引数の型・必須・未知のキー・値の範囲。HTTP では本文を読み取れないとき（400。上限超過は 413 `payload_too_large`） | 全部・HTTP 400 |
 | `pane_not_found` | `pane` を、決めたセッションの位置・ID に解決できない（別の許可外セッションのペインに当たるときは `session_forbidden`、許可内の別セッションなら `invalid_args`） | `pane` を取る全部 |
 | `session_required` | `session` を省略できない（許可セッションがちょうど 1 つではない）。メッセージ `session を指定してください`。`details` は `{"allowed_count": <許可セッション数>}`（許可の一覧は出さない） | `session` を取る全部（§4.1） |
 | `session_forbidden` | 許可されていないセッション（指定した `session`、または解決したペインのセッション）。メッセージ `このセッションは許可されていません`。`details` は `{"session": "<名前>"}` | `session` を取る全部（§4.1） |
 | `unsupported_agent` | `unknown` のペインで、`pane_tail`・メモ系以外 | `ask_card`・`ask_pick`・`send_text`・`send_escape`・`dispatch`・`pane_close` |
-| `invalid_state` | ペインの状態が許可表に合わない（`details.state`） | 操作系全部 |
+| `invalid_state` | ペインの状態が許可表に合わない（`details.state`）。`dispatch` は、`dispatch_task` が予約中（`starting`）・受理して作業中のペインも断る（`details.state` は `starting`・`working`。§5.7） | 操作系全部 |
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
 | `custom_not_allowed` | `text` を受け付けないカード | `ask_pick` |
@@ -119,6 +119,8 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `forbidden_control_char` | 貼り付け本文に許可しない制御文字 | `send_text`・`dispatch` |
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
 | `forbidden_path` | 許可外のフォルダ／ファイル | `pane_start`・`dispatch`・`send_text` |
+| `no_free_pane` | `dispatch_task` に `wait: false` が付いていて、空きペイン（`shell`・`idle`）が無い。メッセージ `空きペインがありません（wait: false のため順番待ちに入れていません）`。キューに残さない | `dispatch_task` |
+| `duplicate_request` | 同じ `repo`＋`skill`＋（`merge-closeout` は `pr`、ほかは `issues`）の依頼が、待ち中・`starting`・作業中・`failed`（7 日以内）にある。`details` は `queue_id`・`state`（`waiting`・`starting`・`failed`・作業中は `working`）・`pane`（`starting` と作業中のとき）。何も入れず送らない | `dispatch_task` |
 | `file_unreadable` | `file` が読めない・UTF-8 でない | `send_text` |
 | `path_forbidden` | `file_get`・`dir_list` の `path` が許可されていない（相対パス・`..` を含む・許可リストの外・秘密のファイル・`denied_paths`。ペインの `cwd` が `/` やホームそのものなら、その `cwd` の下は許可リストの外）。`details.reason` は `not_absolute`・`dotdot`・`outside_roots`・`secret`・`denied`・`unreadable`（`dir_list` だけ、ディレクトリでないときの `not_directory` も）。許可リストの外は存在の有無によらずこのコード。`dir_list` の許可リストは `allowed_roots` | `file_get`・`dir_list` |
 | `unsupported_type` | `file_get` で取れる種類ではない。`details.reason` は `extension`（拡張子が png・jpg・jpeg・webp・gif・mp4 以外）・`content`（先頭バイトが拡張子の形式と合わない）・`not_regular`（ディレクトリ・FIFO・デバイスなど通常ファイルでない） | `file_get` |
@@ -149,7 +151,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 
 ### 4.1 `session` 引数と許可セッション
 
-許可セッションは、トークンの `allowed_sessions`（なければ全部）と `config.toml` の `sessions` の共通部分。`session`（string、任意）を取るツール：`panes_status`・`report`・`host_status`・`pane_tail`・`ask_card`・`report_read`・`note_get`・`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`note_set`・`note_log`。`sessions_list`（`all` を取る。§5.3）・`note_history`・`agent_auth_status`・`file_get`・`dir_list` は取らない。
+許可セッションは、トークンの `allowed_sessions`（なければ全部）と `config.toml` の `sessions` の共通部分。`session`（string、任意）を取るツール：`panes_status`・`report`・`host_status`・`pane_tail`・`ask_card`・`report_read`・`note_get`・`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`note_set`・`note_log`。`sessions_list`（`all` を取る。§5.3）・`note_history`・`agent_auth_status`・`file_get`・`dir_list`・`queue_list`・`queue_get`・`queue_cancel` は取らない（`queue_*` は依頼の `session` が許可セッションに入るものだけを扱い、許可外の依頼は一覧に出ず `not_found` になる。§5.7）。
 
 | `session` | 結果 |
 |-----------|------|
@@ -210,3 +212,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.32 | 2026-11-28 | §2・§3.1・§3.2：本文を読み取れないとき（256 KiB 超以外の読み取りの失敗）は HTTP 400・`invalid_args` を返すと明記（HTTP レベルの失敗は 400・401・403・404・405・413。実装 `internal/server/handler.go` に仕様書を合わせた。実装は変えない） | Issue #165 |
 | 1.33 | 2026-11-28 | endpoints-send.md `send_text`：`file` は開いた fd の実パス（Linux の `/proc/self/fd`）が検証したパスと違えば `forbidden_path`（`details.field=file`・`reason=outside_roots`）、`/proc/self/fd` を読めないときは `internal` で断ると明記（実装 `internal/safety/file.go`・`opened.go` に仕様書を合わせた。実装は変えない） | Issue #157・#171 |
 | 1.34 | 2026-11-29 | §3.2：エラーコード `merge_profile_required` を追加。endpoints-report.md §5.6 `dispatch`：`profile` に `merge`（共通の条件を付けない組み込みの profile）を足し、`merge` 以外で `command` が `/merge-closeout` なら `merge_profile_required`、`send_text` は `profile: merge` を受けない（`invalid_args`）。endpoints-pane.md `report_read` と `pane.idle_report`：先頭の `## 要点` ブロックを読んだ `summary`（`ok`・`what_done`・`result`・`ask`・`next`・`truncated`）を追加（各値 1,000 字まで。読めなければ `{ok: false, error}`）。endpoints-report.md §7：`summary` の上限の行を追加 | Issue #175・#176 |
+| 1.35 | 2026-11-29 | §1.1 の窓口ごとのツール（`/report` 12・`/ops` 24）、§3.2 のエラーコード `duplicate_request`・`no_free_pane`（`not_found`・`invalid_state` の説明も）、§4.1 の `session` 引数（`dispatch_task` は取る。`queue_*` は取らない）。endpoints-report.md に §5.7 `dispatch_task`・`queue_list`・`queue_get`・`queue_cancel`（空きペインの自動選択・順番待ち・`dispatch` と共通のロック）、§5.6 の拒否に予約中・作業中のペインを追加 | Issue #177 |
