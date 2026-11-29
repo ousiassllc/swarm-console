@@ -3,10 +3,13 @@ package app
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/webhook"
+	"github.com/ousiassllc/swarm-console/internal/webhook/queuehook"
 )
 
 // newWebhook は送り先（[webhook] の url か、[webhook.sessions."<名前>"] の url）が 1 つでもあるときだけ通知を作る。
@@ -47,4 +50,37 @@ func (a *App) startWebhook(ctx context.Context) (wait func()) {
 		return func() {}
 	}
 	return a.webhook.Start(ctx)
+}
+
+// queueSinks は順番待ちの流れ始め（queue.started）・failed（queue.failed）の出口。ログには常に出し、
+// webhook が有効なときだけ、pane.idle_report・pane.asking と同じ送信の道（台帳・署名・再送）にも載せる（P-128）。
+func queueSinks(logger *slog.Logger, wh *webhook.Notifier) queue.EventSink {
+	log := queue.LogSink{Logger: logger}
+	if wh == nil { // nil の *Notifier をインターフェースに入れない
+		return log
+	}
+	return queue.Sinks(log, queuehook.New(wh, logger))
+}
+
+// snapshotFan は Registry の Observer を束ねる。順番待ちのランナーは Registry より後に作る（Registry を使う）ので、あとから足せる。
+// 足すのは Registry の最初のスナップショットより前だけ。Observe は束ねた順に呼ぶ（どれも通信を待たずに戻る）。
+type snapshotFan struct {
+	mu   sync.RWMutex
+	list []pane.SnapshotObserver
+}
+
+var _ pane.SnapshotObserver = (*snapshotFan)(nil)
+
+func (f *snapshotFan) add(o pane.SnapshotObserver) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.list = append(f.list, o)
+}
+
+func (f *snapshotFan) Observe(snap *pane.Snapshot) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	for _, o := range f.list {
+		o.Observe(snap)
+	}
 }

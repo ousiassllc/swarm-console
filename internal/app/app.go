@@ -75,6 +75,7 @@ type App struct {
 	update   *updateRuntime
 	values   *reportvalues.Collector
 	webhook  *webhook.Notifier // [webhook] の url が無ければ nil
+	runner   *queue.Runner     // 順番待ちの自動消化（Issue #177）
 }
 
 // New は設定を読み、テンプレート・プロファイル・アダプタ・tokens.toml を検証して一式を組み立てる。
@@ -136,24 +137,29 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		Values: valuesSource{col, up},
 		Clock:  clk, Logger: logger, VersionWarn: tmux.CheckVersion, CheckText: policy.CheckText, Unaccepted: un,
 	}
-	if wh != nil { // nil の *Notifier をインターフェースに入れない
-		deps.Observer = wh
+	fan := &snapshotFan{} // webhook と順番待ちのランナーが、同じスナップショットの観測を受ける
+	if wh != nil {        // nil の *Notifier をインターフェースに入れない
+		fan.add(wh)
 	}
+	deps.Observer = fan
 	reg, err := pane.NewRegistry(deps)
 	if err != nil {
 		return nil, err
 	}
-	sched, err := queue.New(queue.Options{Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger})
+	sched, err := queue.New(queue.Options{Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh)})
 	if err != nil {
 		return nil, fmt.Errorf("queue.json を開けません: %w", err)
 	}
+	paneOps := ops.New(reg)
 	registry, err := tools.New(toolkit.Deps{
-		Cfg: cfg, Registry: reg, Ops: ops.New(reg), Notes: store, Safety: policy, Host: hostReader,
+		Cfg: cfg, Registry: reg, Ops: paneOps, Notes: store, Safety: policy, Host: hostReader,
 		Profiles: profiles, Templates: tpl, Queue: sched, Clock: clk, Logger: logger,
 	})
 	if err != nil {
 		return nil, err
 	}
+	runner := queue.NewRunner(sched, reg, registry.TaskSender(), queue.ClosePane(paneOps), logger)
+	fan.add(runner) // 最初のスナップショットの前（Run のサンプラーより前）に入れる
 	o := mcpapi.Options{Tools: registry, Version: version, Audit: server.AuditFunc(logger)}
 	srv, err := server.New(server.Options{
 		ListenAddr: cfg.ListenAddr, Auth: authn, Logger: logger,
@@ -163,7 +169,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
-	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh}, nil
+	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh, runner: runner}, nil
 }
 
 // prepareReportDir は report_dir を作り、持ち主（uid）・権限（0700）・シンボリックリンクでないことと、
@@ -243,6 +249,7 @@ func (a *App) Run(parent context.Context) error {
 	defer exit()
 	a.update.setExit(exit)
 	waitWebhook := a.startWebhook(ctx) // 最初のスナップショットの前に始める
+	waitRunner := a.runner.Start(ctx)  // 前回から残った starting の整理と、永続化された待ちの消化
 	samplerCtx, stopSampler := context.WithCancel(context.WithoutCancel(ctx))
 	samplerDone := make(chan struct{})
 	go func() {
@@ -257,6 +264,7 @@ func (a *App) Run(parent context.Context) error {
 	exit() // 待ち受けの失敗でも、確認と自己更新の通信・omp の実行を止める
 	waitUpdate()
 	waitValues()
+	waitRunner() // 送信中の依頼の終了を待つ（webhook の通知はそのあとに閉じる）
 	waitWebhook()
 	stopSampler()
 	<-samplerDone
