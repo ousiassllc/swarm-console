@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
-	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
@@ -32,29 +30,6 @@ const (
 
 	// jobScreenLines はバックグラウンドのジョブの表示を探す、画面の下からの行数。
 	jobScreenLines = 60
-)
-
-// 自動クローズしなかった理由（ログの reason）。完了の 4 条件のどれが満たされなかったか（P-129 の表）。
-const (
-	whyNotIdle       = "not_idle"              // (4) 質問中（asking）・止まっている（stalled）・unknown など、idle でない
-	whyUnverified    = "unverified_pane"       // 別のペインかもしれない（tmux サーバー・エージェントの pid が受理後と違う・分からない）
-	whyReportStale   = "report_not_updated"    // (2) 受理のあとに最終報告が更新されていない（無い・リンク・通常ファイルでない）
-	whyUnobservable  = "unobservable"          // (3) エージェントのログ・記録・画面を読む手段が無い
-	whyLogUnreadable = "log_unobservable"      // (3) ログに作業の行が読めない
-	whyLogActive     = "log_active"            // (3) ログが 5 分以内に動いた
-	whyTurnRunning   = "turn_running"          // (3) 会話の記録の最後が番の途中（ツールの実行中を含む）
-	whyTurnUnread    = "transcript_unreadable" // (3) 会話の記録が読めない
-	whyJobs          = "background_jobs"       // (3) バックグラウンドのジョブが動いている
-	whyScreen        = "screen_unreadable"     // (3) 画面を読めない
-	whyErrored       = "errored"               // (4) 会話の記録の最後が中断・失敗（正常な最終の応答でない）
-)
-
-// 自動クローズに失敗した理由（ログの reason。ペインのメモのログにも出す固定の文）。
-const (
-	reasonArchiveReport = "archive_report_failed"
-	reasonArchiveNote   = "archive_note_failed"
-	reasonCloseFailed   = "close_failed"
-	reasonRefresh       = "refresh_failed"
 )
 
 // NoteSource は自動クローズが使うメモ側の口（notes.Store のうち使う部分）。
@@ -229,139 +204,4 @@ func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t Target) {
 		return
 	}
 	c.closeOne(ctx, t, pr)
-}
-
-// judge は idle の経過（5 分）以外の条件を、snap のペイン p で確かめる。満たしていれば ""、そうでなければ満たしていない理由。
-// 読めないものは満たしていないとする。
-func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t Target, p *pane.PaneState) string {
-	// (4) 質問中・止まっている・unknown などは閉じない。
-	if p.State != agent.StateIdle {
-		return whyNotIdle
-	}
-	// 受理したときのペインのままか。
-	if snap.ServerStart == "" || snap.ServerStart != t.ServerStart || p.AgentPID == 0 || p.AgentPID != t.AgentPID {
-		return whyUnverified
-	}
-	// (2) 受理のあとに最終報告が更新されている。Lstat はリンクを辿らない（P-30）。
-	fi, err := c.lstat(pane.ReportPath(c.dir, t.PanePos))
-	if err != nil || !fi.Mode().IsRegular() || !fi.ModTime().After(t.AcceptedAt) {
-		return whyReportStale
-	}
-	ad := c.adapters[p.Agent]
-	wp, okLog := ad.(agent.WorkProbe)
-	op, okTurn := ad.(agent.OutcomeProbe)
-	jp, okJob := ad.(agent.JobProbe)
-	if !okLog || !okTurn || !okJob {
-		return whyUnobservable
-	}
-	// (3) ログが IdleWindow 以上止まっている。
-	last, ok := wp.LastWork(p.AgentPID, t.AcceptedAt)
-	if !ok {
-		return whyLogUnreadable
-	}
-	if snap.At.Sub(last) < IdleWindow {
-		return whyLogActive
-	}
-	// (3)(4) 会話の記録の最後が、正常な最終の応答。番の途中（ツールの実行中を含む）・エラー・中断は閉じない。
-	_, out, ok := op.Outcome(p.AgentPID, t.AcceptedAt)
-	switch {
-	case !ok:
-		return whyTurnUnread
-	case out == agent.OutcomeRunning:
-		return whyTurnRunning
-	case out != agent.OutcomeDone:
-		return whyErrored
-	}
-	// (3) バックグラウンドのジョブが無い。
-	tail, err := c.panes.Tail(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, jobScreenLines, true)
-	if err != nil {
-		return whyScreen
-	}
-	if jp.BackgroundJobs(agent.NewScreen(pane.SplitLines(tail.Text))) {
-		return whyJobs
-	}
-	return ""
-}
-
-// closeOne は t のペインを予約し、最新の状態で条件を確かめ直してから、控えを取って閉じる。
-// 控え（最終報告・メモ）が両方取れたときだけ閉じる。失敗したら閉じず、理由を残して、間を空けて試し直す。
-func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
-	release, ok := c.s.BeginClose(t)
-	if !ok { // 新しい依頼が受理された・別の予約が入った
-		return
-	}
-	defer release()
-	ctx = context.WithoutCancel(ctx) // 閉じ始めたら、終了でも最後までやる
-
-	fresh, err := c.panes.Refresh(ctx)
-	if err != nil {
-		c.fail(ctx, t, pr, reasonRefresh, err)
-		return
-	}
-	p, ok := fresh.Find(t.Pane)
-	if !ok || p.State != agent.StateIdle {
-		pr.idleSince = time.Time{} // 取り直したら idle でなかった。数え直す
-		return
-	}
-	if why := c.judge(ctx, fresh, t, p); why != "" {
-		c.log.Debug("自動クローズの条件を満たしていません（取り直し）", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", why)
-		return
-	}
-
-	var note *notes.Note
-	if n, ok := c.notes.Get(p.ID); ok {
-		note = n
-	}
-	at := c.s.clk.Now()
-	res, err := c.archiver.Archive(ctx, ArchiveRequest{PaneID: p.ID, Pos: t.PanePos, QueueID: t.QueueID, At: at, Note: note})
-	if err != nil {
-		reason := reasonArchiveReport
-		if ae := (*ArchiveError)(nil); errors.As(err, &ae) && ae.Stage == StageNote {
-			reason = reasonArchiveNote
-		}
-		c.fail(ctx, t, pr, reason, err)
-		return
-	}
-	if err := c.close(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}); err != nil {
-		if derr := c.archiver.Discard(res); derr != nil {
-			c.log.Warn("閉じられなかったペインの控えを消せませんでした", "queue_id", t.QueueID, "err", derr)
-		}
-		if workingLate(err) { // 取り直したあとに動き出した。失敗ではなく、数え直す
-			pr.idleSince = time.Time{}
-			c.log.Info("自動クローズの直前にペインが動き出したため、閉じませんでした", "queue_id", t.QueueID, "pane", p.LocalPos())
-			return
-		}
-		c.fail(ctx, t, pr, reasonCloseFailed, err)
-		return
-	}
-	c.s.Closed(t)
-	delete(c.progress, t.Pane)
-	c.s.events.Closed(Event{
-		QueueID: t.QueueID, Session: t.Session, Pane: p.ReportPos(), PaneLocal: p.LocalPos(), PaneID: p.ID,
-		Repo: t.Repo, Skill: t.Skill, Issues: append([]int(nil), t.Issues...), PR: t.PR, Title: t.Title,
-		ReportArchive: res.Report, NoteArchive: res.Note, At: at,
-	})
-}
-
-// fail は閉じられなかったことを残す。ログ（コードと次の試行まで）と、ペインのメモのログ（理由が前回と違うときだけ。固定の文）。
-// 間は 1 分から倍にして 30 分まで、CloseMaxFailures 回続いたらあきらめる（無限に試さない）。
-func (c *Closer) fail(ctx context.Context, t Target, pr *progress, reason string, err error) {
-	pr.failures++
-	delay := min(CloseRetryBase<<(pr.failures-1), CloseRetryMax)
-	pr.retryAt = c.s.clk.Now().Add(delay)
-	c.log.Warn("自動クローズできませんでした", "queue_id", t.QueueID, "pane", t.PanePos, "reason", reason,
-		"code", string(apperr.As(err).Code), "err", err, "failures", pr.failures, "retry_in", delay.String())
-	text := "自動クローズを見送りました（" + reason + "）。" + delay.String() + " あとにやり直します"
-	if pr.failures >= CloseMaxFailures {
-		pr.gaveUp = true
-		text = "自動クローズをあきらめました（" + reason + "）。pane_close で手で閉じてください"
-		c.log.Warn("自動クローズをあきらめました", "queue_id", t.QueueID, "pane", t.PanePos, "reason", reason)
-	}
-	if pr.lastReason == reason && !pr.gaveUp {
-		return
-	}
-	pr.lastReason = reason
-	if _, lerr := c.notes.Log(ctx, t.Pane, text); lerr != nil {
-		c.log.Warn("自動クローズの理由をペインのメモに残せませんでした", "queue_id", t.QueueID, "err", lerr)
-	}
 }

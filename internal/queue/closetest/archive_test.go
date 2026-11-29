@@ -1,4 +1,4 @@
-package queuetest
+package closetest
 
 import (
 	"context"

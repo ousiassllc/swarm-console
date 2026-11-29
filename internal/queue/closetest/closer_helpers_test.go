@@ -1,4 +1,4 @@
-package queuetest
+package closetest
 
 import (
 	"context"
@@ -20,28 +20,6 @@ const (
 	closePID  = 4242
 	closePane = "T1"
 )
-
-// edit は pos のペインを fn で書き換え、snapshot に入れる（時刻は変えない）。
-func (r *panes) edit(pos string, fn func(*pane.PaneState)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	next := *r.snap
-	next.Panes = append([]pane.PaneState(nil), r.snap.Panes...)
-	for i := range next.Panes {
-		if next.Panes[i].Pos == pos {
-			fn(&next.Panes[i])
-		}
-	}
-	r.snap = &next
-}
-
-func (r *panes) editSnap(fn func(*pane.Snapshot)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	next := *r.snap
-	fn(&next)
-	r.snap = &next
-}
 
 // fakeNotes は queue.NoteSource。メモと、残されたログの行を持つ。
 type fakeNotes struct {
@@ -117,7 +95,7 @@ type closeRig struct {
 	probe    *panetest.ProbeAdapter
 	notes    *fakeNotes
 	arch     *fakeArchiver
-	cl       *closer // 閉じた記録（runner_test.go）
+	cl       *fakeClose
 	closer   *queue.Closer
 	accepted time.Time
 	elapsed  time.Duration
@@ -139,7 +117,7 @@ func newCloseRig(t *testing.T) *closeRig {
 	if err := os.MkdirAll(g.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	g.cl = &closer{rig: r}
+	g.cl = &fakeClose{rig: r}
 	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
 	g.closer = queue.NewCloser(queue.CloserOptions{
 		Scheduler: r.Scheduler, Panes: r.Reg, Adapters: map[string]agent.Adapter{"omp": g.probe}, ReportDir: g.dir,

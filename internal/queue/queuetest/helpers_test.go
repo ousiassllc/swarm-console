@@ -21,7 +21,6 @@ var t0 = time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 type panes struct {
 	mu   sync.Mutex
 	snap *pane.Snapshot
-	tail string // Tail が返す画面の文字（自動クローズの、バックグラウンドのジョブの確認）
 }
 
 var _ pane.Registry = (*panes)(nil)
@@ -29,7 +28,7 @@ var _ pane.Registry = (*panes)(nil)
 func (r *panes) Current(context.Context) (*pane.Snapshot, error) { return r.get(), nil }
 func (r *panes) Refresh(context.Context) (*pane.Snapshot, error) { return r.get(), nil }
 func (r *panes) Tail(context.Context, pane.Ref, int, bool) (pane.Tail, error) {
-	return pane.Tail{Text: r.tail}, nil
+	return pane.Tail{}, nil
 }
 func (r *panes) Card(context.Context, pane.Ref) (*agent.Card, error) { return nil, nil }
 
@@ -89,20 +88,9 @@ type sink struct {
 	mu      sync.Mutex
 	started []queue.Event
 	failed  []queue.Event
-	closed  []queue.Event
 }
 
-func (s *sink) Closed(e queue.Event) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closed = append(s.closed, e)
-}
-
-func (s *sink) closedEvents() []queue.Event {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]queue.Event(nil), s.closed...)
-}
+func (*sink) Closed(queue.Event) {} // 自動クローズは closetest で確かめる
 
 func (s *sink) Started(e queue.Event) {
 	s.mu.Lock()
