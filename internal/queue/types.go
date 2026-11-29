@@ -74,10 +74,16 @@ type Entry struct {
 	Note       map[string]json.RawMessage `json:"note,omitempty"`
 
 	// Pane・PanePos は starting のとき予約中のペイン（tmux ID・位置）。failed には、送ろうとしたペインを残す。
-	Pane     string     `json:"pane,omitempty"`
-	PanePos  string     `json:"pane_pos,omitempty"`
-	FailedAt *time.Time `json:"failed_at,omitempty"`
-	Reason   string     `json:"reason,omitempty"`
+	Pane      string     `json:"pane,omitempty"`
+	PanePos   string     `json:"pane_pos,omitempty"`
+	PaneLocal string     `json:"pane_local,omitempty"` // セッション内の位置（webhook の pane）
+	FailedAt  *time.Time `json:"failed_at,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+
+	// SendingAt は送り始めた時刻（予約しただけなら nil）。送る直前に保存し、再起動のとき「送ったかもしれない」依頼を見分ける（Reconcile）。
+	SendingAt *time.Time `json:"sending_at,omitempty"`
+	// Resends は accepted: false のあとの自動の再送の回数（MaxResends まで）。保存するので、再起動でも戻らない。
+	Resends int `json:"resends,omitempty"`
 }
 
 // Key は重複判定の鍵。repo + skill + （pr があれば pr、なければ issues を順序なしで正規化）。comment・title は見ない。
@@ -105,6 +111,10 @@ func (e *Entry) clone() Entry {
 	if e.FailedAt != nil {
 		t := *e.FailedAt
 		c.FailedAt = &t
+	}
+	if e.SendingAt != nil {
+		t := *e.SendingAt
+		c.SendingAt = &t
 	}
 	if e.Note != nil {
 		c.Note = make(map[string]json.RawMessage, len(e.Note))

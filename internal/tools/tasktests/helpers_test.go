@@ -66,6 +66,7 @@ type rec struct {
 	byID    map[string]int
 	calls   []pane.DispatchArgs
 	res     pane.DispatchResult
+	seq     []pane.DispatchResult // 先頭から 1 回ずつ使う（尽きたら res）
 	err     error
 	entered chan string   // nil でなければ、Dispatch に入ったペイン ID を送る
 	gate    chan struct{} // nil でなければ、閉じられるまで Dispatch を終えない
@@ -79,6 +80,9 @@ func (r *rec) Dispatch(_ context.Context, ref pane.Ref, a pane.DispatchArgs) (pa
 	r.byID[ref.ID]++
 	r.calls = append(r.calls, a)
 	res, err, entered, gate := r.res, r.err, r.entered, r.gate
+	if len(r.seq) > 0 {
+		res, r.seq = r.seq[0], r.seq[1:]
+	}
 	r.mu.Unlock()
 	if entered != nil {
 		entered <- ref.ID

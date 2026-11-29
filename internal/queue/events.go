@@ -1,12 +1,39 @@
 package queue
 
-import "log/slog"
+import (
+	"log/slog"
+	"time"
 
-// Event は流れ始め・failed のときに出す通知の中身。queue_id と pane（位置）だけを持つ。
+	"github.com/ousiassllc/swarm-console/internal/pane"
+)
+
+// Event は流れ始め（queue.started）・failed（queue.failed）のときに出す通知の中身。
+// 依頼の識別（queue_id・repo・skill・issues か pr・title）とペインだけを持つ。comment・task・note は載せない
+// （webhook に載るので。NFR-SEC-18）。
 type Event struct {
-	QueueID string
-	Pane    string // 予約したペインの位置（接頭辞つき）
-	Reason  string // failed のときだけ
+	QueueID   string
+	Session   string
+	Pane      string // 予約したペインの位置（接頭辞つき）
+	PaneLocal string // セッション内の位置（接頭辞なし。webhook の pane）
+	PaneID    string // tmux のペイン ID（%12）
+	Repo      string
+	Skill     string
+	Issues    []int
+	PR        int
+	Title     string
+	Reason    string // failed のときだけ。固定の理由コード（not_accepted・close_failed・interrupted、送信のエラーコード）
+	At        time.Time
+}
+
+func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
+	local := ref.Local
+	if local == "" {
+		local = e.PaneLocal
+	}
+	return Event{
+		QueueID: e.ID, Session: e.Session, Pane: ref.Pos, PaneLocal: local, PaneID: ref.ID,
+		Repo: e.Repo, Skill: e.Skill, Issues: append([]int(nil), e.Issues...), PR: e.PR, Title: e.Title, At: at,
+	}
 }
 
 // EventSink は Scheduler が状態を切り替えたときに呼ぶ通知の出口。呼び出しはロックの外で行う。
@@ -15,7 +42,24 @@ type EventSink interface {
 	Failed(Event)  // failed になった
 }
 
-// LogSink は通知をログに出す既定の EventSink。
+// Sinks は複数の出口へ順に通知する EventSink。
+func Sinks(sinks ...EventSink) EventSink { return multiSink(sinks) }
+
+type multiSink []EventSink
+
+func (m multiSink) Started(e Event) {
+	for _, s := range m {
+		s.Started(e)
+	}
+}
+
+func (m multiSink) Failed(e Event) {
+	for _, s := range m {
+		s.Failed(e)
+	}
+}
+
+// LogSink は通知をログに出す EventSink。webhook が無効でも、順番待ちの動きはログに残る。
 type LogSink struct{ Logger *slog.Logger }
 
 // Started は queue.started をログに出す。

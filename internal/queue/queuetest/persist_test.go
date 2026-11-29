@@ -15,7 +15,7 @@ import (
 func TestPersistenceAcrossRestart(t *testing.T) {
 	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle})
 	accSub := mustSubmit(t, r, entry("bug-fix-wt", 3), true) // T1 へ流して受理（作業中）
-	if _, err := r.Run(context.Background(), *accSub.Claim, sendOK); err != nil {
+	if _, err := r.Run(context.Background(), *accSub.Claim, sendOK, nil); err != nil {
 		t.Fatal(err)
 	}
 	started := mustSubmit(t, r, entry("issue-sweep", 1), true) // T2（starting）

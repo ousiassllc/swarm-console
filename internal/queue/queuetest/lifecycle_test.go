@@ -75,7 +75,7 @@ func TestDuplicateMergeKeyIsPR(t *testing.T) {
 func TestDuplicateWhileWorkingThenReleased(t *testing.T) {
 	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle})
 	sub := mustSubmit(t, r, entry("issue-sweep", 1), true)
-	if acc, err := r.Run(context.Background(), *sub.Claim, sendOK); err != nil || !acc {
+	if acc, err := r.Run(context.Background(), *sub.Claim, sendOK, nil); err != nil || !acc {
 		t.Fatal(acc, err)
 	}
 	if l := r.List(all); len(l) != 0 {
@@ -104,7 +104,7 @@ func TestDuplicateWhileWorkingThenReleased(t *testing.T) {
 func TestDuplicateKeyDroppedWhenPaneVanishes(t *testing.T) {
 	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle})
 	sub := mustSubmit(t, r, entry("issue-sweep", 1), true)
-	if _, err := r.Run(context.Background(), *sub.Claim, sendOK); err != nil {
+	if _, err := r.Run(context.Background(), *sub.Claim, sendOK, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.Clk.Advance(time.Second)
@@ -122,13 +122,13 @@ func TestDuplicateKeyDroppedWhenPaneVanishes(t *testing.T) {
 func TestRunOutcomes(t *testing.T) {
 	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle})
 	notAccepted := mustSubmit(t, r, entry("issue-sweep", 1), true)
-	acc, err := r.Run(context.Background(), *notAccepted.Claim, func(context.Context, queue.Claim) (bool, error) { return false, nil })
+	acc, err := r.Run(context.Background(), *notAccepted.Claim, func(context.Context, queue.Claim) (bool, error) { return false, nil }, nil)
 	if acc || err != nil {
 		t.Fatalf("accepted=%v err=%v", acc, err)
 	}
 	boom := apperr.New(apperr.TmuxError)
 	broken := mustSubmit(t, r, entry("issue-sweep", 2), true)
-	acc, err = r.Run(context.Background(), *broken.Claim, func(context.Context, queue.Claim) (bool, error) { return false, boom })
+	acc, err = r.Run(context.Background(), *broken.Claim, func(context.Context, queue.Claim) (bool, error) { return false, boom }, nil)
 	if acc || !errors.Is(err, boom) {
 		t.Fatalf("accepted=%v err=%v", acc, err)
 	}
@@ -156,7 +156,7 @@ func TestRunOutcomes(t *testing.T) {
 func TestFailedRetentionSevenDays(t *testing.T) {
 	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle})
 	sub := mustSubmit(t, r, entry("issue-sweep", 1), true)
-	if _, err := r.Run(context.Background(), *sub.Claim, func(context.Context, queue.Claim) (bool, error) { return false, nil }); err != nil {
+	if _, err := r.Run(context.Background(), *sub.Claim, func(context.Context, queue.Claim) (bool, error) { return false, nil }, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.Clk.Advance(queue.FailedRetention - time.Second)
@@ -198,10 +198,10 @@ func TestCancelEachState(t *testing.T) {
 	if waiting.Claim != nil {
 		t.Fatal("4 件目は空き無しで待つはず")
 	}
-	if _, err := r.Run(ctx, *working.Claim, sendOK); err != nil {
+	if _, err := r.Run(ctx, *working.Claim, sendOK, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Run(ctx, *failed.Claim, func(context.Context, queue.Claim) (bool, error) { return false, nil }); err != nil {
+	if _, err := r.Run(ctx, *failed.Claim, func(context.Context, queue.Claim) (bool, error) { return false, nil }, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -248,7 +248,7 @@ func TestGuardRejectsReservedAndWorkingPanes(t *testing.T) {
 		t.Fatalf("starting のペイン: %v", err)
 	}
 	// 受理済み（作業中として記録）のペインも断る。
-	if _, err := r.Run(ctx, *starting.Claim, sendOK); err != nil {
+	if _, err := r.Run(ctx, *starting.Claim, sendOK, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Guard(ctx, ref); codeOf(err) != apperr.InvalidState || detail(t, err, "state") != "working" {

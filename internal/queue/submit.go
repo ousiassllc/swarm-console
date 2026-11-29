@@ -62,7 +62,9 @@ func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission,
 	sub := Submission{Entry: ne.clone(), Position: s.positionLocked(id), Claim: claim}
 	s.mu.Unlock()
 	if claim != nil {
-		s.events.Started(Event{QueueID: id, Pane: claim.Ref.Pos})
+		s.events.Started(eventOf(&claim.Entry, claim.Ref, claim.Entry.QueuedAt))
+	} else {
+		s.kick() // 先に流せる別の待ちがあれば、それを流してもらう
 	}
 	return sub, nil
 }
@@ -86,7 +88,7 @@ func (s *Scheduler) ClaimNext(ctx context.Context) (*Claim, error) {
 	}
 	s.mu.Unlock()
 	if claim != nil {
-		s.events.Started(Event{QueueID: claim.Entry.ID, Pane: claim.Ref.Pos})
+		s.events.Started(eventOf(&claim.Entry, claim.Ref, s.clk.Now()))
 	}
 	return claim, nil
 }
@@ -105,7 +107,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 		if only != "" && e.ID != only {
 			return nil
 		}
-		e.State, e.Pane, e.PanePos = StateStarting, p.ID, p.ReportPos()
+		e.State, e.Pane, e.PanePos, e.PaneLocal = StateStarting, p.ID, p.ReportPos(), p.LocalPos()
 		s.reserved[p.ID] = e.ID
 		return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 	}
@@ -114,7 +116,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 
 func (s *Scheduler) undoClaimLocked(c *Claim) {
 	if e, _ := s.entryLocked(c.Entry.ID); e != nil {
-		e.State, e.Pane, e.PanePos = StateWaiting, "", ""
+		e.State, e.Pane, e.PanePos, e.PaneLocal, e.SendingAt = StateWaiting, "", "", "", nil
 	}
 	delete(s.reserved, c.Ref.ID)
 }
@@ -205,7 +207,8 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 	s.reserved[ref.ID] = dispatchOwner
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		delete(s.reserved, ref.ID)
+		s.mu.Unlock()
+		s.kick() // 通常の dispatch が終わってペインの予約が解けた。待ちを流せるかもしれない
 	}), nil
 }

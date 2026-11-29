@@ -90,7 +90,7 @@ func (e *env) dispatchTask(ctx context.Context, c auth.Client, raw json.RawMessa
 		var err error
 		sent, err = e.sendTask(ctx, cl)
 		return sent.res.Accepted, err
-	})
+	}, queue.ClosePane(e.Ops))
 	if err != nil {
 		return toolkit.Result{}, withQueueID(err, sub.Entry.ID)
 	}
@@ -120,6 +120,15 @@ func (e *env) renderEntry(en *queue.Entry, pos string) (string, error) {
 		return "", apperr.As(err)
 	}
 	return text, nil
+}
+
+// TaskSender は順番待ちの自動消化（queue.Runner）が使う、予約済みの 1 件を送る処理。dispatch_task の直接の送信と同じ sendTask を使う。
+func TaskSender(e *toolkit.Env) queue.SendFunc {
+	h := &env{e}
+	return func(ctx context.Context, cl queue.Claim) (bool, error) {
+		sent, err := h.sendTask(ctx, cl)
+		return sent.res.Accepted, err
+	}
 }
 
 // sentTask は 1 回送った結果。

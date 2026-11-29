@@ -52,6 +52,9 @@ type Scheduler struct {
 	entries  []*Entry          // 作った順。waiting・starting・failed
 	active   []active          // 受理済み（ペインが作業中）の重複判定用
 	reserved map[string]string // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
+	restored []string          // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
+
+	wake chan struct{} // 待ちを流せるかもしれない変化があった印（容量 1。まとめて 1 回）
 }
 
 // fileData は queue.json の中身（ER §2.5）。
@@ -69,7 +72,7 @@ func New(opts Options) (*Scheduler, error) {
 	}
 	s := &Scheduler{
 		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path,
-		newID: opts.NewID, write: opts.Write, reserved: map[string]string{},
+		newID: opts.NewID, write: opts.Write, reserved: map[string]string{}, wake: make(chan struct{}, 1),
 	}
 	if s.clk == nil {
 		s.clk = clock.Real{}
@@ -90,6 +93,31 @@ func New(opts Options) (*Scheduler, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Wake は、待ちを流せるかもしれない変化（待ちが入った・取り消された・ペインの予約が解けたなど）を知らせる。
+// 変化がまとまっても 1 回だけ届く。順番待ちの自動消化（Runner）が、スナップショットの観測と一緒に待つ。
+func (s *Scheduler) Wake() <-chan struct{} { return s.wake }
+
+func (s *Scheduler) kick() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Claimable は snap のうえで、順番待ちのどれかを今すぐ流せる（空きペインがある）か。ClaimNext の前の安い確認（Refresh しない）。
+// 受理済みの記録のうちペインが空いたものは、ここで外れる（ペインが空いたことを、まず知るための入口）。
+func (s *Scheduler) Claimable(snap *pane.Snapshot) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refreshLocked(snap)
+	for _, e := range s.entries {
+		if e.State == StateWaiting && s.freePaneLocked(snap, e.Session, e.Agent) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Scheduler) load() error {
@@ -113,6 +141,7 @@ func (s *Scheduler) load() error {
 	for _, e := range s.entries {
 		if e.State == StateStarting {
 			s.reserved[e.Pane] = e.ID
+			s.restored = append(s.restored, e.ID)
 		}
 	}
 	return nil

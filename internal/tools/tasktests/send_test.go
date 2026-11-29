@@ -155,13 +155,17 @@ func TestNoteSavedAfterSend(t *testing.T) {
 	}
 }
 
-// accepted: false や送信失敗は Q1 では予約を解除して failed にし、エラー（または state: failed）を返す。
+// accepted: false でペインを閉じられなければ、再送せず failed（close_failed）。送信のエラーはそのコードで failed。
+// どちらも予約を解除し、エラー（または state: failed）を返す。
 func TestNotAcceptedAndSendErrorBecomeFailed(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle})
 	e.ops.res = pane.DispatchResult{OK: false, State: agent.StateIdle, Sent: true}
 	m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1]`))
 	if m["state"] != "failed" || m["accepted"] != false || m["ok"] != false {
 		t.Errorf("accepted:false の応答 = %v", m)
+	}
+	if g := e.get(t, m["queue_id"].(string)); g["reason"] != queue.ReasonCloseFailed {
+		t.Errorf("閉じられなかった依頼 = %v", g)
 	}
 	e.ops.mu.Lock()
 	e.ops.err = apperr.New(apperr.TmuxError)
