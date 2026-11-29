@@ -85,7 +85,7 @@ swarm-console/
 │   │   │   └── transcript/   会話の記録（セッションの jsonl）の末尾の読み取りと、`ask` ツールの引数の解析（tern の画面の土台。Issue #121）
 │   │   ├── claude/
 │   │   └── codex/
-│   ├── queue/                `dispatch_task` の順番待ち・ペインの予約（`Scheduler`。`queue.json`）・自動消化（`Runner`）・再送・再起動時の整理（FR-DIS-13〜19）
+│   ├── queue/                `dispatch_task` の順番待ち・ペインの予約（`Scheduler`。`queue.json`）・自動消化（`Runner`）・再送・再起動時の整理・完了したペインの自動クローズ（`Closer`。FR-DIS-13〜22）
 │   ├── notes/                メモ・履歴、検証、秘密検出
 │   ├── render/               report のテンプレート組み立てと、dispatch の指示文の組み立て（`profiles.toml` の条件から。テンプレートなし）
 │   ├── safety/               パス検証、制御文字・長さの検証、秘密文字列
@@ -97,7 +97,7 @@ swarm-console/
 │   ├── selfupdate/           自己更新（ダウンロード・SHA256SUMS の検証・入れ替え・試運転と戻し。FR-UPD-11〜20）
 │   ├── reportsummary/        最終報告の先頭の `## 要点` ブロックのパース（`summary`。`report_read` と webhook の件を作るときが同じ関数を使う。FR-R4）
 │   ├── reportvalues/         レポートに足す値の収集（`omp usage --json`・`omp update --check` の実行と読み取り・間隔・最後の結果の保持。FR-REP-10〜18）
-│   ├── webhook/              ペインが working → idle になりレポートが書けた回ごと（pane.idle_report）・asking になった回ごと（pane.asking）・順番待ちの流れ始め／failed（queue.started・queue.failed。`queuehook/`）の webhook 送信（回の台帳・本文・署名・再送。FR-STATE-1〜15）
+│   ├── webhook/              ペインが working → idle になりレポートが書けた回ごと（pane.idle_report）・asking になった回ごと（pane.asking）・順番待ちの流れ始め／failed（queue.started・queue.failed・queue.closed。`queuehook/`）の webhook 送信（回の台帳・本文・署名・再送。FR-STATE-1〜16）
 │   ├── apperr/               エラーコードと固定メッセージ（API 仕様 §3）
 │   └── app/                  配線（設定・アダプタ・tmux・pane・tools・mcpapi・server の組み立て）
 ├── templates/                report.ja.md・report.en.md（go:embed の既定。dispatch の指示文はテンプレートではなく `profiles.toml` の条件から `render` が組み立てる）
@@ -128,7 +128,7 @@ swarm-console/
 | `tools` | ツール 24 個のハンドラ。`dispatch_task`・`queue_list`・`queue_get`・`queue_cancel` は `queue.Scheduler` を使う（`toolkit.Deps.Queue`）。引数検証、窓口の権限確認、`session` の決定と `pane` の解決（`session` パッケージ経由）、エラーコードへの変換。`dir_list`（`tools/ops/dir.go`）は `pane_start` の `cwd` の候補を 1 階層ずつ返す（隠し・ファイル・`denied_paths` の配下・外へ出るリンクは載せない）。`file_get`（`tools/ops/file.go`）は許可リスト（ペインの `cwd`・`report_dir`・`file_get_roots`）の組み立て、有限読み取り、先頭 12 バイトでの種類判定（違えば残りを読まない）を持つ | `New(toolkit.Deps)`、`Registry`。共有部品は `toolkit` パッケージ（`Tool` 構造体（名前・説明・スキーマ・ハンドラ・`Scope`）、`Deps`、`ErrorText`、`WithAudit(ctx)`・`Audit`（ツールが監査ログへ足す値））。ハンドラは `tools/view`（見る 10）と `tools/ops`（操作 10） | API 仕様 §5 |
 | `session` | 許可セッション（`auth.Client.AllowedSessions` と `config.sessions` の共通部分）の計算、`session` 引数の決め方（`invalid_args`・`session_forbidden`・`session_required`）、決めたセッションの中での `pane` の解決（別のセッションのペインに当たるときの `session_forbidden`・`invalid_args`）。`tools` と `mcpapi`（resources）が使う | `Allowed(granted, configured)`、`Pick(allowed, configured, arg)`、`Resolve(snap, allowed, in, arg)` | FR-SESS-4〜6・11 |
 | `pane` | スナップショットとサンプラー、位置の命名（全体の名前とセッション内の名前）、ペインロック（`pane/ops` の `Operator.Lock`）、`send_text`・`ask_pick` などの操作実行（ペイン引数の解決は `session` パッケージ） | `Registry`（`Current`・`Refresh`・`Tail`・`Card`）、`Snapshot`（`Find`・`ForSession(session)`。`ServerStart` は tmux の起動時刻）、`Deps.Observer`（`SnapshotObserver`。`build` が作ったスナップショットを作った順に 1 つずつ受け取る。nil なら何もしない）、`Ops` | FR-POS, FR-STATE, FR-O |
-| `queue` | 順番待ち・空きペインの選択・予約（空き→予約中→作業中）・重複判定・`failed` の保持・取り消しを 1 つのミューテックスで持つ（`Scheduler`）。`queue.json`（600・アトミック書き・壊れたら退避）に保存する。ロックの中で tmux に触れず、送信は予約を確定してからロックの外で行う（`Run` が結果をロック内で反映）。`dispatch`（ペイン指定）も `Guard` で同じロックの対象。`Runner` は `Registry` のスナップショットの観測（`Observe` は印を付けるだけ）と `Wake`（待ちの変化）で目を覚まし、流せる待ちがあるときだけ `ClaimNext` → `Run` を別の goroutine で行う（専用のポーリングなし。起動時に `Reconcile` と 1 回目の消化。停止は送信中の依頼を待つ）。`app` の `snapshotFan` が `webhook` と `Runner` に同じスナップショットを配る | `New(Options)`、`Submit`・`ClaimNext`・`Run`（`accepted: false` の再送つき）・`Fail`・`Guard`・`Reconcile`（再起動時の `starting` の整理）・`Claimable`・`Wake`・`List`・`Get`・`Cancel`、`Runner`（`NewRunner`・`Observe`・`Start`。順番待ちの自動消化。`pane.SnapshotObserver`）、`ClosePane`（`pane_close` と同じ経路の `CloseFunc`。自動クローズも使う）、`EventSink`（`queue.started`・`queue.failed` の出口。`LogSink`・`Sinks`。webhook へは `webhook/queuehook.Sink`） | FR-DIS-13〜19 |
+| `queue` | 順番待ち・空きペインの選択・予約（空き→予約中→作業中）・重複判定・`failed` の保持・取り消しを 1 つのミューテックスで持つ（`Scheduler`）。`queue.json`（600・アトミック書き・壊れたら退避）に保存する。ロックの中で tmux に触れず、送信は予約を確定してからロックの外で行う（`Run` が結果をロック内で反映）。`dispatch`（ペイン指定）も `Guard` で同じロックの対象。`Runner` は `Registry` のスナップショットの観測（`Observe` は印を付けるだけ）と `Wake`（待ちの変化）で目を覚まし、流せる待ちがあるときだけ `ClaimNext` → `Run` を別の goroutine で行う（専用のポーリングなし。起動時に `Reconcile` と 1 回目の消化。停止は送信中の依頼を待つ）。`Closer` は `dispatch_task` が受理して idle に戻ったペイン（`closable`）を、同じスナップショットの観測で見て、完了の 4 条件（FR-DIS-20。`agent.WorkProbe`・`OutcomeProbe`・`JobProbe`）をすべて満たしたときだけ、`BeginClose` でペインを予約し、`Archiver`（`FileArchiver`。最終報告のコピーとメモの書き出し）の控えが両方できたあとで `ClosePane` により閉じる（失敗は間を空けて 5 回まで。閉じたら `EventSink.Closed`。停止は閉じている最中のペインを待つ）。`app` の `snapshotFan` が `webhook`・`Runner`・`Closer` に同じスナップショットを配る | `New(Options)`、`Submit`・`ClaimNext`・`Run`（`accepted: false` の再送つき）・`Fail`・`Guard`・`Reconcile`（再起動時の `starting` の整理）・`Claimable`・`Wake`・`List`・`Get`・`Cancel`、`Runner`（`NewRunner`・`Observe`・`Start`。順番待ちの自動消化。`pane.SnapshotObserver`）、`Closer`（`NewCloser`・`Observe`・`Start`・`Pass`。完了したペインの自動クローズ）、`Targets`・`BeginClose`・`Closed`（自動クローズの対象と予約）、`FileArchiver`（`Archiver`。閉じる前の控え）、`ClosePane`（`pane_close` と同じ経路の `CloseFunc`。再送と自動クローズが使う）、`EventSink`（`queue.started`・`queue.failed`・`queue.closed` の出口。`LogSink`・`Sinks`。webhook へは `webhook/queuehook.Sink`） | FR-DIS-13〜22 |
 | `agent` | アダプタの契約（下記 §4）とレジストリ。設定の上書きの適用。組み込みのエージェント名の一覧（`Builtin()`・`IsBuiltin(name)`。並びの定義はここ 1 か所）。起動時の `model`・`thinking` の検査と起動行の組み立て（`startopts.go`。シェルを通る値の検査はここ 1 か所。`notes` の `model`・`thinking` の検査も同じ関数） | `Adapter`、`Register(name, factory)`、`New(name, ov)`、`Names()`、`Builtin()`、`IsBuiltin(name)`、`StartOptions`（`NewStartOptions(agent, model, thinking)`・`Validate`・`Command(agent, base)`・`IsZero`）、`ValidModel`・`ValidThinking` | FR-AD |
 | `notes` | `notes.json` の読み書き、`note_set` のマージ・検証、履歴、孤児化 | `Store`、`Get/Set/Log/Archive/History` | FR-NOTE |
 | `render` | `report`（markdown/json、`ja`/`en`）と `dispatch` の指示文のレンダリング。純関数（スナップショット＋設定 → 文字列） | `Report(ReportInput)`、`Dispatch(DispatchInput)` | FR-REP, FR-DIS |
@@ -173,7 +173,7 @@ type Key struct {
 }
 
 // 任意のインターフェース（アダプタが Adapter に加えて実装する）：
-//   PasteMenu・Submitter・Toggler・WorkProbe・TurnProbe・ReactionProbe（omp。Issue #120）、
+//   PasteMenu・Submitter・Toggler・WorkProbe・TurnProbe・ReactionProbe（omp。Issue #120）・OutcomeProbe・JobProbe（omp。自動クローズ。Issue #177）、
 //   Native（omp。Issue #121）：tern の画面（TSP）のペインを会話の記録から読む。
 type Native interface {
     NativeTitle(title string) bool                           // pane_title が tern の画面か（omp は "tsp;" で始まる）

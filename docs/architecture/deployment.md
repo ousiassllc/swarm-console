@@ -14,7 +14,7 @@
 | データ | `~/.local/share/swarm-console/notes.json`（600） |
 | 順番待ち | `~/.local/share/swarm-console/queue.json`（600。`dispatch_task` の待ち。ER §10。FR-DIS-14・15） |
 | 通知の台帳 | `~/.local/share/swarm-console/webhook-state.json`（600。`[webhook] url` を書いたときだけできる。FR-STATE-2・9〜11） |
-| 最終報告 | `/tmp/swarm-console/reports/<位置>.md`（エージェントが書く）、`archive/`（サーバーが移す） |
+| 最終報告 | `/tmp/swarm-console/reports/<位置>.md`（エージェントが書く）、`archive/`（サーバーが移す。自動クローズは閉じる前に、最終報告のコピーとメモの書き出しもここへ置く） |
 | 待ち受け | `config.toml` の `listen_addr`（example-host の tailnet IP:48120） |
 | 常駐 | systemd ユーザーサービス `swarm-console.service` |
 | クライアント | クライアント環境：`sc.sh <tool> '<json>'`（SOCKS5 localhost:<port> 経由の curl、既定 `/ops`）。パソコンの AI ツールは MCP 設定に URL とトークンを入れる |

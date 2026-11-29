@@ -279,6 +279,8 @@
 | `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
 | 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |
 
+完了したペインの自動クローズと、そのイベント `queue.closed`（控えのパスだけを載せる）は [§5.8](endpoints-autoclose.md#58-自動クローズと-queueclosedissue-177) にある。
+
 #### 保存・重複・保持
 
 - 待ちは `~/.local/share/swarm-console/queue.json`（600。[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）に保存し、再起動で消えない。GitHub には問い合わせない。

@@ -8,7 +8,8 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 - [API 仕様：ペインを見る・操作する](endpoints-pane.md)：§5 ツール：§5.1 見る、§5.2 操作する（`send_text` 以外）
 - [API 仕様：ペインへテキストを送る](endpoints-send.md)：§5 ツール：§5.2 操作する のうち `send_text`
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
-- [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§6 prompts と resources、§7 上限一覧
+- [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task` と順番待ち、§6 prompts と resources、§7 上限一覧
+- [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズと `queue.closed`
 
 ## 1. 接続
 
@@ -214,3 +215,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.34 | 2026-11-29 | §3.2：エラーコード `merge_profile_required` を追加。endpoints-report.md §5.6 `dispatch`：`profile` に `merge`（共通の条件を付けない組み込みの profile）を足し、`merge` 以外で `command` が `/merge-closeout` なら `merge_profile_required`、`send_text` は `profile: merge` を受けない（`invalid_args`）。endpoints-pane.md `report_read` と `pane.idle_report`：先頭の `## 要点` ブロックを読んだ `summary`（`ok`・`what_done`・`result`・`ask`・`next`・`truncated`）を追加（各値 1,000 字まで。読めなければ `{ok: false, error}`）。endpoints-report.md §7：`summary` の上限の行を追加 | Issue #175・#176 |
 | 1.35 | 2026-11-29 | §1.1 の窓口ごとのツール（`/report` 12・`/ops` 24）、§3.2 のエラーコード `duplicate_request`・`no_free_pane`（`not_found`・`invalid_state` の説明も）、§4.1 の `session` 引数（`dispatch_task` は取る。`queue_*` は取らない）。endpoints-report.md に §5.7 `dispatch_task`・`queue_list`・`queue_get`・`queue_cancel`（空きペインの自動選択・順番待ち・`dispatch` と共通のロック）、§5.6 の拒否に予約中・作業中のペインを追加 | Issue #177 |
 | 1.36 | 2026-11-29 | endpoints-report.md §5.7：順番待ちの自動消化（ペインが空いたら流す）・`accepted: false` の再送（ペインを閉じて 1 回だけ）・再起動時の `starting` の整理を追記し、`dispatch_task` の失敗の説明（`reason`: `not_accepted`・`close_failed`・`interrupted`）を直す。イベント `queue.started`・`queue.failed`（ログと webhook。本文の項目と理由コード）を追加 | Issue #177 |
+| 1.37 | 2026-11-29 | endpoints-autoclose.md §5.8（新しいファイル。endpoints-report.md が 300 行を大きく超えないよう分けた）：完了したペインの自動クローズ（対象は `dispatch_task` が受理したペインだけ。4 条件をすべて満たしたときだけ。閉じる前に `archive/` へ最終報告をコピーしメモを書き出す。閉じている間の `dispatch` は `invalid_state`・`details.state: "closing"`）と、イベント `queue.closed`（ログと webhook。`report_archive`・`note_archive` のパスだけを載せる）を追加 | Issue #177 |

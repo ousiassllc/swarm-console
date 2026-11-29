@@ -292,3 +292,4 @@ flowchart TD
 | 1.49 | 2026-11-29 | decisions.md：P-18 に補足（`inherit_common = false` の profile は共通を付けない）、P-30 に `## 要点` のパースも `O_NOFOLLOW` と追記、P-124（`merge` profile・`inherit_common`・必須条件の判定基準・自由文 `dispatch` のガード）、P-125（最終報告の `## 要点` と `summary`）を追加 | Issue #175・#176 |
 | 1.50 | 2026-11-29 | decisions.md に P-126（`dispatch_task` と順番待ち。`skill`→`profile`、`command` の組み立て、空きペインの選び方、重複、`failed` の保持。NFR-SEC-7 は変えない）・P-127（空き→予約中→作業中の 1 つのロック、`dispatch` との共通化、受理後の重複キーの保持の解釈）を追加。ツール層は 24 ツール。deployment.md のデータに `queue.json` | Issue #177 |
 | 1.51 | 2026-11-29 | decisions.md に P-128（順番待ちの自動消化・`accepted: false` の再送・再起動時の `starting`・`queue.started`／`queue.failed` を `pane.idle_report`・`pane.asking` と同じ送信の道に載せる決定と、載せる項目）を追加。ツール数・ツール層の構成は変えない | Issue #177 |
+| 1.52 | 2026-11-29 | decisions.md に P-129（完了したペインの自動クローズ。対象は `dispatch_task` が受理したペインだけ。4 条件の判定の信号、`closable` の持ち方、控え（`archive/`）・失敗の扱い・`queue.closed`（別イベント）の理由）を追加。ツール数・ツール層の構成は変えない。NFR-SEC-7・NFR-SEC-14 の範囲は変えない | Issue #177 |

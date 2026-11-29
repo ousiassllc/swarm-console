@@ -129,6 +129,7 @@ erDiagram
 erDiagram
     QUEUE_FILE ||--o{ QUEUE_ENTRY : "entries（作った順）"
     QUEUE_FILE ||--o{ ACTIVE_REQUEST : "active"
+    QUEUE_FILE ||--o{ CLOSABLE_REQUEST : "closable"
     QUEUE_ENTRY {
         string queue_id PK "q_ + 32 桁の小文字 hex（16 バイトの crypto/rand）"
         string queued_at "RFC 3339"
@@ -166,6 +167,16 @@ erDiagram
         string pane "受理したペイン ID"
         string pane_pos
         string accepted_at "RFC 3339"
+        string repo "queue.closed に載せる依頼の識別。省略可（comment・task・note は持たない）"
+        string skill
+        int[] issues
+        int pr
+        string title
+    }
+    CLOSABLE_REQUEST {
+        string key "ACTIVE_REQUEST と同じ項目（key・queue_id・session・pane・pane_pos・accepted_at・repo・skill・issues・pr・title）"
+        string server_start "idle に戻った時点の tmux サーバーの起動時刻"
+        int agent_pid "idle に戻った時点のエージェントの pid"
     }
 ```
 
@@ -181,7 +192,14 @@ erDiagram
   ],
   "active": [
     {"key": "ousiassllc/swarm-console\u0000bug-fix-wt\u0000issues:5", "queue_id": "q_fedcba9876543210fedcba9876543210",
-     "session": "0", "pane": "%2", "pane_pos": "T2", "accepted_at": "2026-11-29T09:50:00Z"}
+     "session": "0", "pane": "%2", "pane_pos": "T2", "accepted_at": "2026-11-29T09:50:00Z",
+     "repo": "ousiassllc/swarm-console", "skill": "bug-fix-wt", "issues": [5], "title": "swarm-console bug-fix-wt #5"}
+  ],
+  "closable": [
+    {"key": "ousiassllc/swarm-console\u0000issue-sweep\u0000issues:172", "queue_id": "q_0123456789abcdef0123456789abcdef",
+     "session": "0", "pane": "%1", "pane_pos": "T1", "accepted_at": "2026-11-29T09:00:00Z",
+     "repo": "ousiassllc/swarm-console", "skill": "issue-sweep", "issues": [172], "title": "swarm-console issue-sweep #172",
+     "server_start": "1780000000", "agent_pid": 4242}
   ]
 }
 ```
@@ -189,7 +207,8 @@ erDiagram
 | 項目 | 規則 |
 |------|------|
 | 状態 | `entries[].state` は `waiting`（空きを待つ）・`starting`（ペインを予約してから受理まで）・`failed`（受理されなかった・送れなかった。7 日残る）だけ。作業中は `entries` に持たず、受理したら `entries` から外して `active` に鍵を移す。作業中はペインの `state: working` で表す |
-| `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットでは外さない。`unknown` など判定できない状態でも外さない |
+| `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットでは外さない。`unknown` など判定できない状態でも外さない。`idle` に戻って外れるものは、`closable` に移す（`shell` に戻った・消えたものは移さない） |
+| `closable`（自動クローズの対象。FR-DIS-20） | 受理したペインが `idle` に戻ったときに `active` から移る。ペインごとに 1 件で、同じペインへの新しい受理（`active` に入るとき）で置き換わる。`server_start`・`agent_pid` は移した時点のスナップショットのもの。エージェントの pid・tmux サーバーの起動時刻が分からないペインは移さない。外れるのは、ペインが `shell` になった・エージェントが無くなった・ペインが消えた（ペインの一覧が空のスナップショットは「消えた」と見ない）・tmux サーバーの起動時刻やエージェントの pid が違う（別のペイン）・閉じ終えたとき。idle の経過（5 分）の起点はメモリだけに持ち、`queue.json` には書かない（再起動で数え直す）。重複判定には使わない（重複の鍵は `active` から外れた時点で外れる） |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
 | 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head` は見ない |
 | 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |
