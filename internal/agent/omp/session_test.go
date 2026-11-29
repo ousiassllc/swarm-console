@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
 )
 
 // Issue #118: omp が開いているセッションの記録（jsonl）の最後が、番の途中（ツールの実行中を含む）かを読む。
@@ -98,6 +100,46 @@ func TestTurnReadsEndOfSession(t *testing.T) {
 				t.Fatalf("Turn = (%v, %v, %v), want (%v, %v, true)", last, in, ok, tc.last, tc.inTurn)
 			}
 		})
+	}
+}
+
+// 自動クローズ（Issue #177）：最後のやり取りの結末。正常な最終の応答（stop）だけが done で、番の途中・中断・失敗・知らない stopReason は done ではない。
+func TestOutcomeReadsHowTheLastTurnEnded(t *testing.T) {
+	cases := []struct {
+		name  string
+		lines []string
+		want  agent.Outcome
+	}{
+		{"最終の応答", []string{msg(ts(1), "user", ""), msg(ts(2), "assistant", "stop")}, agent.OutcomeDone},
+		{"ツールの実行中", []string{msg(ts(1), "user", ""), msg(ts(2), "assistant", "toolUse")}, agent.OutcomeRunning},
+		{"ツールの結果が最後", []string{msg(ts(2), "assistant", "toolUse"), msg(ts(3), "toolResult", "")}, agent.OutcomeRunning},
+		{"指示を受けた直後", []string{msg(ts(1), "user", "")}, agent.OutcomeRunning},
+		{"中断", []string{msg(ts(1), "user", ""), msg(ts(2), "assistant", "aborted")}, agent.OutcomeAborted},
+		{"失敗", []string{msg(ts(1), "user", ""), msg(ts(2), "assistant", "error")}, agent.OutcomeError},
+		{"長さの上限など知らない結末", []string{msg(ts(1), "user", ""), msg(ts(2), "assistant", "length")}, agent.OutcomeOther},
+		{"最終の応答のあとの custom・developer は結末を変えない", []string{msg(ts(2), "assistant", "stop"), msg(ts(3), "developer", "")}, agent.OutcomeDone},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newSessRig(t)
+			f := filepath.Join(g.dir, "2026-11-20T12-00-00-000Z_abc.jsonl")
+			g.write(f, tc.lines...)
+			g.open(4242, 81, f)
+			_, got, ok := g.a.Outcome(4242, time.Time{})
+			if !ok || got != tc.want {
+				t.Fatalf("Outcome = %q, %v; want %q", got, ok, tc.want)
+			}
+		})
+	}
+	g := newSessRig(t)
+	if _, _, ok := g.a.Outcome(1, time.Time{}); ok {
+		t.Fatal("記録が無いのに ok")
+	}
+	f := filepath.Join(g.dir, "x.jsonl")
+	g.write(f, msg(ts(2), "assistant", "stop"))
+	g.open(2, 3, f)
+	if _, _, ok := g.a.Outcome(2, at(3)); ok {
+		t.Fatal("since より前のやり取りを結末として数えた")
 	}
 }
 
