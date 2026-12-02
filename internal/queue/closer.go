@@ -200,7 +200,7 @@ func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t Target) {
 	}
 	if why := c.judge(ctx, snap, t, p); why != "" {
 		pr.judgeAfter = now.Add(judgeInterval)
-		c.log.Debug("自動クローズの条件を満たしていません", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", why)
+		c.log.Info("自動クローズの条件を満たしていません", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", why)
 		return
 	}
 	c.closeOne(ctx, t, pr)
