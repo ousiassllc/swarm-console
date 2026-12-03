@@ -98,7 +98,8 @@ func TestParseStatus(t *testing.T) {
 		{"* 状態：判断待ち\n", "判断待ち", false},
 		{"- 状態: 失敗\n", "失敗", false},
 		{"- 状態: 完了（CI 緑）\n", "完了（CI 緑）", false},
-		{"", "", false}, // 状態行が無い。「結果」に完了と書いてあっても完了とはみなさない
+		{"状態: 完了\n", "完了", true}, // 状態行だけは箇条書きの記号なしも受ける（Issue #180 の書き方）
+		{"", "", false},          // 状態行が無い。「結果」に完了と書いてあっても完了とはみなさない
 	} {
 		s := Parse("## 要点\n" + tc.name + rest)
 		if !s.OK || s.Status != tc.status || s.Done() != tc.done || s.Result != "完了しました" {
@@ -109,7 +110,7 @@ func TestParseStatus(t *testing.T) {
 	if s := Parse("## 要点\n" + rest + "- 状態: 完了\n"); !s.Done() {
 		t.Errorf("末尾の状態行: %+v", s)
 	}
-	for _, bad := range []string{"- 状態: 完了\n- 状態: 失敗\n", "- 状態:\n"} {
+	for _, bad := range []string{"- 状態: 完了\n- 状態: 失敗\n", "- 状態:\n", "状態: 完了\n- 状態: 完了\n", "やったこと: a\n"} {
 		if s := Parse("## 要点\n" + bad + rest); s.OK || s.Error != ErrMalformedKey {
 			t.Errorf("%q: %+v", bad, s)
 		}

@@ -133,7 +133,7 @@ func TestDispatchFollowUpDiffersOnlyInHeading(t *testing.T) {
 }
 
 // 組み込みの profiles.default.toml（実際の文面）で組み立てた指示文。共通条件 8（Issue #176）以外の sweep・fix・investigate の文面は
-// 変わらないことを、ゴールデンで固定する。merge は共通の条件を付けず、組み込みの 9 行だけが「## 条件」に入る（Issue #175）。
+// 変わらないことを、ゴールデンで固定する。merge は共通の条件を付けず、組み込みの 10 行だけが「## 条件」に入る（Issue #175）。
 func TestDispatchBuiltinProfilesGolden(t *testing.T) {
 	profiles, err := config.LoadProfiles("")
 	if err != nil {

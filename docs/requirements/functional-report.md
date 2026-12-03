@@ -217,7 +217,7 @@ flowchart TD
 | `fix` | PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる |
 | `investigate` | 調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する |
 
-`merge`（Issue #175。`inherit_common = false`。共通の条件 1〜9 は付けず、次の 9 行だけが「## 条件」に入る。マージの文言は profile の条件で、共通の「マージ・Issue の close・デプロイはしない」は入らない）：
+`merge`（Issue #175。`inherit_common = false`。共通の条件 1〜9 は付けず、次の 10 行だけが「## 条件」に入る。マージの文言は profile の条件で、共通の「マージ・Issue の close・デプロイはしない」は入らない）：
 
 | # | 条件 |
 |---|------|
@@ -230,6 +230,7 @@ flowchart TD
 | 7 | マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない |
 | 8 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
 | 9 | 最終報告を `report_read` のファイルにも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つ。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く |
+| 10 | 「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする） |
 
 `pr`・`head`・`close` は `dispatch_task`（`skill=merge-closeout`）の入力で、`command`（`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`）に組まれる。自由文の `dispatch` では、呼び出し側が `command` を書く。
 
@@ -240,7 +241,7 @@ profile の一覧：
 | `sweep` | 付く | 共通 1〜9 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す |
 | `fix` | 付く | 共通 1〜9 → `fix` の条件 → `extra_rules` | バグを直して PR を出す |
 | `investigate` | 付く | 共通 1〜9 → `investigate` の条件 → `extra_rules` | 調査だけ |
-| `merge` | 付かない | 上の 9 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
+| `merge` | 付かない | 上の 10 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
 | 利用者が足したもの | `inherit_common` による（既定は付く） | `profiles.toml` の `rules` | — |
 
 ## 8. 受け入れ確認（元仕様 §10）

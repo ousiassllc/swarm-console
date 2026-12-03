@@ -108,14 +108,16 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 		return toolkit.Result{}, err
 	}
 	res, err := e.Ops.Dispatch(ctx, ref, args)
+	if err == nil && res.Accepted {
+		// 受理されたペインは、終わったら自動クローズの対象（autoclose: false なら対象にしない。前の依頼の対象は外す）。
+		// 予約を解く前に記録し、そのあいだに dispatch_task が同じペインを取る隙間を作らない。
+		e.Queue.AcceptDispatch(ctx, ref, a.AutoClose == nil || *a.AutoClose)
+	}
 	release()
 	if err != nil {
 		return toolkit.Result{}, apperr.As(err)
 	}
 	out := dispatchJSON{OK: res.OK, State: string(res.State), Accepted: res.Accepted, Started: res.Started}
-	if res.Accepted { // 受理されたペインは、終わったら自動クローズの対象（autoclose: false なら対象にしない。前の依頼の対象は外す）
-		e.Queue.AcceptDispatch(ctx, ref, a.AutoClose == nil || *a.AutoClose)
-	}
 	// 送信が行われたのは、指示文を実際に貼ったとき（Ops が事実で埋める）。
 	// shell で起動に失敗したときは何も送っていない（指示文もメモも残さない）。
 	if res.Sent {

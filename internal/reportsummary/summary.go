@@ -196,12 +196,11 @@ func headingIndex(lines []string) int {
 }
 
 // splitItem は `- キー: 値` を分ける。キーが 4 つと「状態」のどれでもなければ ok=false（ok のときキーは必ずそのどれか）。
+// 「状態」の行だけは、箇条書きの記号の無い `状態: 完了` も受ける（Issue #180 の書き方）。
 func splitItem(line string) (key, val string, ok bool) {
-	rest, found := strings.CutPrefix(line, "- ")
-	if !found {
-		if rest, found = strings.CutPrefix(line, "* "); !found {
-			return "", "", false
-		}
+	rest, bullet := strings.CutPrefix(line, "- ")
+	if !bullet {
+		rest, bullet = strings.CutPrefix(line, "* ")
 	}
 	i := strings.IndexAny(rest, ":：")
 	if i < 0 {
@@ -212,6 +211,9 @@ func splitItem(line string) (key, val string, ok bool) {
 	val = strings.TrimSpace(rest[i+utf8.RuneLen(sep):])
 	if key == KeyStatus {
 		return key, val, true
+	}
+	if !bullet {
+		return "", "", false
 	}
 	for _, k := range Keys {
 		if k.Markdown == key {

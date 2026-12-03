@@ -123,7 +123,7 @@ func writeProfiles(t *testing.T, body string) string {
 	return path
 }
 
-// 組み込みの merge profile（Issue #175）: inherit_common = false で、文面は Issue の 8 行だけ。profiles.default.toml が唯一の定義。
+// 組み込みの merge profile（Issue #175）: inherit_common = false で、文面は Issue の 8 行と、最終報告・ジョブの 2 行（Issue #176・#180）。profiles.default.toml が唯一の定義。
 func TestLoadProfilesBuiltinMerge(t *testing.T) {
 	for name, path := range map[string]string{
 		"既定":              "",
@@ -135,7 +135,7 @@ func TestLoadProfilesBuiltinMerge(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		m, ok := p.Profiles[MergeProfile]
-		if !ok || m.Name != "merge" || !m.NoCommon || len(m.Rules) != 9 {
+		if !ok || m.Name != "merge" || !m.NoCommon || len(m.Rules) != 10 {
 			t.Fatalf("%s: merge = %+v", name, m)
 		}
 		if !strings.HasPrefix(m.Rules[0], "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。") {
@@ -146,8 +146,11 @@ func TestLoadProfilesBuiltinMerge(t *testing.T) {
 				t.Errorf("%s: 共通の「マージしない」が入っている: %q", name, r)
 			}
 		}
-		last := m.Rules[len(m.Rules)-1]
-		if !strings.Contains(last, "{report_path}") || !strings.Contains(last, "## 要点") || !strings.Contains(last, "マージ SHA と親") || !strings.Contains(last, "- 状態: 完了") {
+		report, last := m.Rules[len(m.Rules)-2], m.Rules[len(m.Rules)-1]
+		if !strings.Contains(report, "{report_path}") || !strings.Contains(report, "## 要点") || !strings.Contains(report, "マージ SHA と親") || !strings.Contains(report, "- 状態: 完了") {
+			t.Errorf("%s: 最終報告の rule = %q", name, report)
+		}
+		if !strings.Contains(last, "バックグラウンドのジョブ") { // 共通の条件 9 と同じ文（Issue #180）
 			t.Errorf("%s: 最後の rule = %q", name, last)
 		}
 	}
