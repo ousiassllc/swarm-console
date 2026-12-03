@@ -10,6 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
+	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -260,5 +261,47 @@ func TestConcurrentDispatchAndDispatchTaskExclusive(t *testing.T) {
 		if got := e.ops.count("%1"); got != 1 {
 			t.Fatalf("T1 への送信 = %d 回", got)
 		}
+	}
+}
+
+// Issue #180 仕様 5: dispatch・dispatch_task の autoclose（省略は true）。受理したペインは、idle に戻ると自動クローズの対象になる。
+// autoclose: false なら対象にしない（同じペインで続きを流すとき）。
+func TestAutoCloseArgument(t *testing.T) {
+	for _, tc := range []struct {
+		name, tool, args string
+		target           bool
+	}{
+		{"dispatch 省略", "dispatch", `{"pane":"T1","agent":"omp","profile":"sweep","task":"x"}`, true},
+		{"dispatch false", "dispatch", `{"pane":"T1","agent":"omp","profile":"sweep","task":"x","autoclose":false}`, false},
+		{"dispatch_task 省略", "dispatch_task", "", true},
+		{"dispatch_task false", "dispatch_task", `"autoclose":false`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
+			args := tc.args
+			if tc.tool == "dispatch_task" {
+				extra := `"skill":"issue-sweep","issues":[1]`
+				if args != "" {
+					extra += "," + args
+				}
+				args = e.task(extra)
+			}
+			if m := e.must(t, tc.tool, args); m["accepted"] == false {
+				t.Fatalf("%s = %v", tc.tool, m)
+			}
+			// 作業を終えて idle に戻った（エージェントの pid と tmux サーバーの起動時刻が分かる）。
+			e.Clock.Advance(time.Minute)
+			e.reg.mu.Lock()
+			next := *e.reg.snap
+			next.At, next.ServerStart = e.Clock.Now(), "srv"
+			next.Panes = append([]pane.PaneState(nil), e.reg.snap.Panes...)
+			next.Panes[0].State, next.Panes[0].AgentPID = agent.StateIdle, 4242
+			e.reg.snap = &next
+			e.reg.mu.Unlock()
+			got := e.Queue.Targets(e.reg.get())
+			if (len(got) == 1) != tc.target {
+				t.Fatalf("自動クローズの対象 = %+v, want 対象 %v", got, tc.target)
+			}
+		})
 	}
 }

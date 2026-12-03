@@ -29,6 +29,8 @@ type Options struct {
 	Panes  pane.Registry // 必須。空きと作業中の判定に使うスナップショット
 	Events EventSink     // nil なら LogSink
 	Logger *slog.Logger  // nil なら捨てる
+	// Exclude は自動クローズの対象から外すペインか（config の [autoclose]。セッション名とセッション内の位置）。nil なら外さない。
+	Exclude func(session, local string) bool
 	// 以下はテスト用の差し込み。nil なら本番の既定（NewID・store.WriteFileAtomic）。
 	NewID func() (string, error)
 	Write func(path string, data []byte, perm os.FileMode) error
@@ -46,6 +48,8 @@ type Scheduler struct {
 	path   string
 	newID  func() (string, error)
 	write  func(string, []byte, os.FileMode) error
+	// exclude は Options.Exclude。
+	exclude func(session, local string) bool
 
 	mu       sync.Mutex
 	entries  []*Entry          // 作った順。waiting・starting・failed
@@ -73,7 +77,7 @@ func New(opts Options) (*Scheduler, error) {
 		return nil, errors.New("queue: Path と Panes が必要です")
 	}
 	s := &Scheduler{
-		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path,
+		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path, exclude: opts.Exclude,
 		newID: opts.NewID, write: opts.Write, reserved: map[string]string{}, wake: make(chan struct{}, 1),
 	}
 	if s.clk == nil {

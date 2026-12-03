@@ -58,6 +58,8 @@ type taskArgs struct {
 	Head     *string `json:"head"`
 	Close    *string `json:"close"`
 	Yes      *bool   `json:"yes"`
+	// AutoClose は完了したペインを自動で閉じるか（Issue #180 仕様 5）。省略・null は true。
+	AutoClose *bool `json:"autoclose"`
 }
 
 // buildTaskEntry は dispatch_task の引数を全部検証し、キューに入れる依頼を組み立てる（送れない依頼を乗せない）。
@@ -65,6 +67,7 @@ type taskArgs struct {
 func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 	var en queue.Entry
 	en.Session = session
+	en.NoAutoClose = a.AutoClose != nil && !*a.AutoClose
 	var err error
 	if en.Repo, err = toolkit.RequireStr(a.Repo, "repo"); err != nil {
 		return en, err

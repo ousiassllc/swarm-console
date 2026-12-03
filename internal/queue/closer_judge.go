@@ -5,71 +5,81 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
-// 自動クローズしなかった理由（ログの reason）。完了の 4 条件のどれが満たされなかったか（P-129 の表）。
+// まだ閉じられないが、待てば満たすかもしれない理由（ログの why。閉じるかどうかは決めない）。
 const (
-	whyNotIdle       = "not_idle"              // (4) 質問中（asking）・止まっている（stalled）・unknown など、idle でない
-	whyUnverified    = "unverified_pane"       // 別のペインかもしれない（tmux サーバー・エージェントの pid が受理後と違う・分からない）
-	whyReportStale   = "report_not_updated"    // (2) 受理のあとに最終報告が更新されていない（無い・リンク・通常ファイルでない）
-	whyUnobservable  = "unobservable"          // (3) エージェントのログ・記録・画面を読む手段が無い
-	whyLogUnreadable = "log_unobservable"      // (3) ログに作業の行が読めない
-	whyLogActive     = "log_active"            // (3) ログが 5 分以内に動いた
-	whyTurnRunning   = "turn_running"          // (3) 会話の記録の最後が番の途中（ツールの実行中を含む）
-	whyTurnUnread    = "transcript_unreadable" // (3) 会話の記録が読めない
-	whyJobs          = "background_jobs"       // (3) バックグラウンドのジョブが動いている
-	whyScreen        = "screen_unreadable"     // (3) 画面を読めない
-	whyErrored       = "errored"               // (4) 会話の記録の最後が中断・失敗（正常な最終の応答でない）
+	whyNotIdle      = "not_idle"           // 質問中（asking）・止まっている（stalled）・unknown など、idle でない
+	whyUnverified   = "unverified_pane"    // 別のペインかもしれない（tmux サーバー・エージェントの pid が受理後と違う・分からない）
+	whyReportStale  = "report_not_updated" // 受理のあとに最終報告が書かれていない（無い・リンク・通常ファイルでない）
+	whyReportUnread = "report_unreadable"  // 最終報告を読めない
+	whyJobs         = "background_jobs"    // 画面にバックグラウンドのジョブの行がある
+	whyScreen       = "screen_unreadable"  // 画面を読めない
 )
 
-// judge は idle の経過（5 分）以外の条件を、snap のペイン p で確かめる。満たしていれば ""、そうでなければ満たしていない理由。
-// 読めないものは満たしていないとする。
-func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t Target, p *pane.PaneState) string {
-	// (4) 質問中・止まっている・unknown などは閉じない。
+// verdict は 1 回の判定の結果。wait が空でなければ、まだ決めない（確かめ直す）。keep が空でなければ、閉じないと決めた（Close… の語）。
+// どちらも空なら閉じてよい。
+type verdict struct {
+	wait       string
+	keep       string
+	summary    reportsummary.Summary
+	reportPath string
+}
+
+// judge は snap のペイン p で、閉じる条件（idle の 2 回目を除く）を確かめる。読めないものは満たしていないとする。
+func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t Target, p *pane.PaneState) verdict {
 	if p.State != agent.StateIdle {
-		return whyNotIdle
+		return verdict{wait: whyNotIdle}
 	}
 	// 受理したときのペインのままか。
 	if snap.ServerStart == "" || snap.ServerStart != t.ServerStart || p.AgentPID == 0 || p.AgentPID != t.AgentPID {
-		return whyUnverified
+		return verdict{wait: whyUnverified}
 	}
-	// (2) 受理のあとに最終報告が更新されている。Lstat はリンクを辿らない（P-30）。
-	fi, err := c.lstat(pane.ReportPath(c.dir, t.PanePos))
-	if err != nil || !fi.Mode().IsRegular() || !fi.ModTime().After(t.AcceptedAt) {
-		return whyReportStale
-	}
-	ad := c.adapters[p.Agent]
-	wp, okLog := ad.(agent.WorkProbe)
-	op, okTurn := ad.(agent.OutcomeProbe)
-	jp, okJob := ad.(agent.JobProbe)
-	if !okLog || !okTurn || !okJob {
-		return whyUnobservable
-	}
-	// (3) ログが IdleWindow 以上止まっている。
-	last, ok := wp.LastWork(p.AgentPID, t.AcceptedAt)
-	if !ok {
-		return whyLogUnreadable
-	}
-	if snap.At.Sub(last) < IdleWindow {
-		return whyLogActive
-	}
-	// (3)(4) 会話の記録の最後が、正常な最終の応答。番の途中（ツールの実行中を含む）・エラー・中断は閉じない。
-	_, out, ok := op.Outcome(p.AgentPID, t.AcceptedAt)
+	// 受理のあとに最終報告が書かれている。リンクは辿らない（P-30）。
+	v := verdict{reportPath: pane.ReportPath(c.dir, t.PanePos)}
+	data, mtime, ok, err := c.readReport(v.reportPath, reportsummary.WindowBytes)
 	switch {
-	case !ok:
-		return whyTurnUnread
-	case out == agent.OutcomeRunning:
-		return whyTurnRunning
-	case out != agent.OutcomeDone:
-		return whyErrored
+	case err != nil:
+		v.wait = whyReportUnread
+		return v
+	case !ok || !mtime.After(t.AcceptedAt):
+		v.wait = whyReportStale
+		return v
 	}
-	// (3) バックグラウンドのジョブが無い。
+	// 状態行で決める（「結果」などの自由文は読まない）。完了以外は、閉じないと決める。
+	v.summary = reportsummary.FromBytes(data)
+	if v.keep = statusKeep(v.summary); v.keep != "" {
+		return v
+	}
+	jp, okJob := c.adapters[p.Agent].(agent.JobProbe)
+	if !okJob {
+		v.keep = CloseUnobservable
+		return v
+	}
+	// バックグラウンドのジョブの行が無い（完了と書く前に終わらせる決まり。画面の判定は保険）。
 	tail, err := c.panes.Tail(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, jobScreenLines, true)
 	if err != nil {
-		return whyScreen
+		v.wait = whyScreen
+		return v
 	}
 	if jp.BackgroundJobs(agent.NewScreen(pane.SplitLines(tail.Text))) {
-		return whyJobs
+		v.wait = whyJobs
 	}
-	return ""
+	return v
+}
+
+// statusKeep は要点の状態行が「完了」でなければ、閉じない理由（Close… の語）を返す。完了なら ""。
+func statusKeep(s reportsummary.Summary) string {
+	switch {
+	case !s.OK || s.Status == "":
+		return CloseStatusMissing
+	case s.Status == reportsummary.StatusDone:
+		return ""
+	case s.Status == reportsummary.StatusPending:
+		return CloseStatusPending
+	case s.Status == reportsummary.StatusFailed:
+		return CloseStatusFailed
+	}
+	return CloseStatusUnknown
 }

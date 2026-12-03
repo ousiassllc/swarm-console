@@ -101,23 +101,24 @@ func layout(session string, states map[string]agent.State) *pane.Snapshot {
 
 // sink は通知を記録する（queue.EventSink）。
 type sink struct {
-	mu     sync.Mutex
-	closed []queue.Event
+	mu      sync.Mutex
+	reports []queue.Report
 }
 
 func (*sink) Started(queue.Event) {}
 func (*sink) Failed(queue.Event)  {}
 
-func (s *sink) Closed(e queue.Event) {
+func (s *sink) IdleReport(r queue.Report) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closed = append(s.closed, e)
+	s.reports = append(s.reports, r)
 }
 
-func (s *sink) closedEvents() []queue.Event {
+// idleReports は自動クローズが出した通知（閉じた・閉じなかった）。
+func (s *sink) idleReports() []queue.Report {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]queue.Event(nil), s.closed...)
+	return append([]queue.Report(nil), s.reports...)
 }
 
 type rig struct {
@@ -126,6 +127,8 @@ type rig struct {
 	Clk  *clock.Fake
 	Path string
 	Sink *sink
+	// Exclude は reopen で Scheduler に渡す、自動クローズの対象から外すペイン（config の [autoclose]）。
+	Exclude func(session, local string) bool
 }
 
 func newRig(t *testing.T, states map[string]agent.State) *rig {
@@ -138,7 +141,7 @@ func newRig(t *testing.T, states map[string]agent.State) *rig {
 // reopen は同じファイルから Scheduler を開き直す（再起動）。
 func (r *rig) reopen(t *testing.T) {
 	t.Helper()
-	s, err := queue.New(queue.Options{Path: r.Path, Clock: r.Clk, Panes: r.Reg, Events: r.Sink})
+	s, err := queue.New(queue.Options{Path: r.Path, Clock: r.Clk, Panes: r.Reg, Events: r.Sink, Exclude: r.Exclude})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +203,7 @@ type fakeClose struct {
 	hook   func(ref pane.Ref)
 }
 
-func (c *fakeClose) close(_ context.Context, ref pane.Ref) error {
+func (c *fakeClose) close(_ context.Context, ref pane.Ref) (pane.CloseResult, error) {
 	c.mu.Lock()
 	c.closed = append(c.closed, ref.Pos)
 	err, hook := c.err, c.hook
@@ -208,10 +211,11 @@ func (c *fakeClose) close(_ context.Context, ref pane.Ref) error {
 	if hook != nil {
 		hook(ref)
 	}
-	if err == nil {
-		c.rig.Reg.set(c.rig.Clk.Now(), map[string]agent.State{ref.Pos: agent.StateShell})
+	if err != nil {
+		return pane.CloseResult{}, err
 	}
-	return err
+	c.rig.Reg.set(c.rig.Clk.Now(), map[string]agent.State{ref.Pos: agent.StateShell})
+	return pane.CloseResult{OK: true, State: agent.StateShell, NoteArchived: true}, nil
 }
 
 func (c *fakeClose) count() int {

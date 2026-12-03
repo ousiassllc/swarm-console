@@ -52,10 +52,12 @@ func (n *fakeNotes) logLines() []string {
 }
 
 // fakeArchiver は queue.Archiver。呼び出しを数え、errs の順に失敗を返す（尽きたら成功。成功のときは inner に任せる）。
+// dropNote なら、成功してもメモの控えのパスを返さない（控えが取れたと確かめられない）。
 type fakeArchiver struct {
 	mu        sync.Mutex
 	inner     queue.Archiver
 	errs      []error
+	dropNote  bool
 	calls     int
 	discarded []queue.ArchiveResult
 }
@@ -67,11 +69,16 @@ func (a *fakeArchiver) Archive(ctx context.Context, req queue.ArchiveRequest) (q
 	if len(a.errs) > 0 {
 		err, a.errs = a.errs[0], a.errs[1:]
 	}
+	drop := a.dropNote
 	a.mu.Unlock()
 	if err != nil {
 		return queue.ArchiveResult{}, err
 	}
-	return a.inner.Archive(ctx, req)
+	res, err := a.inner.Archive(ctx, req)
+	if drop {
+		res.Note = ""
+	}
+	return res, err
 }
 
 func (a *fakeArchiver) Discard(res queue.ArchiveResult) error {
@@ -88,7 +95,7 @@ func (a *fakeArchiver) callCount() int {
 }
 
 // closeRig は dispatch_task が受理した T1 の omp が作業を終えて idle になる流れの土台。
-// 時刻は accepted からの経過（at）で進める。完了の 4 条件は、既定ではすべて満たす（テストは 1 つだけ崩す）。
+// 時刻は accepted からの経過（at）で進める。閉じる条件は、既定ではすべて満たす（テストは 1 つだけ崩す）。
 type closeRig struct {
 	*rig
 	dir      string // report_dir
@@ -102,12 +109,14 @@ type closeRig struct {
 	entry    queue.Entry
 }
 
-// 受理からの時刻（既定の流れ）：ログの最後が 1 分、会話の最後が 2 分、最終報告が 1 分 30 秒。
+// 受理からの時刻（既定の流れ）：最終報告が 1 分 30 秒、作業の終わり（idle）が 2 分。
 const (
-	lastWorkAt = time.Minute
 	reportAt   = 90 * time.Second
 	finishedAt = 2 * time.Minute
 )
+
+// doneReport は状態行が「完了」の最終報告。
+const doneReport = "## 要点\n- 状態: 完了\n- やったこと: 実装した\n- 結果: PR #1・CI 緑\n- 悠太さんに聞きたいこと: なし\n- 次の一手: なし\n\n本文\n"
 
 func newCloseRig(t *testing.T) *closeRig {
 	t.Helper()
@@ -119,13 +128,22 @@ func newCloseRig(t *testing.T) *closeRig {
 	}
 	g.cl = &fakeClose{rig: r}
 	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
-	g.closer = queue.NewCloser(queue.CloserOptions{
-		Scheduler: r.Scheduler, Panes: r.Reg, Adapters: map[string]agent.Adapter{"omp": g.probe}, ReportDir: g.dir,
-		Notes: g.notes, Close: g.cl.close, Archiver: g.arch,
-	})
+	g.closer = g.newCloser(nil)
 	g.entry = entry("issue-sweep", 172)
 	g.accept(t)
 	return g
+}
+
+// newCloser は g の部品で Closer を作り直す（opts で設定を足す）。
+func (g *closeRig) newCloser(edit func(*queue.CloserOptions)) *queue.Closer {
+	o := queue.CloserOptions{
+		Scheduler: g.Scheduler, Panes: g.Reg, Adapters: map[string]agent.Adapter{"omp": g.probe}, ReportDir: g.dir,
+		Notes: g.notes, Close: g.cl.close, Archiver: g.arch,
+	}
+	if edit != nil {
+		edit(&o)
+	}
+	return queue.NewCloser(o)
 }
 
 // accept は g.entry を T1 に流して受理させる（omp が起動して working になる）。
@@ -151,11 +169,9 @@ func (g *closeRig) setState(at time.Duration, state agent.State) {
 	g.Reg.set(g.Clk.Now(), map[string]agent.State{closePane: state})
 }
 
-// finish は既定の流れ（ログ・最終報告・会話の終わり）を整える。条件を崩すテストは、このあとで書き換える。
+// finish は既定の流れ（状態: 完了の最終報告）を整える。条件を崩すテストは、このあとで書き換える。
 func (g *closeRig) finish(t *testing.T) {
 	t.Helper()
-	g.probe.AddWork(closePID, g.accepted.Add(lastWorkAt))
-	g.probe.SetOutcome(closePID, g.accepted.Add(finishedAt), agent.OutcomeDone)
 	g.writeReport(t, g.accepted.Add(reportAt))
 }
 
@@ -163,7 +179,12 @@ func (g *closeRig) reportPath() string { return pane.ReportPath(g.dir, closePane
 
 func (g *closeRig) writeReport(t *testing.T, mtime time.Time) {
 	t.Helper()
-	if err := os.WriteFile(g.reportPath(), []byte("## 要点\n完了しました\n"), 0o600); err != nil {
+	g.writeReportBody(t, doneReport, mtime)
+}
+
+func (g *closeRig) writeReportBody(t *testing.T, body string, mtime time.Time) {
+	t.Helper()
+	if err := os.WriteFile(g.reportPath(), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(g.reportPath(), mtime, mtime); err != nil {
@@ -178,8 +199,7 @@ func (g *closeRig) pass(t *testing.T) {
 	}
 }
 
-// idleFor は受理から finishedAt に idle になり、そこから d 後のスナップショットで 1 回確かめる。
-// 数え始め（finishedAt）でも 1 回確かめて、idle の経過の起点を作る。
+// idleFor は受理から finishedAt に idle になり、そこから d 後のスナップショットで 1 回確かめる（idle を 2 回見る）。
 func (g *closeRig) idleFor(t *testing.T, d time.Duration) {
 	t.Helper()
 	g.setState(finishedAt, agent.StateIdle)
@@ -188,7 +208,16 @@ func (g *closeRig) idleFor(t *testing.T, d time.Duration) {
 	g.pass(t)
 }
 
-func (g *closeRig) closedCount() int { return len(g.Sink.closedEvents()) }
+// closedCount は閉じた（closed: true）通知の数。
+func (g *closeRig) closedCount() int {
+	n := 0
+	for _, r := range g.Sink.idleReports() {
+		if r.Closed {
+			n++
+		}
+	}
+	return n
+}
 
 func (g *closeRig) archiveEntries(t *testing.T) []string {
 	t.Helper()

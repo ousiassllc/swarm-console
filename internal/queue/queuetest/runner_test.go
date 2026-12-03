@@ -67,7 +67,7 @@ type closer struct {
 	hook   func(ref pane.Ref)
 }
 
-func (c *closer) close(_ context.Context, ref pane.Ref) error {
+func (c *closer) close(_ context.Context, ref pane.Ref) (pane.CloseResult, error) {
 	c.mu.Lock()
 	c.closed = append(c.closed, ref.Pos)
 	err, hook := c.err, c.hook
@@ -78,7 +78,7 @@ func (c *closer) close(_ context.Context, ref pane.Ref) error {
 	if err == nil {
 		c.rig.Reg.set(c.rig.Clk.Now(), map[string]agent.State{ref.Pos: agent.StateShell})
 	}
-	return err
+	return pane.CloseResult{OK: err == nil}, err
 }
 
 func (c *closer) count() int {

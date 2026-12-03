@@ -86,10 +86,44 @@ func TestFromBytesReplacesInvalidUTF8(t *testing.T) {
 	}
 }
 
+// Issue #180: 状態行（`- 状態: …`）は任意のキー。あれば値を書かれたまま持ち、Done は「完了」ちょうどのときだけ。
+// 状態行が無い要点は今までどおり読める（status は ""）。重複・空の値は malformed_key。
+func TestParseStatus(t *testing.T) {
+	rest := "- やったこと: a\n- 結果: 完了しました\n- 悠太さんに聞きたいこと: なし\n- 次の一手: d\n"
+	for _, tc := range []struct {
+		name, status string
+		done         bool
+	}{
+		{"- 状態: 完了\n", "完了", true},
+		{"* 状態：判断待ち\n", "判断待ち", false},
+		{"- 状態: 失敗\n", "失敗", false},
+		{"- 状態: 完了（CI 緑）\n", "完了（CI 緑）", false},
+		{"", "", false}, // 状態行が無い。「結果」に完了と書いてあっても完了とはみなさない
+	} {
+		s := Parse("## 要点\n" + tc.name + rest)
+		if !s.OK || s.Status != tc.status || s.Done() != tc.done || s.Result != "完了しました" {
+			t.Errorf("%q: %+v done=%v", tc.name, s, s.Done())
+		}
+	}
+	// 4 つのキーのあとに書いてもよい。
+	if s := Parse("## 要点\n" + rest + "- 状態: 完了\n"); !s.Done() {
+		t.Errorf("末尾の状態行: %+v", s)
+	}
+	for _, bad := range []string{"- 状態: 完了\n- 状態: 失敗\n", "- 状態:\n"} {
+		if s := Parse("## 要点\n" + bad + rest); s.OK || s.Error != ErrMalformedKey {
+			t.Errorf("%q: %+v", bad, s)
+		}
+	}
+}
+
 func TestJSONShape(t *testing.T) {
 	ok, _ := json.Marshal(Parse(block))
-	if string(ok) != `{"ok":true,"what_done":"a","result":"b","ask":"なし","next":"d","truncated":false}` {
+	if string(ok) != `{"ok":true,"status":"","what_done":"a","result":"b","ask":"なし","next":"d","truncated":false}` {
 		t.Errorf("ok = %s", ok)
+	}
+	withStatus, _ := json.Marshal(Parse("## 要点\n- 状態: 完了\n- やったこと: a\n- 結果: b\n- 悠太さんに聞きたいこと: なし\n- 次の一手: d\n"))
+	if string(withStatus) != `{"ok":true,"status":"完了","what_done":"a","result":"b","ask":"なし","next":"d","truncated":false}` {
+		t.Errorf("status つき = %s", withStatus)
 	}
 	bad, _ := json.Marshal(Failed(ErrMissingBlock))
 	if string(bad) != `{"ok":false,"error":"missing_block"}` {

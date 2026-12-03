@@ -222,7 +222,7 @@ func (n *Notifier) stepRound(snap *pane.Snapshot, p *pane.PaneState) bool {
 			return true
 		}
 		if cur := n.stat(p); cur.Exists && cur != e.Base {
-			n.completeRoundLocked(p, e, cur)
+			n.completeRoundLocked(snap, p, e, cur)
 			return true
 		}
 		return dirty
@@ -255,11 +255,19 @@ func (n *Notifier) rebaseLocked(p *pane.PaneState, e *entry) bool {
 
 // completeRoundLocked は最終報告が書かれた回を終える。本文を 1 回だけ作って outbox に入れ、回を done にする
 // （同じ idle の回では二度と作らない。次の working で新しい回）。cur は「書けた」と見た最終報告で、次の回の Base になる（Sent）。
+// 自動クローズの対象のペイン（Options.Hold）は件を作らない（閉じるかどうかを決めたあとに、自動クローズが 1 回だけ出す。Issue #180）。
 // 台帳へは Observe が書いてから、送りが始まる。
-func (n *Notifier) completeRoundLocked(p *pane.PaneState, e *entry, cur reportStat) {
+func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e *entry, cur reportStat) {
 	e.Phase, e.Sent = phaseDone, &cur
 	if _, ok := n.o.Config.Target(p.Session); !ok {
 		return // このセッションには送り先が無い（[webhook] もセッションの表も無い、または url が空）。何も作らず、何も送らない
+	}
+	if n.o.Unaccepted != nil {
+		// 画面が止まった omp は、件を送ったあとも作業が続くかをログで見続ける（10 分の上限を外す。Issue #115。P-107）。
+		n.o.Unaccepted.Retain(p.ID)
+	}
+	if n.o.Hold != nil && n.o.Hold(snap, p) {
+		return
 	}
 	body, err := json.Marshal(newPayload(n.o.ReportDir, p, e, n.summary(p)))
 	if err != nil {
@@ -269,10 +277,6 @@ func (n *Notifier) completeRoundLocked(p *pane.PaneState, e *entry, cur reportSt
 	it := &item{EventID: e.EventID, Payload: body}
 	n.outbox[it.EventID] = it
 	n.startItemLocked(it)
-	if n.o.Unaccepted != nil {
-		// 画面が止まった omp は、件を送ったあとも作業が続くかをログで見続ける（10 分の上限を外す。Issue #115。P-107）。
-		n.o.Unaccepted.Retain(p.ID)
-	}
 }
 
 func (n *Notifier) reportPath(p *pane.PaneState) string {

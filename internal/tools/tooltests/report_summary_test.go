@@ -31,7 +31,7 @@ func TestReportReadSummary(t *testing.T) {
 	f := toolstest.New(t)
 	m := readReportWith(t, f, summaryBlock)
 	want := map[string]any{
-		"ok": true, "what_done": "#172 の修正を入れ、PR #174 を出した",
+		"ok": true, "status": "", "what_done": "#172 の修正を入れ、PR #174 を出した",
 		"result": "PR #174、head 4eda7cda6d65b8032c3951b2a6c9505108f0a711、CI pass", "ask": "なし", "next": "レビュー待ち", "truncated": false,
 	}
 	if got, _ := json.Marshal(m["summary"]); !jsonEqual(t, got, want) {

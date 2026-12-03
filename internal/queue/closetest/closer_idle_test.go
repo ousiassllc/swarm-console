@@ -1,6 +1,7 @@
 package closetest
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,28 +11,48 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 )
 
-// idle の経過は 5 分ちょうどで満たす（4 分 59 秒では満たさない）。起点は idle を最初に見たスナップショット。
+// 入力待ちの 2 回目は 15 秒ちょうどで満たす（14 秒台では満たさない）。起点は idle を最初に見たスナップショット。
 func TestAutoCloseIdleBoundary(t *testing.T) {
 	g := newCloseRig(t)
 	g.finish(t)
 	g.setState(finishedAt, agent.StateIdle)
 	g.pass(t)
-	for _, d := range []time.Duration{time.Second, time.Minute, queue.IdleWindow - time.Second, queue.IdleWindow - time.Nanosecond} {
+	for _, d := range []time.Duration{time.Second, 10 * time.Second, queue.IdleConfirm - time.Second, queue.IdleConfirm - time.Nanosecond} {
 		g.setState(finishedAt+d, agent.StateIdle)
 		g.pass(t)
 		if g.cl.count() != 0 {
 			t.Fatalf("idle %s で閉じた", d)
 		}
 	}
-	g.setState(finishedAt+queue.IdleWindow, agent.StateIdle)
+	g.setState(finishedAt+queue.IdleConfirm, agent.StateIdle)
 	g.pass(t)
 	if g.cl.count() != 1 {
-		t.Fatalf("idle 5 分ちょうどで閉じない")
+		t.Fatalf("idle 15 秒ちょうどで閉じない")
+	}
+}
+
+// 1 回目と 2 回目のあいだに idle 以外（unknown など）を見たら、続けて見たことにならず、数え直す。
+func TestAutoCloseIdleMustBeConsecutive(t *testing.T) {
+	g := newCloseRig(t)
+	g.finish(t)
+	g.setState(finishedAt, agent.StateIdle)
+	g.pass(t)
+	g.setState(finishedAt+5*time.Second, agent.StateUnknown)
+	g.pass(t)
+	g.setState(finishedAt+queue.IdleConfirm, agent.StateIdle) // 数え直しの 1 回目
+	g.pass(t)
+	if g.cl.count() != 0 {
+		t.Fatal("間に unknown を挟んだのに閉じた")
+	}
+	g.setState(finishedAt+2*queue.IdleConfirm, agent.StateIdle)
+	g.pass(t)
+	if g.cl.count() != 1 {
+		t.Fatal("数え直して 15 秒たったのに閉じない")
 	}
 }
 
 // idle に戻ったあとで作業中（working・asking・stalled）になったペインは、対象から外す（新しく始めた作業を、前の依頼の完了とみなして閉じない）。
-// 作業が終わって idle に戻っても、前の依頼の対象には戻らず、閉じない。次に dispatch_task が受理した依頼が新しい対象になる。
+// 作業が終わって idle に戻っても、前の依頼の対象には戻らず、閉じない。次に受理した依頼が新しい対象になる。
 func TestAutoCloseTargetDroppedWhenPaneBusyAgain(t *testing.T) {
 	for _, busy := range []agent.State{agent.StateWorking, agent.StateAsking, agent.StateStalled} {
 		t.Run(string(busy), func(t *testing.T) {
@@ -39,12 +60,10 @@ func TestAutoCloseTargetDroppedWhenPaneBusyAgain(t *testing.T) {
 			g.finish(t)
 			g.setState(finishedAt, agent.StateIdle)
 			g.pass(t)
-			g.setState(finishedAt+4*time.Minute, agent.StateIdle)
-			g.pass(t)
 			if len(g.Targets(g.Reg.get())) != 1 {
 				t.Fatal("idle に戻ったのに対象になっていない")
 			}
-			g.setState(finishedAt+4*time.Minute+time.Second, busy) // 続きの作業を始めた
+			g.setState(finishedAt+10*time.Second, busy) // 続きの作業を始めた
 			if got := g.Targets(g.Reg.get()); len(got) != 0 {
 				t.Fatalf("%s になったのに対象に残っている: %+v", busy, got)
 			}
@@ -53,25 +72,24 @@ func TestAutoCloseTargetDroppedWhenPaneBusyAgain(t *testing.T) {
 			if got := g.Targets(g.Reg.get()); len(got) != 0 {
 				t.Fatalf("再起動のあとに対象が戻った: %+v", got)
 			}
-			// 作業が終わって idle に戻り、4 条件が揃って見えても、前の依頼は閉じない。
 			g.setState(finishedAt+10*time.Minute, agent.StateIdle)
 			g.pass(t)
-			g.setState(finishedAt+10*time.Minute+queue.IdleWindow, agent.StateIdle)
+			g.setState(finishedAt+10*time.Minute+queue.IdleConfirm, agent.StateIdle)
 			g.pass(t)
-			if g.cl.count() != 0 || len(g.Targets(g.Reg.get())) != 0 {
-				t.Fatal("作業中になって外れた対象を閉じた・対象に戻した")
+			if g.cl.count() != 0 || len(g.Targets(g.Reg.get())) != 0 || len(g.Sink.idleReports()) != 0 {
+				t.Fatal("作業中になって外れた対象を閉じた・対象に戻した・通知した")
 			}
 		})
 	}
 }
 
-// 作業中になって外れたあと、dispatch_task が受理した依頼は新しい対象になり、その完了で閉じる。
+// 作業中になって外れたあと、受理した依頼は新しい対象になり、その完了で閉じる。
 func TestAutoCloseNewAcceptanceAfterBusyBecomesTarget(t *testing.T) {
 	g := newCloseRig(t)
 	g.finish(t)
 	g.setState(finishedAt, agent.StateIdle)
 	g.pass(t)
-	g.setState(finishedAt+time.Minute, agent.StateWorking)
+	g.setState(finishedAt+time.Second, agent.StateWorking)
 	if len(g.Targets(g.Reg.get())) != 0 {
 		t.Fatal("working で外れていない")
 	}
@@ -85,7 +103,7 @@ func TestAutoCloseNewAcceptanceAfterBusyBecomesTarget(t *testing.T) {
 	if len(got) != 1 || !got[0].AcceptedAt.Equal(g.accepted) {
 		t.Fatalf("新しい受理が対象になっていない: %+v", got)
 	}
-	g.setState(finishedAt+queue.IdleWindow, agent.StateIdle)
+	g.setState(finishedAt+queue.IdleConfirm, agent.StateIdle)
 	g.pass(t)
 	if g.cl.count() != 1 {
 		t.Fatal("新しい依頼の完了で閉じない")
@@ -98,13 +116,13 @@ func TestAutoCloseUnknownKeepsTarget(t *testing.T) {
 	g.finish(t)
 	g.setState(finishedAt, agent.StateIdle)
 	g.pass(t)
-	g.setState(finishedAt+time.Minute, agent.StateUnknown)
+	g.setState(finishedAt+time.Second, agent.StateUnknown)
 	if len(g.Targets(g.Reg.get())) != 1 {
 		t.Fatal("unknown で対象を外した")
 	}
 }
 
-// サーバーを起動し直したら、idle の経過は最初に見たところから数え直す（実際には何分も idle でも、足りない側に倒す）。
+// サーバーを起動し直したら、idle は最初に見たところから数え直す（足りない側に倒す）。
 // 自動クローズの対象は queue.json に残るので、起動し直しても閉じ忘れない。
 func TestAutoCloseRestartCountsIdleAgain(t *testing.T) {
 	g := newCloseRig(t)
@@ -114,23 +132,20 @@ func TestAutoCloseRestartCountsIdleAgain(t *testing.T) {
 	g.setState(finishedAt+10*time.Minute, agent.StateIdle)
 
 	g.reopen(t)
-	g.closer = queue.NewCloser(queue.CloserOptions{
-		Scheduler: g.Scheduler, Panes: g.Reg, Adapters: map[string]agent.Adapter{"omp": g.probe}, ReportDir: g.dir,
-		Notes: g.notes, Close: g.cl.close, Archiver: g.arch,
-	})
+	g.closer = g.newCloser(nil)
 	g.pass(t) // 起動後の最初の idle
 	if g.cl.count() != 0 {
 		t.Fatal("起動し直した直後に、起動前の idle を数えて閉じた")
 	}
-	g.setState(finishedAt+10*time.Minute+queue.IdleWindow-time.Second, agent.StateIdle)
+	g.setState(finishedAt+10*time.Minute+queue.IdleConfirm-time.Second, agent.StateIdle)
 	g.pass(t)
 	if g.cl.count() != 0 {
-		t.Fatal("起動後 5 分に足りないのに閉じた")
+		t.Fatal("起動後 15 秒に足りないのに閉じた")
 	}
-	g.setState(finishedAt+10*time.Minute+queue.IdleWindow, agent.StateIdle)
+	g.setState(finishedAt+10*time.Minute+queue.IdleConfirm, agent.StateIdle)
 	g.pass(t)
 	if g.cl.count() != 1 {
-		t.Fatal("起動後 5 分たったのに閉じない")
+		t.Fatal("起動後 15 秒たったのに閉じない")
 	}
 }
 
@@ -175,28 +190,23 @@ func TestAutoCloseTargetsOnlyIdlePanes(t *testing.T) {
 	}
 }
 
-// dispatch_task が受理していないペイン（手で dispatch した・ユーザーが開いている）は、4 条件が揃って見えても閉じない。
-func TestAutoCloseIgnoresPanesNotAcceptedByQueue(t *testing.T) {
+// サーバーが受理していないペイン（利用者が開いている omp など）は、条件が揃って見えても閉じない（Issue #178 J2・#180 仕様 6）。
+func TestAutoCloseIgnoresPanesNotAccepted(t *testing.T) {
 	r := newRig(t, map[string]agent.State{closePane: agent.StateIdle})
 	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
 	r.Reg.edit(closePane, func(p *pane.PaneState) { p.AgentPID = closePID })
 	g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
 	g.cl = &fakeClose{rig: r}
-	g.probe.AddWork(closePID, t0.Add(-time.Hour))
-	g.probe.SetOutcome(closePID, t0.Add(-time.Hour), agent.OutcomeDone)
 	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
-	g.closer = queue.NewCloser(queue.CloserOptions{
-		Scheduler: r.Scheduler, Panes: r.Reg, Adapters: map[string]agent.Adapter{"omp": g.probe}, ReportDir: g.dir,
-		Notes: g.notes, Close: g.cl.close, Archiver: g.arch,
-	})
+	g.closer = g.newCloser(nil)
 	g.writeReport(t, t0)
 	for _, at := range []time.Duration{time.Minute, 10 * time.Minute, time.Hour} {
 		r.Clk.Advance(at)
 		r.Reg.set(r.Clk.Now(), nil)
 		g.pass(t)
 	}
-	if g.cl.count() != 0 || g.arch.callCount() != 0 {
-		t.Fatalf("dispatch_task を通っていないペインを閉じた: %v", g.cl.closed)
+	if g.cl.count() != 0 || g.arch.callCount() != 0 || len(g.Sink.idleReports()) != 0 {
+		t.Fatalf("受理していないペインを閉じた: %v", g.cl.closed)
 	}
 }
 
@@ -206,15 +216,109 @@ func TestAutoCloseTargetIsReplacedByNextAcceptance(t *testing.T) {
 	g.finish(t)
 	g.setState(finishedAt, agent.StateIdle)
 	g.pass(t) // 前の依頼が対象になる
-	// idle の T1 に、次の依頼が流れて受理される（idle のペインは空きとして再利用される）。
 	g.entry = entry("issue-sweep", 173)
-	g.Clk.Advance(time.Minute)
+	g.Clk.Advance(time.Second)
 	g.accept(t)
-	g.setState(finishedAt+time.Hour, agent.StateIdle) // 新しい依頼の最終報告は更新されていない（前の依頼のものは受理より前）
+	g.setState(finishedAt+time.Hour, agent.StateIdle) // 新しい依頼の最終報告は書かれていない（前の依頼のものは受理より前）
 	g.pass(t)
 	g.setState(finishedAt+2*time.Hour, agent.StateIdle)
 	g.pass(t)
-	if g.cl.count() != 0 {
-		t.Fatal("新しい依頼の最終報告が更新されていないのに閉じた")
+	if g.cl.count() != 0 || len(g.Sink.idleReports()) != 0 {
+		t.Fatal("新しい依頼の最終報告が書かれていないのに閉じた・通知した")
+	}
+}
+
+// Issue #180 仕様 5: dispatch_task の autoclose: false で受理した依頼は、終わっても対象にならず閉じない。
+func TestAutoCloseOffKeepsPaneOpen(t *testing.T) {
+	r := newRig(t, map[string]agent.State{closePane: agent.StateShell})
+	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
+	g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
+	g.cl = &fakeClose{rig: r}
+	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+	g.closer = g.newCloser(nil)
+	g.entry = entry("issue-sweep", 172)
+	g.entry.NoAutoClose = true
+	g.accept(t)
+	g.finish(t)
+	g.idleFor(t, queue.IdleConfirm)
+	if g.cl.count() != 0 || len(g.Targets(g.Reg.get())) != 0 || len(g.Sink.idleReports()) != 0 {
+		t.Fatalf("autoclose: false なのに閉じた・対象にした: %v", g.cl.closed)
+	}
+}
+
+// Issue #180 仕様 6: 設定（[autoclose]）で外したセッション・ペインは、受理しても対象にならない（ペイン名はコードに書かない）。
+func TestAutoCloseExcludedPaneIsNotTarget(t *testing.T) {
+	r := newRig(t, map[string]agent.State{closePane: agent.StateShell})
+	r.Exclude = func(session, local string) bool { return session == "0" && local == closePane }
+	r.reopen(t)
+	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
+	g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
+	g.cl = &fakeClose{rig: r}
+	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+	g.closer = g.newCloser(nil)
+	g.entry = entry("issue-sweep", 172)
+	g.accept(t)
+	g.finish(t)
+	g.idleFor(t, queue.IdleConfirm)
+	if g.cl.count() != 0 || len(g.Targets(g.Reg.get())) != 0 || len(g.Sink.idleReports()) != 0 {
+		t.Fatalf("外したペインを閉じた・対象にした: %v", g.cl.closed)
+	}
+}
+
+// Issue #180 仕様 5: 手で dispatch したペインも、受理されたら（autoclose 省略 = true）対象になり、完了で閉じる。autoclose: false なら閉じない。
+func TestAutoCloseDispatchAcceptance(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		autoclose bool
+		closes    bool
+	}{
+		{"autoclose: true", true, true},
+		{"autoclose: false", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, map[string]agent.State{closePane: agent.StateShell})
+			r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
+			g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
+			g.cl = &fakeClose{rig: r}
+			g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+			g.closer = g.newCloser(nil)
+			// dispatch の送信（ペインは working になる）と受理の記録。
+			r.Reg.set(r.Clk.Now(), map[string]agent.State{closePane: agent.StateWorking})
+			r.Reg.edit(closePane, func(p *pane.PaneState) { p.Agent, p.AgentPID = "omp", closePID })
+			p, _ := r.Reg.get().Find(closePane)
+			g.AcceptDispatch(context.Background(), pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos}, tc.autoclose)
+			g.accepted = r.Clk.Now()
+			g.finish(t)
+			g.idleFor(t, queue.IdleConfirm)
+			if got := g.cl.count() == 1; got != tc.closes {
+				t.Fatalf("閉じた = %v, want %v", g.cl.closed, tc.closes)
+			}
+			if tc.closes {
+				rs := g.Sink.idleReports()
+				if len(rs) != 1 || !rs[0].Closed || rs[0].QueueID != "" || rs[0].Session != "0" {
+					t.Fatalf("通知 = %+v", rs)
+				}
+			}
+		})
+	}
+}
+
+// pane.idle_report は、自動クローズの対象のペインだけ置いておく（webhook はそのペインの件を作らない）。対象でないペインは置かない。
+func TestHoldsIdleReportOnlyForTargets(t *testing.T) {
+	g := newCloseRig(t)
+	g.setState(finishedAt, agent.StateIdle)
+	snap := g.Reg.get()
+	t1, _ := snap.Find(closePane)
+	t2, _ := snap.Find("T2")
+	if !g.HoldsIdleReport(snap, t1) {
+		t.Fatal("対象の T1 を置いておかない")
+	}
+	if g.HoldsIdleReport(snap, t2) {
+		t.Fatal("対象でない T2 を置いておいた")
+	}
+	other := *t1
+	other.AgentPID = closePID + 1 // エージェントを起動し直した（別のペイン）
+	if g.HoldsIdleReport(snap, &other) {
+		t.Fatal("別のエージェントになったペインを置いておいた")
 	}
 }

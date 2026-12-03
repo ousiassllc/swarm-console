@@ -35,6 +35,9 @@ type Config struct {
 	UsageCheck    bool
 	UsageInterval time.Duration
 
+	// AutoClose は [autoclose]（Issue #180）。自動クローズの対象から外すセッション・ペイン。既定は空。
+	AutoClose AutoClose
+
 	// Webhook は [webhook] と [webhook.sessions."<名前>"]（FR-STATE-1〜8）。送り先が 1 つも無ければオフ（既定）。
 	Webhook Webhook
 

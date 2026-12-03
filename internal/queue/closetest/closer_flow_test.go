@@ -32,7 +32,7 @@ func TestAutoCloseReservesPaneThenQueueFlows(t *testing.T) {
 	}
 	snd := newSender(g.rig)
 	run := queue.NewRunner(g.Scheduler, g.Reg, snd.send, g.cl.close, nil)
-	g.idleFor(t, queue.IdleWindow)
+	g.idleFor(t, queue.IdleConfirm)
 
 	if g.cl.count() != 1 {
 		t.Fatal("閉じていない")
@@ -65,7 +65,7 @@ func TestAutoCloseRunsFromObservationsAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := g.closer.Start(ctx)
 	defer func() { cancel(); wait() }()
-	for _, d := range []time.Duration{0, queue.IdleWindow} {
+	for _, d := range []time.Duration{0, queue.IdleConfirm} {
 		g.setState(finishedAt+d, agent.StateIdle)
 		g.closer.Observe(g.Reg.get())
 		if d == 0 {

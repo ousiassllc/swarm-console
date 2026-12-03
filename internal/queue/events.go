@@ -4,7 +4,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
 // Event は流れ始め（queue.started）・failed（queue.failed）のときに出す通知の中身。
@@ -22,11 +24,7 @@ type Event struct {
 	PR        int
 	Title     string
 	Reason    string // failed のときだけ。固定の理由コード（not_accepted・close_failed・interrupted、送信のエラーコード）
-	// ReportArchive・NoteArchive は closed（自動クローズ）のときだけ。閉じる前に控えを置いたパス（サーバーが組み立てたものだけ。中身は載せない）。
-	// メモが無かったときの NoteArchive は ""。
-	ReportArchive string
-	NoteArchive   string
-	At            time.Time
+	At        time.Time
 }
 
 func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
@@ -40,11 +38,40 @@ func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
 	}
 }
 
+// 自動クローズが閉じた・閉じなかった理由（Report.CloseReason。pane.idle_report の close_reason。固定の語）。
+const (
+	CloseDone          = "done"                  // 状態: 完了・入力待ちを 2 回・ジョブ無しで、控えを取って閉じた（closed: true はこれだけ）
+	CloseStatusPending = "status_pending"        // 状態: 判断待ち。開けたまま
+	CloseStatusFailed  = "status_failed"         // 状態: 失敗。開けたまま
+	CloseStatusMissing = "status_missing"        // 要点が読めない・状態行が無い
+	CloseStatusUnknown = "status_unknown"        // 状態行が固定の 3 つ以外
+	CloseUnobservable  = "unobservable"          // 画面のジョブ行を読めないエージェント（omp 以外）
+	CloseArchiveReport = "archive_report_failed" // 最終報告の控えが取れなかった
+	CloseArchiveNote   = "archive_note_failed"   // メモの控えが取れなかった（メモがあるのに控えが無いときも）
+	CloseFailed        = "close_failed"          // pane_close が失敗した
+)
+
+// Report は自動クローズの対象のペインについて、閉じるかどうかを決めたあとに 1 回だけ出す通知（pane.idle_report。Issue #180 仕様 4）。
+// 最終報告の本文は持たない（要点の summary とパスだけ）。
+type Report struct {
+	Event                             // 依頼の識別とペイン（Reason・At は使わない。At は決めた時刻）
+	AcceptedAt  time.Time             // 受理した時刻（通知の event_id に混ぜる）
+	IdleSince   time.Time             // 入力待ちを見始めた時刻（state_changed_at）
+	Closed      bool                  // 閉じたか
+	CloseReason string                // Close… の固定の語
+	Summary     reportsummary.Summary // 最終報告の「## 要点」（各値 1,000 字まで）
+	ReportPath  string                // 最終報告のパス
+	Note        *notes.Summary        // メモの要約（無ければ nil）
+	// ReportArchive・NoteArchive は閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは ""。
+	ReportArchive string
+	NoteArchive   string
+}
+
 // EventSink は Scheduler が状態を切り替えたときに呼ぶ通知の出口。呼び出しはロックの外で行う。
 type EventSink interface {
-	Started(Event) // 予約して送り始めた（starting になった）
-	Failed(Event)  // failed になった
-	Closed(Event)  // 完了とみなして自動クローズした（ペインを閉じた）
+	Started(Event)     // 予約して送り始めた（starting になった）
+	Failed(Event)      // failed になった
+	IdleReport(Report) // 自動クローズの対象のペインについて、閉じるかどうかを決めた（閉じた・閉じなかった）
 }
 
 // Sinks は複数の出口へ順に通知する EventSink。
@@ -64,9 +91,9 @@ func (m multiSink) Failed(e Event) {
 	}
 }
 
-func (m multiSink) Closed(e Event) {
+func (m multiSink) IdleReport(r Report) {
 	for _, s := range m {
-		s.Closed(e)
+		s.IdleReport(r)
 	}
 }
 
@@ -83,7 +110,8 @@ func (l LogSink) Failed(e Event) {
 	l.Logger.Warn("queue.failed", "queue_id", e.QueueID, "pane", e.Pane, "reason", e.Reason)
 }
 
-// Closed は queue.closed をログに出す（パスだけ。中身は出さない）。
-func (l LogSink) Closed(e Event) {
-	l.Logger.Info("queue.closed", "queue_id", e.QueueID, "pane", e.Pane, "report_archive", e.ReportArchive, "note_archive", e.NoteArchive)
+// IdleReport は自動クローズの判定をログに出す（パスと固定の語だけ。最終報告・メモの中身・状態行の文は出さない）。
+func (l LogSink) IdleReport(r Report) {
+	l.Logger.Info("自動クローズの判定", "queue_id", r.QueueID, "pane", r.Pane, "closed", r.Closed, "reason", r.CloseReason,
+		"report_archive", r.ReportArchive, "note_archive", r.NoteArchive)
 }

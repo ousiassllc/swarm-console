@@ -84,6 +84,9 @@ type Entry struct {
 	SendingAt *time.Time `json:"sending_at,omitempty"`
 	// Resends は accepted: false のあとの自動の再送の回数（MaxResends まで）。保存するので、再起動でも戻らない。
 	Resends int `json:"resends,omitempty"`
+	// NoAutoClose は dispatch_task の autoclose: false（Issue #180 仕様 5）。受理しても自動クローズの対象にしない（同じペインで続きを流すとき）。
+	// 既定（autoclose: true）を false のゼロ値で持つので、前の queue.json もそのまま読める。
+	NoAutoClose bool `json:"no_autoclose,omitempty"`
 }
 
 // Key は重複判定の鍵。repo + skill + （pr があれば pr、なければ issues を順序なしで正規化）。comment・title は見ない。
@@ -135,12 +138,15 @@ type active struct {
 	PanePos    string    `json:"pane_pos"`
 	AcceptedAt time.Time `json:"accepted_at"`
 
-	// 以下は自動クローズの通知（queue.closed）に載せる、依頼の識別（Entry と同じ項目。comment・task・note は持たない）。
+	// 以下は自動クローズの通知（pane.idle_report）に載せる、依頼の識別（Entry と同じ項目。comment・task・note は持たない）。
 	Repo   string `json:"repo,omitempty"`
 	Skill  string `json:"skill,omitempty"`
 	Issues []int  `json:"issues,omitempty"`
 	PR     int    `json:"pr,omitempty"`
 	Title  string `json:"title,omitempty"`
+
+	// NoAutoClose は受理したときの autoclose: false。idle に戻っても自動クローズの対象（closable）に移さない。
+	NoAutoClose bool `json:"no_autoclose,omitempty"`
 }
 
 // closable は自動クローズの対象（Issue #177 決定事項 7）：dispatch_task が受理して、ペインが idle に戻った（active から外れた）依頼。

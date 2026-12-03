@@ -12,6 +12,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/webhook"
 )
 
@@ -264,5 +265,35 @@ func TestIdleReportSentWhenReportUnreadable(t *testing.T) {
 	hits := r.received()
 	if len(hits) != 1 || !strings.Contains(string(hits[0].body), `"summary":{"ok":false,"error":"unreadable"}`) {
 		t.Fatalf("hits = %d", len(hits))
+	}
+}
+
+// Issue #180 仕様 4: 自動クローズの対象のペイン（Hold が true）は、ここでは pane.idle_report を作らない（閉じるかどうかを決めた自動クローズが 1 本だけ出す）。
+// 対象でないペインは今までどおり 1 本で、closed: false・close_reason: "not_target"・状態行の値を載せる。
+func TestIdleReportHeldForAutoCloseTargets(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		r := newReceiver(t, "KEY-H-0000", "TOK-H-0000")
+		g := bareRig(t)
+		g.hold = func(*pane.Snapshot, *pane.PaneState) bool { return held }
+		g.build(r.target(3))
+		g.see("0", agent.StateWorking)
+		g.report("0", "## 要点\n- 状態: 判断待ち\n- やったこと: a\n- 結果: b\n- 悠太さんに聞きたいこと: c\n- 次の一手: d\n")
+		g.see("0", agent.StateIdle)
+		g.see("0", agent.StateIdle)
+		g.drain()
+		hits := r.received()
+		if held {
+			if len(hits) != 0 {
+				t.Fatalf("対象のペインの件を Notifier が作った: %d", len(hits))
+			}
+			continue
+		}
+		if len(hits) != 1 {
+			t.Fatalf("対象でないペイン: POST = %d, want 1", len(hits))
+		}
+		pl := payloadOf(t, hits[0])
+		if pl.Closed || pl.CloseReason != webhook.CloseNotTarget || pl.Status != "判断待ち" || pl.Summary.Status != "判断待ち" || pl.QueueID != "" || pl.ReportArchive != "" {
+			t.Fatalf("payload = %+v", pl)
+		}
 	}
 }

@@ -14,7 +14,7 @@ func TestLoadProfilesDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", path, err)
 		}
-		if len(p.Common) != 8 || !strings.Contains(p.Common[7], "{report_path}") || !strings.Contains(p.Common[7], "## 要点") {
+		if len(p.Common) != 9 || !strings.Contains(p.Common[7], "{report_path}") || !strings.Contains(p.Common[7], "## 要点") || !strings.Contains(p.Common[7], "- 状態: 完了") || !strings.Contains(p.Common[8], "バックグラウンド") {
 			t.Fatalf("common = %v", p.Common)
 		}
 		if got := len(p.Profiles); got != 4 {
@@ -147,7 +147,7 @@ func TestLoadProfilesBuiltinMerge(t *testing.T) {
 			}
 		}
 		last := m.Rules[len(m.Rules)-1]
-		if !strings.Contains(last, "{report_path}") || !strings.Contains(last, "## 要点") || !strings.Contains(last, "マージ SHA と親") {
+		if !strings.Contains(last, "{report_path}") || !strings.Contains(last, "## 要点") || !strings.Contains(last, "マージ SHA と親") || !strings.Contains(last, "- 状態: 完了") {
 			t.Errorf("%s: 最後の rule = %q", name, last)
 		}
 	}
@@ -180,7 +180,7 @@ func TestLoadProfilesInheritCommon(t *testing.T) {
 	}
 }
 
-// 組み込みの common・sweep・fix・investigate の文面が変わっていない（#175・#176 で変えてよいのは common の最終報告の行だけ）。
+// 組み込みの common・sweep・fix・investigate の文面が変わっていない（#175・#176・#180 で変えてよいのは common の最終報告の行と、#180 のバックグラウンドのジョブの行だけ）。
 func TestLoadProfilesDefaultTextUnchangedExceptReport(t *testing.T) {
 	p, err := LoadProfiles("")
 	if err != nil {
@@ -194,7 +194,8 @@ func TestLoadProfilesDefaultTextUnchangedExceptReport(t *testing.T) {
 		"トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
 		"オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
 		"CI が緑になったら止める。",
-		"最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
+		"最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
+		"「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。",
 	}
 	if !reflect.DeepEqual(p.Common, wantCommon) {
 		t.Errorf("common = %q", p.Common)

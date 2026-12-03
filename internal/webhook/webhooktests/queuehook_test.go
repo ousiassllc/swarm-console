@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/webhook/queuehook"
 )
@@ -167,20 +169,34 @@ func TestQueueEventWithoutDestinationIsNotQueued(t *testing.T) {
 	g.drain()
 }
 
-// Issue #177 決定事項 7（FR-STATE-16）: 自動クローズの queue.closed は、控えのパス 2 つだけを載せる（最終報告・メモの中身は載せない）。
-// pane.idle_report とは別のイベント（件を作るときにバイト列を固定する pane.idle_report には、あとからパスを足さない。P-129）。
-func TestQueueClosedCarriesOnlyArchivePaths(t *testing.T) {
+// queueReport は自動クローズが閉じたあとの通知（queue.Report）。
+func queueReport(id string) queue.Report {
+	return queue.Report{
+		Event:      queueEvent(id),
+		AcceptedAt: time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC), IdleSince: time.Date(2026, 11, 29, 9, 50, 0, 0, time.UTC),
+		Closed: true, CloseReason: queue.CloseDone,
+		Summary:       reportsummary.Summary{OK: true, Status: reportsummary.StatusDone, WhatDone: "実装", Result: "PR #1", Ask: "なし", Next: "なし"},
+		ReportPath:    "/tmp/swarm-console/reports/T2.md",
+		Note:          &notes.Summary{From: "kana", Repo: "o/r", Items: []string{"#172"}},
+		ReportArchive: "/tmp/swarm-console/reports/archive/T2-1780000000.md",
+		NoteArchive:   "/tmp/swarm-console/reports/archive/T2-1780000000.note.json",
+	}
+}
+
+// Issue #180 仕様 4: 自動クローズの判定は pane.idle_report として 1 本だけ届く（queue.closed は無い）。
+// 本文は pane.idle_report の形に、閉じたか・理由・状態・queue_id・控えのパスを足したもの。最終報告の本文は載せない（要点の summary だけ）。
+func TestAutoCloseIdleReportCarriesDecision(t *testing.T) {
 	r := newReceiver(t, "KEY-QC-0000", "TOK-QC-0000")
 	g := newRig(t, r.target(3))
 	sink := queuehook.New(g.n, nil)
-	ev := queueEvent(queueID("e"))
-	ev.ReportArchive = "/tmp/swarm-console/reports/archive/T2-1780000000.md"
-	ev.NoteArchive = "/tmp/swarm-console/reports/archive/T2-1780000000.note.json"
-	sink.Closed(ev)
-	sink.Closed(ev) // 同じ件はまだ outbox にあるか、送り終えて二度と作られない
+	rep := queueReport(queueID("e"))
+	sink.IdleReport(rep)
+	sink.IdleReport(rep) // 同じ件はまだ outbox にあるか、送り終えて二度と作られない
 	hits := waitHits(t, r, 1)
 	g.drain()
-
+	if got := len(r.received()); got != 1 {
+		t.Fatalf("POST = %d, want 1", got)
+	}
 	var m map[string]any
 	if err := json.Unmarshal(hits[0].body, &m); err != nil {
 		t.Fatal(err)
@@ -190,23 +206,27 @@ func TestQueueClosedCarriesOnlyArchivePaths(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if got := strings.Join(keys, ","); got != "at,event,event_id,issues,note_archive,pane,pane_id,pr,queue_id,repo,report_archive,session,skill,title" {
+	if got := strings.Join(keys, ","); got != "close_reason,closed,event,event_id,note,note_archive,pane,pane_id,queue_id,report_archive,report_path,session,state_changed_at,status,summary" {
 		t.Errorf("本文の項目 = %s", got)
 	}
-	if m["event"] != queuehook.EventClosed || m["report_archive"] != ev.ReportArchive || m["note_archive"] != ev.NoteArchive || m["queue_id"] != ev.QueueID ||
-		m["pane"] != "T2" || m["pane_id"] != "%3" || m["at"] != "2026-11-29T01:00:00Z" || m["event_id"] != queuehook.EventID(queuehook.EventClosed, ev.QueueID) {
-		t.Errorf("queue.closed = %v", m)
+	if m["event"] != "pane.idle_report" || m["closed"] != true || m["close_reason"] != "done" || m["status"] != "完了" ||
+		m["report_archive"] != rep.ReportArchive || m["note_archive"] != rep.NoteArchive || m["queue_id"] != rep.QueueID ||
+		m["pane"] != "T2" || m["pane_id"] != "%3" || m["state_changed_at"] != "2026-11-29T09:50:00Z" || m["report_path"] != rep.ReportPath {
+		t.Errorf("pane.idle_report = %v", m)
+	}
+	if sum, _ := m["summary"].(map[string]any); sum["status"] != "完了" || sum["result"] != "PR #1" {
+		t.Errorf("summary = %v", m["summary"])
+	}
+	if note, _ := m["note"].(map[string]any); note["repo"] != "o/r" {
+		t.Errorf("note = %v", m["note"])
 	}
 	if hits[0].header.Get("X-Swarm-Console-Event-Id") != m["event_id"] || hits[0].header.Get("Authorization") != "Bearer "+r.token || hits[0].header.Get("X-Swarm-Console-Signature") == "" {
 		t.Errorf("ヘッダー = %v", hits[0].header)
 	}
-	if m["event_id"] == queuehook.EventID(queuehook.EventStarted, ev.QueueID) {
-		t.Error("queue.started と event_id が重なっています")
-	}
 }
 
-// メモが無かったときの note_archive は空の文字列（形を固定する）。再起動をまたぐ再送でも、本文は 1 バイトも変わらない。
-func TestQueueClosedRetryKeepsSameBytes(t *testing.T) {
+// 閉じなかったときも 1 本（closed: false と理由）。控えのパスは空の文字列（形を固定する）。再起動をまたぐ再送でも、本文は 1 バイトも変わらない。
+func TestAutoCloseIdleReportRetryKeepsSameBytes(t *testing.T) {
 	r := newReceiver(t, "KEY-QX-0000", "TOK-QX-0000")
 	r.setStatus(http.StatusServiceUnavailable)
 	cfg := r.target(5)
@@ -222,9 +242,10 @@ func TestQueueClosedRetryKeepsSameBytes(t *testing.T) {
 	}
 	g.build(cfg)
 	sink := queuehook.New(g.n, nil)
-	ev := queueEvent(queueID("f"))
-	ev.ReportArchive = "/tmp/swarm-console/reports/archive/T2-1780000000.md"
-	sink.Closed(ev)
+	rep := queueReport(queueID("f"))
+	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive = false, queue.CloseStatusPending, "", ""
+	rep.Summary.Status = reportsummary.StatusPending
+	sink.IdleReport(rep)
 	testutil.Recv(t, sleeping, "再送の待ち")
 	g.cancel()
 	g.wait()
@@ -234,8 +255,8 @@ func TestQueueClosedRetryKeepsSameBytes(t *testing.T) {
 	g.build(cfg) // 再起動
 	hits := waitHits(t, r, 2)
 	g.drain()
-	if !bytes.Equal(hits[0].body, hits[1].body) || !bytes.Contains(hits[0].body, []byte(`"note_archive":""`)) {
-		t.Fatalf("本文が変わっています:\n%s\n%s", hits[0].body, hits[1].body)
+	if !bytes.Equal(hits[0].body, hits[1].body) || !bytes.Contains(hits[0].body, []byte(`"closed":false,"close_reason":"status_pending","report_archive":"","note_archive":""`)) {
+		t.Fatalf("本文が変わっています・形が違います:\n%s\n%s", hits[0].body, hits[1].body)
 	}
 	if hits[0].header.Get("X-Swarm-Console-Signature") != hits[1].header.Get("X-Swarm-Console-Signature") {
 		t.Error("署名が変わっています")

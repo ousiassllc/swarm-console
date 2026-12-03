@@ -129,7 +129,13 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		return nil, err
 	}
 	un := pane.NewUnaccepted() // Registry・Ops（受理の記録）と Notifier（件を送ったペインの見張り）が共有する
-	wh, err := newWebhook(cfg, version, logger, un)
+	// 自動クローズの対象のペインの pane.idle_report は、閉じるかどうかを決めた Closer が出す（Issue #180）。Scheduler は Registry のあとに作るので、
+	// webhook には後から入る参照を渡す（最初のスナップショットは Run の後なので、それまでに入る）。
+	var sched *queue.Scheduler
+	hold := func(snap *pane.Snapshot, p *pane.PaneState) bool {
+		return sched != nil && sched.HoldsIdleReport(snap, p)
+	}
+	wh, err := newWebhook(cfg, version, logger, un, hold)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +153,9 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
-	sched, err := queue.New(queue.Options{Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh)})
+	sched, err = queue.New(queue.Options{
+		Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh), Exclude: cfg.AutoClose.Excluded,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("queue.json を開けません: %w", err)
 	}
@@ -272,7 +280,7 @@ func (a *App) Run(parent context.Context) error {
 	waitUpdate()
 	waitValues()
 	waitRunner() // 送信中の依頼の終了を待つ（webhook の通知はそのあとに閉じる）
-	waitCloser() // 閉じている最中のペインの終了を待つ（queue.closed の通知を出し終えてから webhook を閉じる）
+	waitCloser() // 閉じている最中のペインの終了を待つ（自動クローズの pane.idle_report を出し終えてから webhook を閉じる）
 	waitWebhook()
 	stopSampler()
 	<-samplerDone

@@ -94,6 +94,7 @@ type rig struct {
 	wait   func()
 	un     *pane.Unaccepted                                 // Notifier に渡す受理の記録（nil なら渡さない）
 	sleep  func(ctx context.Context, d time.Duration) error // 再送の待ち。nil なら noSleep
+	hold   func(*pane.Snapshot, *pane.PaneState) bool       // Notifier の Hold（自動クローズの対象）。nil なら渡さない
 }
 
 var noSleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
@@ -123,7 +124,7 @@ func (g *rig) build(cfg config.Webhook) {
 	n, err := webhook.New(webhook.Options{
 		Config: cfg, ReportDir: filepath.Join(g.dir, "reports"), StatePath: g.state, Version: "test",
 		Logger: slog.New(slog.NewJSONHandler(g.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Sleep:  sleep, Unaccepted: g.un,
+		Sleep:  sleep, Unaccepted: g.un, Hold: g.hold,
 	})
 	if err != nil {
 		g.t.Fatal(err)

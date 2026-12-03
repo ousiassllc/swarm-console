@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
@@ -29,8 +30,11 @@ type Note struct {
 }
 
 // Payload は POST する JSON。同じイベントの再送では、本文は 1 バイトも変わらない。
-// 最終報告の全文は送らない。許可した要点オブジェクト（Summary。先頭の「## 要点」ブロックの 4 項目だけ・各 1,000 字まで）だけを送る。
+// 最終報告の全文は送らない。許可した要点オブジェクト（Summary。先頭の「## 要点」ブロックの状態行と 4 項目だけ・各 1,000 字まで）だけを送る。
 // 要点は件を作るとき（enqueue）に 1 回だけ読み、読めなくても件は送る（summary.ok: false）。
+//
+// 自動クローズ（Issue #180）の対象のペインは、閉じるかどうかを決めたあとに 1 回だけ出す（queuehook が作る）。
+// それ以外のペインは今までどおり、idle になって最終報告が書けたときに出し、closed: false・close_reason: "not_target"。
 type Payload struct {
 	Event          string                `json:"event"`
 	EventID        string                `json:"event_id"` // 同じペイン・同じ idle の回で同じ値。受け手が重複を見分ける
@@ -41,6 +45,29 @@ type Payload struct {
 	ReportPath     string                `json:"report_path"`
 	Summary        reportsummary.Summary `json:"summary"`
 	StateChangedAt string                `json:"state_changed_at"` // working から idle に変わったのを見た時刻（RFC3339）
+	// QueueID は dispatch_task の依頼（自動クローズの対象のときだけ。dispatch・対象外は ""）。
+	QueueID string `json:"queue_id"`
+	// Status は要点の状態行（summary.status と同じ。読めない・無いときは ""）。
+	Status string `json:"status"`
+	// Closed は自動クローズが閉じたか。CloseReason はその理由（done・status_pending・…・not_target の固定の語）。
+	Closed      bool   `json:"closed"`
+	CloseReason string `json:"close_reason"`
+	// ReportArchive・NoteArchive は閉じる前に控えを置いたパス（閉じたときだけ。メモが無ければ NoteArchive は ""）。
+	ReportArchive string `json:"report_archive"`
+	NoteArchive   string `json:"note_archive"`
+}
+
+// CloseNotTarget は自動クローズの対象でないペインの pane.idle_report の close_reason。
+const CloseNotTarget = "not_target"
+
+// NoteOf はメモの要約から payload の note を作る（メモが無ければ空の値。形を固定する）。
+func NoteOf(n *notes.Summary) Note {
+	out := Note{Items: []string{}}
+	if n != nil {
+		out.From, out.Repo, out.Next = n.From, n.Repo, n.Next
+		out.Items = append(out.Items, n.Items...)
+	}
+	return out
 }
 
 // AskingPayload は pane.asking の POST 本文。同じイベントの再送では、本文は 1 バイトも変わらない。
@@ -76,16 +103,13 @@ func eventID(session, paneID string, changedAt time.Time) string {
 }
 
 func newPayload(reportDir string, p *pane.PaneState, e *entry, sum reportsummary.Summary) Payload {
-	pl := Payload{
+	return Payload{
 		Event: EventPaneIdleReport, EventID: e.EventID, Session: p.Session, Pane: p.LocalPos(), PaneID: p.ID,
-		Note:           Note{Items: []string{}},
+		Note:           NoteOf(p.Note),
 		ReportPath:     pane.ReportPath(reportDir, p.ReportPos()),
 		Summary:        sum,
 		StateChangedAt: e.ChangedAt.UTC().Format(time.RFC3339),
+		Status:         sum.Status,
+		CloseReason:    CloseNotTarget,
 	}
-	if n := p.Note; n != nil {
-		pl.Note.From, pl.Note.Repo, pl.Note.Next = n.From, n.Repo, n.Next
-		pl.Note.Items = append(pl.Note.Items, n.Items...)
-	}
-	return pl
 }

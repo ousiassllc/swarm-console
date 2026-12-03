@@ -104,7 +104,7 @@ type sink struct {
 	failed  []queue.Event
 }
 
-func (*sink) Closed(queue.Event) {} // 自動クローズは closetest で確かめる
+func (*sink) IdleReport(queue.Report) {} // 自動クローズは closetest で確かめる
 
 func (s *sink) Started(e queue.Event) {
 	s.mu.Lock()

@@ -25,19 +25,28 @@ const Heading = "## 要点"
 
 // 要点のキー（Markdown 上の名前）。
 const (
+	KeyStatus   = "状態"
 	KeyWhatDone = "やったこと"
 	KeyResult   = "結果"
 	KeyAsk      = "悠太さんに聞きたいこと"
 	KeyNext     = "次の一手"
 )
 
-// Keys は要点の 4 つのキーとそのキーの JSON 名（summary のキー）。
+// Keys は要点の 4 つの必須キーとそのキーの JSON 名（summary のキー）。状態（KeyStatus）は任意で、ここには含めない。
 var Keys = []struct{ Markdown, JSON string }{
 	{KeyWhatDone, "what_done"},
 	{KeyResult, "result"},
 	{KeyAsk, "ask"},
 	{KeyNext, "next"},
 }
+
+// 状態行（`- 状態: …`）の固定の値（Issue #180）。自動クローズが閉じるのは StatusDone のときだけで、ほかの値・無いときは閉じない。
+// 「結果」などの自由文は読まない。
+const (
+	StatusDone    = "完了"
+	StatusPending = "判断待ち"
+	StatusFailed  = "失敗"
+)
 
 // Error はパースできなかった理由の固定語彙（summary.error）。
 const (
@@ -50,7 +59,9 @@ const (
 
 // Summary は要点。OK が false のときは Error だけを持ち、値は 1 つも持たない。
 type Summary struct {
-	OK        bool
+	OK bool
+	// Status は状態行の値（書かれたまま。切り詰めるだけ）。状態行が無ければ ""。固定の 3 つ以外の値もそのまま持つ（Done で見分ける）。
+	Status    string
 	WhatDone  string
 	Result    string
 	Ask       string
@@ -59,10 +70,13 @@ type Summary struct {
 	Error     string // OK が false のときの理由（Err… の固定語彙）
 }
 
+// Done は要点が読めて、状態行がちょうど「完了」か。
+func (s Summary) Done() bool { return s.OK && s.Status == StatusDone }
+
 // Failed は読めなかったときの Summary。
 func Failed(reason string) Summary { return Summary{Error: reason} }
 
-// MarshalJSON は成功なら ok・what_done・result・ask・next・truncated、失敗なら ok・error だけを、この順で出す。
+// MarshalJSON は成功なら ok・status・what_done・result・ask・next・truncated、失敗なら ok・error だけを、この順で出す。
 func (s Summary) MarshalJSON() ([]byte, error) {
 	if !s.OK {
 		return json.Marshal(struct {
@@ -72,18 +86,20 @@ func (s Summary) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		OK        bool   `json:"ok"`
+		Status    string `json:"status"`
 		WhatDone  string `json:"what_done"`
 		Result    string `json:"result"`
 		Ask       string `json:"ask"`
 		Next      string `json:"next"`
 		Truncated bool   `json:"truncated"`
-	}{true, s.WhatDone, s.Result, s.Ask, s.Next, s.Truncated})
+	}{true, s.Status, s.WhatDone, s.Result, s.Ask, s.Next, s.Truncated})
 }
 
 // UnmarshalJSON は MarshalJSON の出力を読み戻す（受け手・テスト用）。
 func (s *Summary) UnmarshalJSON(b []byte) error {
 	var v struct {
 		OK        bool   `json:"ok"`
+		Status    string `json:"status"`
 		WhatDone  string `json:"what_done"`
 		Result    string `json:"result"`
 		Ask       string `json:"ask"`
@@ -107,7 +123,7 @@ func FromBytes(b []byte) Summary {
 //
 // ブロックは `## 要点` の見出し行（行末の空白は無視）から、次の空行か次の見出し（`#` で始まる行）まで。
 // コードブロック（```・~~~）の中の見出しは数えない。ブロックの中の行は `- キー: 値`（`*` でも、`:` は全角も可）で、
-// キーは 4 つを 1 回ずつ。値は 1 行で、空は不可（無いときは「なし」と書く）。
+// キーは 4 つを 1 回ずつと、任意の「状態」を 1 回まで。値は 1 行で、空は不可（無いときは「なし」と書く）。
 func Parse(text string) Summary {
 	cut := false
 	if utf8.RuneCountInString(text) > WindowRunes {
@@ -151,7 +167,7 @@ func Parse(text string) Summary {
 		}
 	}
 	return Summary{
-		OK: true, WhatDone: vals[KeyWhatDone], Result: vals[KeyResult], Ask: vals[KeyAsk], Next: vals[KeyNext],
+		OK: true, Status: vals[KeyStatus], WhatDone: vals[KeyWhatDone], Result: vals[KeyResult], Ask: vals[KeyAsk], Next: vals[KeyNext],
 		Truncated: truncated,
 	}
 }
@@ -179,7 +195,7 @@ func headingIndex(lines []string) int {
 	return -1
 }
 
-// splitItem は `- キー: 値` を分ける。キーが 4 つのどれでもなければ ok=false（ok のときキーは必ず 4 つのどれか）。
+// splitItem は `- キー: 値` を分ける。キーが 4 つと「状態」のどれでもなければ ok=false（ok のときキーは必ずそのどれか）。
 func splitItem(line string) (key, val string, ok bool) {
 	rest, found := strings.CutPrefix(line, "- ")
 	if !found {
@@ -194,6 +210,9 @@ func splitItem(line string) (key, val string, ok bool) {
 	key = strings.TrimSpace(rest[:i])
 	sep, _ := utf8.DecodeRuneInString(rest[i:])
 	val = strings.TrimSpace(rest[i+utf8.RuneLen(sep):])
+	if key == KeyStatus {
+		return key, val, true
+	}
 	for _, k := range Keys {
 		if k.Markdown == key {
 			return key, val, true

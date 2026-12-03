@@ -28,6 +28,8 @@ const (
 	modelPropDesc    = "起動時のモデル。英数字と . _ : / @ - だけ・100 字まで（例 anthropic/claude-opus-5-5）。照合・実在確認はしない。省略すると旗を付けない"
 	thinkingPropDesc = "起動時の思考の強さ。off・minimal・low・medium・high・xhigh・max・auto のどれか（小文字）。" +
 		"omp は --thinking。claude は --effort で、low・medium・high・xhigh・max だけ（off・minimal・auto は invalid_thinking）。codex は指定できない（thinking_not_applicable）。省略すると旗を付けない"
+	autoclosePropDesc = "受理して作業が終わったペインを自動で閉じるか（既定 true）。閉じるのは、最終報告の「## 要点」の状態行が「状態: 完了」で、入力待ちを 15 秒あけて 2 回見て、画面にバックグラウンドのジョブの行が無いときだけ。" +
+		"同じペインで続きを流すときは false（閉じない）。config の [autoclose] で外したセッション・ペインは true でも閉じない"
 	descNoteSet = "ペインのメモを、渡した項目だけ書き換える。値が null ならその項目を消す。秘密に見える文字列は拒否する。"
 	descNoteLog = "ペインのメモのログに、時刻つきで 1 行（500 字まで）足す。直近 50 行を残す。"
 	descFileGet = "サーバー上の画像・動画（png・jpg・jpeg・webp・gif・mp4）を 1 つ、base64 で返す（path・mime・size・sha256・data_base64）。" +

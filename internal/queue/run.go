@@ -15,7 +15,8 @@ import (
 type SendFunc func(ctx context.Context, c Claim) (accepted bool, err error)
 
 // CloseFunc はペインを閉じる処理（pane_close と同じ経路。ClosePane）。閉じられなかったときは err を返す。
-type CloseFunc func(ctx context.Context, ref pane.Ref) error
+// 閉じられたときは pane_close の結果（note_archived など）も返す。
+type CloseFunc func(ctx context.Context, ref pane.Ref) (pane.CloseResult, error)
 
 // failed の理由（Event.Reason・Entry.Reason）。send のエラーのときは、そのエラーコード（tmux_error など）。
 const (
@@ -34,17 +35,17 @@ const MaxResends = 1
 var errCloseUnconfirmed = errors.New("queue: ペインを片付けたことを確かめられませんでした")
 
 // ClosePane は pane_close と同じ経路（pane.Ops.Close。終了コマンド・cd ~・clear。git は使わない。worktree とブランチは残る）でペインを閉じる CloseFunc。
-// 片付いた画面を確かめられなかった（ok: false）ときもエラーにする。順番待ちの再送と、完了したペインの自動クローズ（Issue #177 決定事項 7）が使う。
+// 片付いた画面を確かめられなかった（ok: false）ときもエラーにする。順番待ちの再送と、完了したペインの自動クローズ（Issue #177・#180）が使う。
 func ClosePane(o pane.Ops) CloseFunc {
-	return func(ctx context.Context, ref pane.Ref) error {
+	return func(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
 		res, err := o.Close(ctx, ref)
 		if err != nil {
-			return err
+			return res, err
 		}
 		if !res.OK {
-			return errCloseUnconfirmed
+			return res, errCloseUnconfirmed
 		}
-		return nil
+		return res, nil
 	}
 }
 
@@ -85,7 +86,7 @@ func (s *Scheduler) resend(ctx context.Context, c Claim, send SendFunc, closePan
 		s.Fail(c, ReasonNotAccepted)
 		return false, nil
 	}
-	if err := closePane(ctx, c.Ref); err != nil {
+	if _, err := closePane(ctx, c.Ref); err != nil {
 		if workingLate(err) { // 受理が画面に出るのが遅れていただけ。作業中のペインへ重ねて送らない
 			s.log.Warn("受理されなかった依頼のペインが作業中でした。再送せず受理として扱います", "queue_id", c.Entry.ID, "pane", c.Ref.Pos)
 			s.markAccepted(c)
@@ -176,7 +177,7 @@ func (s *Scheduler) markAccepted(c Claim) {
 func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 	a := active{
 		Key: e.Key(), QueueID: e.ID, Session: e.Session, Pane: paneID, PanePos: panePos, AcceptedAt: s.clk.Now(),
-		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title,
+		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title, NoAutoClose: e.NoAutoClose,
 	}
 	if _, i := s.entryLocked(e.ID); i >= 0 {
 		s.removeLocked(i)
@@ -184,6 +185,27 @@ func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 	delete(s.reserved, paneID)
 	s.dropClosableLocked(paneID) // 同じペインに新しい依頼が受理された。前の依頼の自動クローズの対象は外す
 	s.active = append(s.active, a)
+	s.saveBestEffortLocked()
+}
+
+// AcceptDispatch は通常の dispatch（ペイン指定）が受理されたことを記録する（Issue #180 仕様 5・6）。
+// そのペインの前の依頼の自動クローズの対象は外す（同じペインで新しい作業が始まった）。autoclose が true なら、受理したペインを
+// 作業中の記録に入れ、idle に戻ったら自動クローズの対象にする（dispatch_task と同じ流れ。queue_id・重複判定の鍵は持たない）。
+// セッション名は、いまのスナップショットから引く（通知の送り先を決める）。
+func (s *Scheduler) AcceptDispatch(ctx context.Context, ref pane.Ref, autoclose bool) {
+	session := ""
+	if snap, err := s.panes.Current(ctx); err == nil {
+		if p, ok := snap.Find(ref.ID); ok {
+			session = p.Session
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropClosableLocked(ref.ID)
+	s.active = slices.DeleteFunc(s.active, func(a active) bool { return a.Pane == ref.ID && a.QueueID == "" })
+	if autoclose {
+		s.active = append(s.active, active{Session: session, Pane: ref.ID, PanePos: ref.Pos, AcceptedAt: s.clk.Now()})
+	}
 	s.saveBestEffortLocked()
 }
 

@@ -37,12 +37,31 @@ func fateOf(snap *pane.Snapshot, a active) (fate, *pane.PaneState) {
 
 // addClosableLocked は idle に戻った a を自動クローズの対象にする（同じペインの古い記録は置き換える）。
 // エージェントの pid・tmux サーバーの起動時刻が分からないペインは、別のペインと取り違えないと確かめられないので対象にしない。
+// autoclose: false で受理した依頼と、設定（[autoclose]）で外したセッション・ペインも対象にしない（Issue #180 仕様 5・6）。
 func (s *Scheduler) addClosableLocked(snap *pane.Snapshot, a active, p *pane.PaneState) {
 	s.dropClosableLocked(a.Pane)
-	if p == nil || p.Agent == "" || p.AgentPID == 0 || snap.ServerStart == "" {
+	if a.NoAutoClose || p == nil || p.Agent == "" || p.AgentPID == 0 || snap.ServerStart == "" {
+		return
+	}
+	if s.exclude != nil && s.exclude(p.Session, p.LocalPos()) {
 		return
 	}
 	s.closable = append(s.closable, closable{active: a, ServerStart: snap.ServerStart, AgentPID: p.AgentPID})
+}
+
+// HoldsIdleReport は p のペインの pane.idle_report を、自動クローズが閉じるかどうかを決めるまで出さずにおくか（Issue #180 仕様 4）。
+// snap のうえで自動クローズの対象（idle に戻った受理済みの依頼で、同じエージェント）なら true。そのペインの通知は、自動クローズが
+// 決めたあとに 1 回だけ（closed・理由つきで）出す。webhook がスナップショットごとに呼ぶ（受理済みの記録を、ここでも対象へ移す）。
+func (s *Scheduler) HoldsIdleReport(snap *pane.Snapshot, p *pane.PaneState) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refreshLocked(snap)
+	for _, c := range s.closable {
+		if c.Pane == p.ID && c.AgentPID == p.AgentPID && c.ServerStart == snap.ServerStart {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Scheduler) dropClosableLocked(paneID string) {

@@ -14,7 +14,7 @@ const (
 	stateClosing = "closing"
 )
 
-// Target は自動クローズの対象（dispatch_task が受理して、ペインが idle に戻った依頼）。dispatch_task を通っていないペインは対象にならない。
+// Target は自動クローズの対象（dispatch_task・dispatch が受理して、ペインが idle に戻った依頼。autoclose: false・設定で外したペインは除く）。
 type Target struct {
 	QueueID    string
 	Session    string
@@ -23,7 +23,7 @@ type Target struct {
 	AcceptedAt time.Time
 	Key        string
 
-	// 依頼の識別（queue.closed に載せる）。
+	// 依頼の識別（pane.idle_report に載せる。dispatch のときは queue_id・repo・skill などが空）。
 	Repo   string
 	Skill  string
 	Issues []int
@@ -92,8 +92,9 @@ func (s *Scheduler) hasClosableLocked(t Target) bool {
 	return false
 }
 
-// Closed は t のペインを閉じ終えた（自動クローズの対象から外す）。
-func (s *Scheduler) Closed(t Target) {
+// Settle は t のペインについて閉じるかどうかを決め終えた（閉じた・閉じないと決めた）ので、自動クローズの対象から外す。
+// 閉じないと決めたペインは、次に受理されるまで対象に戻らない（通知は決めたときの 1 回だけ）。
+func (s *Scheduler) Settle(t Target) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.hasClosableLocked(t) {

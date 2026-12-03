@@ -27,6 +27,10 @@ type Options struct {
 	// Unaccepted は Registry・Ops と共有する、受理を画面で確かめられなかった指示の記録（Issue #113）。nil なら何もしない。
 	// pane.idle_report の件を作ったペインを Retain して、そのあとも作業が続くかをログで見続ける（Issue #115）。
 	Unaccepted *pane.Unaccepted
+	// Hold は p のペインの pane.idle_report を、ここでは作らずに置いておくか（自動クローズの対象。Issue #180 仕様 4）。
+	// true のペインは、回を done にするだけで件を作らない（閉じるかどうかを決めた自動クローズが、閉じた・閉じない・理由を載せて 1 回だけ出す）。
+	// nil なら置いておかない（今までどおり）。
+	Hold func(snap *pane.Snapshot, p *pane.PaneState) bool
 }
 
 // Notifier はスナップショットを見て、ペインが working → idle になり最終報告が書かれた回ごと（pane.idle_report）と、ペインが asking になった回ごと
