@@ -14,7 +14,7 @@ const (
 	stateClosing = "closing"
 )
 
-// Target は自動クローズの対象（dispatch_task・dispatch が受理して、ペインが idle に戻った依頼。autoclose: false・設定で外したペインは除く）。
+// Target は自動クローズの対象（dispatch_task が受理して、ペインが idle に戻った依頼。autoclose: false・設定で外したペインは除く。手で流した dispatch は対象にしない）。
 type Target struct {
 	QueueID    string
 	Session    string
@@ -23,7 +23,7 @@ type Target struct {
 	AcceptedAt time.Time
 	Key        string
 
-	// 依頼の識別（pane.idle_report に載せる。dispatch のときは queue_id・repo・skill などが空）。
+	// 依頼の識別（pane.idle_report に載せる）。
 	Repo   string
 	Skill  string
 	Issues []int

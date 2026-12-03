@@ -38,6 +38,7 @@ func fateOf(snap *pane.Snapshot, a active) (fate, *pane.PaneState) {
 // addClosableLocked は idle に戻った a を自動クローズの対象にする（同じペインの古い記録は置き換える）。
 // エージェントの pid・tmux サーバーの起動時刻が分からないペインは、別のペインと取り違えないと確かめられないので対象にしない。
 // autoclose: false で受理した依頼と、設定（[autoclose]）で外したセッション・ペインも対象にしない（Issue #180 仕様 5・6）。
+// 受理済みの記録は dispatch_task の受理だけ（手で流した dispatch は記録しない。追加の決定 A）。
 func (s *Scheduler) addClosableLocked(snap *pane.Snapshot, a active, p *pane.PaneState) {
 	s.dropClosableLocked(a.Pane)
 	if a.NoAutoClose || p == nil || p.Agent == "" || p.AgentPID == 0 || snap.ServerStart == "" {

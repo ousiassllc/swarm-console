@@ -37,6 +37,8 @@ type Config struct {
 
 	// AutoClose は [autoclose]（Issue #180）。自動クローズの対象から外すセッション・ペイン。既定は空。
 	AutoClose AutoClose
+	// Ops は [ops]。dispatch（手動の投入）を呼べるクライアント。既定（キーなし）は全員。
+	Ops Ops
 
 	// Webhook は [webhook] と [webhook.sessions."<名前>"]（FR-STATE-1〜8）。送り先が 1 つも無ければオフ（既定）。
 	Webhook Webhook

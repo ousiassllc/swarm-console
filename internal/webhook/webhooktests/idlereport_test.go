@@ -38,13 +38,13 @@ func TestPostsOnceWhenWorkingToIdleWithReport(t *testing.T) {
 	pl := payloadOf(t, r.received()[0])
 	want := webhook.Payload{
 		Event: webhook.EventPaneIdleReport, EventID: pl.EventID, Session: "0", Pane: "T2", PaneID: "%3",
-		Note:           webhook.Note{From: "そら", Repo: "ousiassllc/swarm-console", Items: []string{"#93"}, Next: "PR を出す"},
+		Note:           webhook.Note{From: "そら", Repo: "ousiassllc/swarm-console", Items: []string{"#93"}, Next: "PR を出す", AcceptedVia: "manual"},
 		ReportPath:     pl.ReportPath,
 		StateChangedAt: g.at.Format(time.RFC3339),
 	}
 	if pl.EventID == "" || !strings.HasSuffix(pl.ReportPath, "/reports/0_T2.md") || pl.Event != want.Event || pl.Session != want.Session ||
 		pl.Pane != want.Pane || pl.PaneID != want.PaneID || pl.Note.From != want.Note.From || pl.StateChangedAt != want.StateChangedAt ||
-		len(pl.Note.Items) != 1 || pl.Note.Next != want.Note.Next || pl.Note.Repo != want.Note.Repo {
+		len(pl.Note.Items) != 1 || pl.Note.Next != want.Note.Next || pl.Note.Repo != want.Note.Repo || pl.Note.AcceptedVia != want.Note.AcceptedVia {
 		t.Errorf("payload\n got=%+v\nwant=%+v", pl, want)
 	}
 

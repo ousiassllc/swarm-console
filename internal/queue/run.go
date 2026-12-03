@@ -188,25 +188,16 @@ func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 	s.saveBestEffortLocked()
 }
 
-// AcceptDispatch は通常の dispatch（ペイン指定）が受理されたことを記録する（Issue #180 仕様 5・6）。
-// そのペインの前の依頼の自動クローズの対象は外す（同じペインで新しい作業が始まった）。autoclose が true なら、受理したペインを
-// 作業中の記録に入れ、idle に戻ったら自動クローズの対象にする（dispatch_task と同じ流れ。queue_id・重複判定の鍵は持たない）。
-// セッション名は、いまのスナップショットから引く（通知の送り先を決める）。
-func (s *Scheduler) AcceptDispatch(ctx context.Context, ref pane.Ref, autoclose bool) {
-	session := ""
-	if snap, err := s.panes.Current(ctx); err == nil {
-		if p, ok := snap.Find(ref.ID); ok {
-			session = p.Session
-		}
-	}
+// AcceptDispatch は通常の dispatch（ペイン指定。人が手で流す作業）が受理されたことを記録する。手で流した作業は自動クローズの対象にしない
+// （Issue #180 追加の決定 A。対象は dispatch_task の受理だけ）。そのペインの前の依頼の自動クローズの対象は外す（同じペインで新しい作業が始まった）。
+func (s *Scheduler) AcceptDispatch(ref pane.Ref) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	n := len(s.closable)
 	s.dropClosableLocked(ref.ID)
-	s.active = slices.DeleteFunc(s.active, func(a active) bool { return a.Pane == ref.ID && a.QueueID == "" })
-	if autoclose {
-		s.active = append(s.active, active{Session: session, Pane: ref.ID, PanePos: ref.Pos, AcceptedAt: s.clk.Now()})
+	if len(s.closable) != n {
+		s.saveBestEffortLocked()
 	}
-	s.saveBestEffortLocked()
 }
 
 // Fail は予約中（starting）の c を failed にしてペインの予約を解除する。failed は 7 日、一覧と重複判定に残る。

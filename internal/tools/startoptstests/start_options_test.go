@@ -139,7 +139,7 @@ func TestDispatchShellWithModelAndThinking(t *testing.T) {
 	}
 }
 
-// 指定なしの dispatch は、応答に model・thinking・start_command を出さず、メモにも書かない。
+// 指定なしの dispatch は、応答に model・thinking・start_command を出さず、メモにも書かない（メモには受理の経路 accepted_via だけが付く）。
 func TestDispatchWithoutOptionsAddsNothing(t *testing.T) {
 	f := toolstest.New(t)
 	f.Ops.DispatchRes = pane.DispatchResult{OK: true, State: agent.StateWorking, Accepted: true, Sent: true}
@@ -152,8 +152,8 @@ func TestDispatchWithoutOptionsAddsNothing(t *testing.T) {
 	if !f.Ops.LastDispatch.Start.IsZero() {
 		t.Errorf("Ops への指定 = %+v", f.Ops.LastDispatch.Start)
 	}
-	if _, ok := f.Notes.Get("%1"); ok {
-		t.Error("メモを作った")
+	if n, ok := f.Notes.Get("%1"); !ok || n.Model != "" || n.Thinking != "" || n.AcceptedVia != "manual" {
+		t.Errorf("メモ = %+v", n)
 	}
 }
 

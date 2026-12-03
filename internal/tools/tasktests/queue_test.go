@@ -264,17 +264,17 @@ func TestConcurrentDispatchAndDispatchTaskExclusive(t *testing.T) {
 	}
 }
 
-// Issue #180 仕様 5: dispatch・dispatch_task の autoclose（省略は true）。受理したペインは、idle に戻ると自動クローズの対象になる。
-// autoclose: false なら対象にしない（同じペインで続きを流すとき）。
+// Issue #180 追加の決定 A・C: 自動クローズの対象は dispatch_task の受理だけ（autoclose 省略は true、false で外す）。手で流した dispatch の
+// ペインは idle に戻っても対象にしない（前は対象になり、手の作業のペインが閉じられた）。メモの accepted_via に、受理した経路が出る。
 func TestAutoCloseArgument(t *testing.T) {
 	for _, tc := range []struct {
 		name, tool, args string
 		target           bool
+		via              string
 	}{
-		{"dispatch 省略", "dispatch", `{"pane":"T1","agent":"omp","profile":"sweep","task":"x"}`, true},
-		{"dispatch false", "dispatch", `{"pane":"T1","agent":"omp","profile":"sweep","task":"x","autoclose":false}`, false},
-		{"dispatch_task 省略", "dispatch_task", "", true},
-		{"dispatch_task false", "dispatch_task", `"autoclose":false`, false},
+		{"dispatch", "dispatch", `{"pane":"T1","agent":"omp","profile":"sweep","task":"x"}`, false, "manual"},
+		{"dispatch_task 省略", "dispatch_task", "", true, "task"},
+		{"dispatch_task false", "dispatch_task", `"autoclose":false`, false, "task"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
@@ -286,8 +286,11 @@ func TestAutoCloseArgument(t *testing.T) {
 				}
 				args = e.task(extra)
 			}
-			if m := e.must(t, tc.tool, args); m["accepted"] == false {
+			if m := e.must(t, tc.tool, args); m["accepted"] != true {
 				t.Fatalf("%s = %v", tc.tool, m)
+			}
+			if n, ok := e.Notes.Get("%1"); !ok || n.AcceptedVia != tc.via {
+				t.Fatalf("メモの accepted_via = %+v, want %q", n, tc.via)
 			}
 			// 作業を終えて idle に戻った（エージェントの pid と tmux サーバーの起動時刻が分かる）。
 			e.Clock.Advance(time.Minute)

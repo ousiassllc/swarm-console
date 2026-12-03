@@ -210,7 +210,7 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 		return nil, apperr.New(apperr.InvalidState, "pane", ref.Pos, "state", state)
 	}
 	for _, a := range s.active {
-		if a.Pane == ref.ID && a.QueueID != "" { // 手で dispatch したペインの記録（自動クローズ用）では断らない。作業中かは Ops.Dispatch が取り直して見る
+		if a.Pane == ref.ID {
 			return nil, apperr.New(apperr.InvalidState, "pane", ref.Pos, "state", string(agent.StateWorking))
 		}
 	}

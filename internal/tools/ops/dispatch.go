@@ -30,8 +30,6 @@ type dispatchArgs struct {
 	// Model・Thinking は shell のペインを起動するときの指定。nil（省略・null）は旗を付けない。
 	Model    *string `json:"model"`
 	Thinking *string `json:"thinking"`
-	// AutoClose は完了したペインを自動で閉じるか（Issue #180 仕様 5）。省略・null は true。
-	AutoClose *bool `json:"autoclose"`
 }
 
 type dispatchJSON struct {
@@ -65,7 +63,7 @@ func (e *env) dispatchTool() toolkit.Tool {
 			"note":        toolkit.ObjectProp("一緒に保存するメモ（note_set の set と同じ項目）"),
 			"model":       toolkit.StrProp(modelPropDesc + "。shell のペインを起動するときだけ。idle などの起動済みペインに付けると start_options_not_applicable"),
 			"thinking":    toolkit.StrProp(thinkingPropDesc + "。shell のペインを起動するときだけ"),
-			"autoclose":   toolkit.BoolProp(autoclosePropDesc),
+			// autoclose は持たない（手で流した dispatch のペインは自動クローズしない。渡されたら invalid_args。Issue #180 追加の決定 A）。
 		}),
 		Handler: e.dispatch,
 	}
@@ -74,6 +72,10 @@ func (e *env) dispatchTool() toolkit.Tool {
 // dispatch は API 仕様 §5.6。何かを送る前に引数・指示文・メモ・cwd をすべて検証し、
 // 1 つでも落ちたら何も送らず何も保存しない。メモは送信後（受理の成否によらず）に保存する（P-23）。
 func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) (toolkit.Result, error) {
+	// 手動の dispatch を呼べるクライアントは [ops] manual_dispatch_clients で限る（Issue #180 追加の決定 B。ボットは dispatch_task）。
+	if !e.Cfg.Ops.ManualDispatchAllowed(c.Name) {
+		return toolkit.Result{}, apperr.New(apperr.ManualDispatchForbidden, "use", "dispatch_task")
+	}
 	var a dispatchArgs
 	if err := toolkit.DecodeArgs(raw, &a); err != nil {
 		return toolkit.Result{}, err
@@ -109,15 +111,18 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	}
 	res, err := e.Ops.Dispatch(ctx, ref, args)
 	if err == nil && res.Accepted {
-		// 受理されたペインは、終わったら自動クローズの対象（autoclose: false なら対象にしない。前の依頼の対象は外す）。
+		// 受理されたら、そのペインの前の依頼の自動クローズの対象を外す（手で流した作業は対象にしない）。
 		// 予約を解く前に記録し、そのあいだに dispatch_task が同じペインを取る隙間を作らない。
-		e.Queue.AcceptDispatch(ctx, ref, a.AutoClose == nil || *a.AutoClose)
+		e.Queue.AcceptDispatch(ref)
 	}
 	release()
 	if err != nil {
 		return toolkit.Result{}, apperr.As(err)
 	}
 	out := dispatchJSON{OK: res.OK, State: string(res.State), Accepted: res.Accepted, Started: res.Started}
+	if res.Accepted {
+		e.markAccepted(ctx, ref.ID, notes.AcceptedViaManual)
+	}
 	// 送信が行われたのは、指示文を実際に貼ったとき（Ops が事実で埋める）。
 	// shell で起動に失敗したときは何も送っていない（指示文もメモも残さない）。
 	if res.Sent {
@@ -194,6 +199,13 @@ func (e *env) dispatchTarget(ctx context.Context, ref pane.Ref, a *dispatchArgs)
 		return "", "", nil
 	}
 	return e.checkStartTarget(a.Cwd, a.Title)
+}
+
+// markAccepted は受理したペインのメモに、投入の経路（accepted_via）を書く。失敗しても送信は済んでいるのでエラーにしない。
+func (e *env) markAccepted(ctx context.Context, id, via string) {
+	if err := e.Notes.MarkAccepted(ctx, id, via); err != nil {
+		e.Logger.Warn("受理の経路（accepted_via）をメモに書けませんでした", "pane", id, "via", via, "code", toolkit.ErrorCode(err))
+	}
 }
 
 // saveNote は送信後にメモを保存する。失敗しても送信は済んでいるのでエラーにせず false を返す。

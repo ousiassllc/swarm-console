@@ -13,11 +13,14 @@ type Summary struct {
 	Next      string   `json:"next,omitempty"`
 	Model     string   `json:"model,omitempty"`
 	Thinking  string   `json:"thinking,omitempty"`
+	// AcceptedVia は最後に受理した投入の経路（task | manual。無ければ出さない）。
+	AcceptedVia string `json:"accepted_via,omitempty"`
 }
 
 // IsZero は要約が空かを返す。
 func (s Summary) IsZero() bool {
-	return s.From == "" && s.Origin == "" && s.StartedBy == "" && s.Repo == "" && len(s.Items) == 0 && s.Next == "" && s.Model == "" && s.Thinking == ""
+	return s.From == "" && s.Origin == "" && s.StartedBy == "" && s.Repo == "" && len(s.Items) == 0 && s.Next == "" && s.Model == "" && s.Thinking == "" &&
+		s.AcceptedVia == ""
 }
 
 // ArchiveMeta は履歴へ移すときに添える、閉じたときのペイン情報（ER §2.4）。

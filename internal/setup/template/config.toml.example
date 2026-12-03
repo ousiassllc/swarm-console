@@ -118,13 +118,22 @@
 #   max_attempts = 5
 
 # --- 自動クローズの対象から外すセッション・ペイン（Issue #180） ---
-# dispatch・dispatch_task が受理して終わったペインは、最終報告の「## 要点」の状態行が「状態: 完了」で、入力待ちを 15 秒あけて 2 回見て、
+# dispatch_task が受理して終わったペインは（手で流す dispatch のペインは閉じない）、最終報告の「## 要点」の状態行が「状態: 完了」で、入力待ちを 15 秒あけて 2 回見て、
 # 画面にバックグラウンドのジョブの行が無いときに自動で閉じる。利用者が自分で使うペインなど、閉じてはいけないものはここで外す。
 # exclude_sessions はセッション名（sessions にあるものだけ）。exclude_panes は "<セッション名>:<セッション内の位置>"（例 "0:B3"。固定名ならその名前）。
 
 # [autoclose]
 # exclude_sessions = []
 # exclude_panes = []
+
+# --- 手動の dispatch を呼べるクライアント（tokens.toml の name。Issue #180） ---
+# 人が流す dispatch のペインは自動で閉じない（自動クローズは dispatch_task で受理したペインだけ）。ボットの作業が手動と同じ形にならないよう、
+# dispatch を呼べるクライアントをここで限る。ここにないクライアントの dispatch は manual_dispatch_forbidden で断る（dispatch_task を使うよう案内する）。
+# 書かない（既定）と全員に許し、起動時に警告を 1 回出す。空の配列（[]）はだれにも許さない。
+# 書くときは行頭の "#   " を外す（名前は見本）：
+#   manual_dispatch_clients = ["owner-phone"]
+
+# [ops]
 
 # --- ペインの固定名（"セッション:ウィンドウ.ペイン番号" = "名前"） ---
 

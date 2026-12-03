@@ -90,6 +90,9 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Ops.ManualDispatchClients == nil { // 既定は今の動きを壊さないよう全員に許す。限っていないことを起動時に 1 回だけ知らせる
+		logger.Warn("[ops] manual_dispatch_clients が無いので、どのクライアントも dispatch（手動の投入）を呼べます。ボットの作業は dispatch_task で流し、dispatch を呼べるクライアントを config.toml で限ってください")
+	}
 	tpl, err := render.LoadTemplates(cfg.TemplatesDir)
 	if err != nil {
 		return nil, err

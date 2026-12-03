@@ -72,6 +72,7 @@ type rawConfig struct {
 
 	Webhook   rawWebhook   `toml:"webhook"`
 	AutoClose rawAutoClose `toml:"autoclose"`
+	Ops       rawOps       `toml:"ops"`
 }
 
 // Load は config.toml を読み、未知キーの拒否・検証・既定値の適用・`~` 展開・パスの Clean を行う。
@@ -177,6 +178,9 @@ func build(r *rawConfig, home string) (*Config, error) {
 		return nil, err
 	}
 	if c.AutoClose, err = buildAutoClose(r.AutoClose, c.Sessions); err != nil {
+		return nil, err
+	}
+	if c.Ops, err = buildOps(r.Ops); err != nil {
 		return nil, err
 	}
 	return c, nil

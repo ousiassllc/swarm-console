@@ -1,7 +1,6 @@
 package closetest
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -265,15 +264,15 @@ func TestAutoCloseExcludedPaneIsNotTarget(t *testing.T) {
 	}
 }
 
-// Issue #180 仕様 5: 手で dispatch したペインも、受理されたら（autoclose 省略 = true）対象になり、完了で閉じる。autoclose: false なら閉じない。
-func TestAutoCloseDispatchAcceptance(t *testing.T) {
+// Issue #180 追加の決定 A: 手で dispatch したペインは、完了しても自動クローズしない（対象は dispatch_task の受理だけ）。
+// dispatch_task の受理で対象になっていたペインに手で dispatch したら、その対象も外れる（前の依頼の作業ではなくなった）。
+func TestAutoCloseIgnoresManualDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		autoclose bool
-		closes    bool
+		taskFirst bool
 	}{
-		{"autoclose: true", true, true},
-		{"autoclose: false", false, false},
+		{"dispatch だけ", false},
+		{"dispatch_task の対象のあとに dispatch", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, map[string]agent.State{closePane: agent.StateShell})
@@ -282,22 +281,25 @@ func TestAutoCloseDispatchAcceptance(t *testing.T) {
 			g.cl = &fakeClose{rig: r}
 			g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
 			g.closer = g.newCloser(nil)
+			if tc.taskFirst {
+				g.entry = entry("issue-sweep", 172)
+				g.accept(t)
+				g.setState(finishedAt, agent.StateIdle)
+				if len(g.Targets(g.Reg.get())) != 1 {
+					t.Fatal("dispatch_task の受理が対象になっていない")
+				}
+			}
 			// dispatch の送信（ペインは working になる）と受理の記録。
+			r.Clk.Advance(time.Minute)
 			r.Reg.set(r.Clk.Now(), map[string]agent.State{closePane: agent.StateWorking})
 			r.Reg.edit(closePane, func(p *pane.PaneState) { p.Agent, p.AgentPID = "omp", closePID })
 			p, _ := r.Reg.get().Find(closePane)
-			g.AcceptDispatch(context.Background(), pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos}, tc.autoclose)
-			g.accepted = r.Clk.Now()
+			g.AcceptDispatch(pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos})
+			g.accepted, g.elapsed = r.Clk.Now(), 0
 			g.finish(t)
 			g.idleFor(t, queue.IdleConfirm)
-			if got := g.cl.count() == 1; got != tc.closes {
-				t.Fatalf("閉じた = %v, want %v", g.cl.closed, tc.closes)
-			}
-			if tc.closes {
-				rs := g.Sink.idleReports()
-				if len(rs) != 1 || !rs[0].Closed || rs[0].QueueID != "" || rs[0].Session != "0" {
-					t.Fatalf("通知 = %+v", rs)
-				}
+			if g.cl.count() != 0 || len(g.Targets(g.Reg.get())) != 0 || len(g.Sink.idleReports()) != 0 {
+				t.Fatalf("手で dispatch したペインを閉じた・対象にした: closed=%v reports=%+v", g.cl.closed, g.Sink.idleReports())
 			}
 		})
 	}

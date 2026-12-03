@@ -6,6 +6,12 @@ const (
 	OriginAgent = "agent" // エージェントが自分の判断で始めた
 )
 
+// accepted_via の値（Issue #180 追加の決定 C）。そのペインで最後に受理した投入の経路。サーバーだけが書く（note_set では書けない）。
+const (
+	AcceptedViaTask   = "task"   // dispatch_task で受理した（自動クローズの対象になりうる）
+	AcceptedViaManual = "manual" // 手で流した dispatch で受理した（自動クローズしない）
+)
+
 // ReportTo は報告先（ER §2.3）。
 type ReportTo struct {
 	Kind      string `json:"kind"` // agent | email
@@ -42,6 +48,7 @@ type Note struct {
 	Branch      string     `json:"branch,omitempty"`
 	Model       string     `json:"model,omitempty"`
 	Thinking    string     `json:"thinking,omitempty"`
+	AcceptedVia string     `json:"accepted_via,omitempty"`
 	Instruction string     `json:"instruction,omitempty"`
 	Approval    *Approval  `json:"approval,omitempty"`
 	Rules       []string   `json:"rules,omitempty"`

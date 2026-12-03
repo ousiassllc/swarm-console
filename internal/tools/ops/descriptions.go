@@ -19,17 +19,19 @@ const (
 		"片づけを確かめられたら、メモを履歴へ移し最終報告ファイルをアーカイブする。"
 	descDispatch = "空きペイン（shell または idle）へ、決まった形の指示文（command・やること・条件）を組み立てて送る。" +
 		"shell なら先にエージェントを起動する（model・thinking を指定すれば起動コマンドの末尾に旗を足す。省略すると足さない）。note があれば一緒に保存する。送った指示文の全文を sent に返す。" +
-		"model・thinking を指定して起動したときは、応答に model・thinking・start_command を返し、メモにも書く。idle のペインに指定すると start_options_not_applicable で、何も送らない。"
+		"model・thinking を指定して起動したときは、応答に model・thinking・start_command を返し、メモにも書く。idle のペインに指定すると start_options_not_applicable で、何も送らない。" +
+		"人が手で流す作業用で、受理したペインは自動で閉じない（メモの accepted_via は manual）。呼べるのは config の [ops] manual_dispatch_clients にあるクライアントだけ（ないと manual_dispatch_forbidden）。ボットの作業は dispatch_task で流す。"
 	descDispatchTask = "リポジトリ・スキル・Issue 番号（merge-closeout は PR と head の 40 桁 SHA）・コメントから、profile・command・やること・メモを組み立てて空きペインへ流す（dispatch と同じ送信。git・worktree はサーバーでは扱わない）。" +
 		"空きは shell と idle を区別せず、T1→T2→T3→T4→B1→B2→B3→B4 の順でいちばん若いものを選ぶ。空きが無ければ順番待ち（wait 既定 true。件数・期限の上限なし。ディスクに保存）に入れ、wait: false ならすぐ no_free_pane。" +
 		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
-		"skill は issue-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。"
+		"skill は issue-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
+		"受理したペインのメモの accepted_via は task。"
 	descQueueCancel  = "dispatch_task の順番待ち（waiting）と failed を取り消す（ok: true・canceled: true。failed は消すとすぐ重複判定から外れる）。starting と、ペインが作業中（working・asking・stalled）の依頼は消さず ok: false と state（あれば pane）を返し、動いている omp には何も送らない（Esc も送らない）。"
 	modelPropDesc    = "起動時のモデル。英数字と . _ : / @ - だけ・100 字まで（例 anthropic/claude-opus-5-5）。照合・実在確認はしない。省略すると旗を付けない"
 	thinkingPropDesc = "起動時の思考の強さ。off・minimal・low・medium・high・xhigh・max・auto のどれか（小文字）。" +
 		"omp は --thinking。claude は --effort で、low・medium・high・xhigh・max だけ（off・minimal・auto は invalid_thinking）。codex は指定できない（thinking_not_applicable）。省略すると旗を付けない"
 	autoclosePropDesc = "受理して作業が終わったペインを自動で閉じるか（既定 true）。閉じるのは、最終報告の「## 要点」の状態行が「状態: 完了」で、入力待ちを 15 秒あけて 2 回見て、画面にバックグラウンドのジョブの行が無いときだけ。" +
-		"同じペインで続きを流すときは false（閉じない）。config の [autoclose] で外したセッション・ペインは true でも閉じない"
+		"同じペインで続きを流すときは false（閉じない）。config の [autoclose] で外したセッション・ペインは true でも閉じない。自動で閉じるのは dispatch_task で受理したペインだけ（dispatch のペインは閉じない）"
 	descNoteSet = "ペインのメモを、渡した項目だけ書き換える。値が null ならその項目を消す。秘密に見える文字列は拒否する。"
 	descNoteLog = "ペインのメモのログに、時刻つきで 1 行（500 字まで）足す。直近 50 行を残す。"
 	descFileGet = "サーバー上の画像・動画（png・jpg・jpeg・webp・gif・mp4）を 1 つ、base64 で返す（path・mime・size・sha256・data_base64）。" +

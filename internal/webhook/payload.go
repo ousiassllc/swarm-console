@@ -21,12 +21,14 @@ const EventPaneIdleReport = "pane.idle_report"
 // EventPaneAsking はイベント種別。ペインが asking（質問で止まっている）になったこと。asking の回（asking を見始めてから、asking でない状態を見るまで）につき 1 件。
 const EventPaneAsking = "pane.asking"
 
-// Note は payload に載せるメモの要約（from / repo / items / next）。メモが無いときも空の値で出す（形を固定する）。
+// Note は payload に載せるメモの要約（from / repo / items / next / accepted_via）。メモが無いときも空の値で出す（形を固定する）。
+// AcceptedVia はそのペインで最後に受理した投入の経路（task: dispatch_task・manual: 手で流した dispatch。無ければ ""）。
 type Note struct {
-	From  string   `json:"from"`
-	Repo  string   `json:"repo"`
-	Items []string `json:"items"`
-	Next  string   `json:"next"`
+	From        string   `json:"from"`
+	Repo        string   `json:"repo"`
+	Items       []string `json:"items"`
+	Next        string   `json:"next"`
+	AcceptedVia string   `json:"accepted_via"`
 }
 
 // Payload は POST する JSON。同じイベントの再送では、本文は 1 バイトも変わらない。
@@ -45,7 +47,7 @@ type Payload struct {
 	ReportPath     string                `json:"report_path"`
 	Summary        reportsummary.Summary `json:"summary"`
 	StateChangedAt string                `json:"state_changed_at"` // working から idle に変わったのを見た時刻（RFC3339）
-	// QueueID は dispatch_task の依頼（自動クローズの対象のときだけ。dispatch・対象外は ""）。
+	// QueueID は dispatch_task の依頼（自動クローズの対象のときだけ。対象外は ""）。
 	QueueID string `json:"queue_id"`
 	// Status は要点の状態行（summary.status と同じ。読めない・無いときは ""）。
 	Status string `json:"status"`
@@ -64,7 +66,7 @@ const CloseNotTarget = "not_target"
 func NoteOf(n *notes.Summary) Note {
 	out := Note{Items: []string{}}
 	if n != nil {
-		out.From, out.Repo, out.Next = n.From, n.Repo, n.Next
+		out.From, out.Repo, out.Next, out.AcceptedVia = n.From, n.Repo, n.Next, n.AcceptedVia
 		out.Items = append(out.Items, n.Items...)
 	}
 	return out
