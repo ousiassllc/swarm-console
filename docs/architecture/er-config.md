@@ -40,6 +40,7 @@ erDiagram
         bool update_auto "true"
         table webhook "[webhook] と [webhook.sessions.名前]（FR-STATE-4・8）。送り先が無ければオフ（既定）"
         table autoclose "[autoclose] exclude_sessions・exclude_panes（Issue #180）。自動クローズの対象から外す。既定は空"
+        table ops "[ops] manual_dispatch_clients（Issue #180）。dispatch（手動の投入）を呼べるクライアントの name の配列。キーが無ければ全員に許す"
     }
     SESSION {
         string name
@@ -85,6 +86,7 @@ erDiagram
 | `agents.<name>` | `<name>` は `omp`・`claude`・`codex` だけ。書かれたキーだけ組み込みの既定を上書きする。正規表現（`working_re`・`ask_re`・`idle_re`・`status_line_re`・`border_re`・`process_match` の各要素）は起動時にコンパイルできること。`command`・`exit_command` は空文字不可で、改行・制御文字を含まない 1 行。`auth_file` は空文字不可（設定エラー）で、絶対パス（`~` 展開） |
 | `webhook` | 表 `[webhook]`（FR-STATE-1〜8。既定オフ）。`url`：文字列、省略か空文字ならオフ（何も作らず何も送らない）。`https://` だけ（`http://` はループバックのアドレス（127.0.0.0/8・::1）と `localhost` だけ）で、ユーザー名・パスワードを含まない。`https` はどのホストでも受け付ける（ループバック・リンクローカル・プライベートのアドレスを指す URL は利用者の責任。NFR-SEC-18）。`secret`・`token`：文字列、省略か空ならそのヘッダー（`X-Swarm-Console-Signature`・`Authorization: Bearer`）を付けない。改行・制御文字を含まない 1 行。`max_attempts`：整数、既定 `5`、1〜10（最初の 1 回を含む）。`retry_interval`：期間、既定 `30s`、1s〜1h（最初の再送までの間隔。以後は倍々で 1h まで）。`timeout`：期間、既定 `10s`、1s〜1m（1 回の送信の上限）。違反は起動拒否で、エラー文に `url`・`secret`・`token` の値は入れない（NFR-SEC-18）。台帳は `~/.local/share/swarm-console/webhook-state.json`（600。形は §9。秘密の値は入らない） **セッションごとの送り先**（FR-STATE-8）：`[webhook.sessions."<セッション名>"]`（表の表。キーは `url`・`secret`・`token`・`max_attempts`・`retry_interval`・`timeout` で、検証も `[webhook]` と同じ）。名前は `sessions` にあるものだけ（無ければ起動拒否。エラー文は名前だけで値を出さない）。件を作る・送るときに、ペインのセッションの表があればそれ（`url` が空ならそのセッションは送らない）、無ければ `[webhook]`（`url` が空なら送らない）を使う。`max_attempts`・`retry_interval`・`timeout` は書かなければ `[webhook]` の値を受け継ぎ、`url`・`secret`・`token` は受け継がない。台帳は 1 つで、形は変わらない（`event_id` にセッション名が入るのでセッションをまたいで衝突しない） |
 | `autoclose` | 表 `[autoclose]`（Issue #180 仕様 6）。`exclude_sessions`：文字列の配列（`sessions` にある名前だけ。無い名前は起動拒否）。そのセッションのペインは自動クローズしない。`exclude_panes`：`"<セッション名>:<セッション内の位置>"`（例 `"0:B3"`。固定名ならその名前。大文字小文字を区別しない）の配列。形が違う・`sessions` に無いセッション・位置に空白や制御文字があれば起動拒否。どちらも省略は空（外さない）。ペインの名前はコードに書かず、ここで外す |
+| `ops` | 表 `[ops]`（Issue #180。P-132）。`manual_dispatch_clients`：文字列の配列。各要素は `tokens.toml` の `name` と同じ形（`^[a-z0-9][a-z0-9_-]{0,31}$`）で、形が違えば起動拒否（`tokens.toml` にあるかは見ない）。ここにないクライアントの `dispatch` は `manual_dispatch_forbidden` で断る。キーを書かない（既定）と全員に許し、`serve` の起動時に WARN を 1 回出す。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる |
 | 未知のキー | 起動拒否（打ち間違いを検知する） |
 
 ### 5.1 `setup` による書き戻し
@@ -107,7 +109,7 @@ erDiagram
 | 競合 | 読み込み時の内容のハッシュを持ち、書く直前にファイルを読み直して違えば中止する（`serve` や手書きとの競合。上書きしない） |
 | 書き込み | `store.WriteFileAtomic`（一時ファイル → fsync → rename）。既存ファイルの権限は変えない。新規は 600（「644 以下」を満たす） |
 | シンボリックリンク | `config.toml` がシンボリックリンクなら書かずに中止する（rename でリンクが普通のファイルに変わる、リンク先が設定の置き場の外・`~/dotfiles` のことがあるため。NFR-SEC-14）。手で編集してもらう |
-| 手書き専用のキー | 下記が手で書かれていても、`setup` は何も変えずに残す：`tmux_socket`・`default_lang`・期間のキー全部（`poll_interval`・`snapshot_ttl`・`stalled_after`・`layout_warning_ttl`・`accept_timeout`・`start_timeout`・`lock_timeout`・`update_check_interval`・`usage_interval`）・`update_check`・`update_auto`・`usage_check`・`title_prefix`・`file_roots`・`file_get_roots`・`file_get_max_bytes`・`disk_mounts`・`report_dir`・`[webhook]`・`[autoclose]`・`[pane_names]`・`[agents.<name>]` の `command`・`exit_command`・`auth_file` 以外のキー |
+| 手書き専用のキー | 下記が手で書かれていても、`setup` は何も変えずに残す：`tmux_socket`・`default_lang`・期間のキー全部（`poll_interval`・`snapshot_ttl`・`stalled_after`・`layout_warning_ttl`・`accept_timeout`・`start_timeout`・`lock_timeout`・`update_check_interval`・`usage_interval`）・`update_check`・`update_auto`・`usage_check`・`title_prefix`・`file_roots`・`file_get_roots`・`file_get_max_bytes`・`disk_mounts`・`report_dir`・`[webhook]`・`[autoclose]`・`[ops]`・`[pane_names]`・`[agents.<name>]` の `command`・`exit_command`・`auth_file` 以外のキー |
 
 ## 6. profiles.toml
 
@@ -198,7 +200,7 @@ rules = [
 | パス | `<report_dir>/<位置>.md`（`<位置>` はセッション内の位置ではなく全体の位置。既定セッションは `T1`、それ以外は `1:T1`。位置の `:`・`/`・`\` はすべて `_`。`/`・`\` はパスの外へ出さないため。例 `work:B2` → `work_B2.md`、`1:T1` → `1_T1.md`、`a/b:T1` → `a_b_T1.md`）。別のセッションの `T1` と衝突しない（FR-SESS-7・P-82） |
 | 書き手 | エージェント（指示文の最後の条件で、先頭に `## 要点` ブロックを置いて書かせる。Issue #176）。サーバーは読むだけ（`report_read`、と `pane.idle_report` の件を作るときの要点のパース。どちらも `O_NOFOLLOW`）。置き場は起動時に検査する（`report_dir` が自分の uid 所有の 0700 のフォルダ（リンクでない）で、親フォルダも他人が差し替えられないこと。違えば起動拒否。§5・P-122） |
 | 移動 | `dispatch`・`pane_close` が古いファイルを `<report_dir>/archive/<位置>-<unix 秒>.md` へ移す（サーバーが書く唯一の操作）。アーカイブ名の `<位置>` も上のパスと同じ規則（`:`・`/`・`\` → `_`。例 `a_b_T1-1730000000.md`） |
-| 自動クローズの控え | 完了とみなした `dispatch`・`dispatch_task` のペインを自動で閉じる前に（FR-DIS-20〜22。P-129・P-131）、サーバーが `<report_dir>/archive/<位置>-<unix 秒>.md`（最終報告の**コピー**。元は残る）と、同じ名前の `.note.json`（そのペインの現行メモ。`pane_id`・`pos`・`queue_id`・`archived_at`・`note`。メモが無ければ作らない）を書く。名前の規則は上の「移動」と同じ（`pane.ArchiveStem`）。`archive/` は 0700、ファイルは 0600。コピー元は `O_NOFOLLOW` で開いた通常ファイルだけ、コピー先は `O_EXCL` で新しく作り、同名があれば上書きせず `-1`・`-2`… の別名。`archive/` がリンク・通常ファイルなら使わない。最終報告は 16 MiB まで。閉じたあと `pane_close` が元のファイルを同じ `archive/` へ移すので、控えと移動先（別名）の 2 つができる（中身は同じ）。どちらも NFR-SEC-14 の範囲（`report_dir` の下） |
+| 自動クローズの控え | 完了とみなした `dispatch_task` のペインを自動で閉じる前に（FR-DIS-20〜22。P-129・P-131・P-132）、サーバーが `<report_dir>/archive/<位置>-<unix 秒>.md`（最終報告の**コピー**。元は残る）と、同じ名前の `.note.json`（そのペインの現行メモ。`pane_id`・`pos`・`queue_id`・`archived_at`・`note`。メモが無ければ作らない）を書く。名前の規則は上の「移動」と同じ（`pane.ArchiveStem`）。`archive/` は 0700、ファイルは 0600。コピー元は `O_NOFOLLOW` で開いた通常ファイルだけ、コピー先は `O_EXCL` で新しく作り、同名があれば上書きせず `-1`・`-2`… の別名。`archive/` がリンク・通常ファイルなら使わない。最終報告は 16 MiB まで。閉じたあと `pane_close` が元のファイルを同じ `archive/` へ移すので、控えと移動先（別名）の 2 つができる（中身は同じ）。どちらも NFR-SEC-14 の範囲（`report_dir` の下） |
 | 読み取り上限 | 20,000 字。超えたら先頭から切って `truncated: true` |
 | 要点（`## 要点`） | 先頭の 20,000 字の窓の中にあるブロックだけをパースする（FR-R4）。`report_read` は読むたびに、`pane.idle_report` は件を作るとき（enqueue）に 1 回だけパースして `summary` を作る（本文は台帳にバイト列で固定。FR-STATE-2）。全文は返さない・送らない。GitHub には問い合わせない |
 | 存在判定 | 通常ファイルがあれば `report_exists: true`。空ファイルは存在扱い。シンボリックリンクは辿らず「無し」（P-30） |

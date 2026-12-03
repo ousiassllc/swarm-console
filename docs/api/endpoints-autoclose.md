@@ -1,6 +1,6 @@
 # API 仕様：自動クローズと閉じたあとの `pane.idle_report`
 
-[API 仕様](endpoints.md) の続き。§5.6 `dispatch`・§5.7 `dispatch_task`（[endpoints-report.md](endpoints-report.md#57-dispatch_task-と順番待ちissue-177)）が受理したペインを、完了したときに自動で閉じる動きと、その通知。ツールは増えない（`pane_close` の経路を使う）。
+[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task`（[endpoints-report.md](endpoints-report.md#57-dispatch_task-と順番待ちissue-177)）が受理したペインを、完了したときに自動で閉じる動きと、その通知。ツールは増えない（`pane_close` の経路を使う）。
 
 改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
@@ -8,14 +8,18 @@
 
 ### 5.8 自動クローズ（Issue #177・#180）
 
-`dispatch`・`dispatch_task` が受理して作業を終えたペインは、次をすべて満たしたときだけ、サーバーが `pane_close` と同じ経路（`/exit`・`cd ~`・`clear`。git は使わない。worktree とブランチは残る）で閉じる（FR-DIS-20〜22）。
+`dispatch_task` が受理して作業を終えたペインは、次をすべて満たしたときだけ、サーバーが `pane_close` と同じ経路（`/exit`・`cd ~`・`clear`。git は使わない。worktree とブランチは残る）で閉じる（FR-DIS-20〜22）。
 
 1. 最終報告（`<report_dir>/<受理時の位置>.md`）の `## 要点` の状態行が `- 状態: 完了`。`判断待ち`・`失敗`・状態行が無い・ほかの値・要点が読めないときは閉じない。「結果」などの自由文は読まない。
 2. その最終報告が受理より後に書かれている（通常ファイルで、更新時刻が受理より後。リンクは辿らない）。
 3. 入力待ち（`idle`）を 15 秒あけて 2 回続けて見る（その間に `idle` 以外を見たら数え直す）。
 4. 画面の下 60 行にバックグラウンドのジョブの行（`waiting on N job(s)`・`waiting on N service(s)`・`Waiting for background job …`・`Stopped waiting · N background job(s) still running`）が無い。共通の条件で「完了と書く前にジョブを終わらせる」を求めていて、画面の判定は保険。
 
-対象は、サーバーが受理して投入したペインだけ（`dispatch`・`dispatch_task` が `accepted: true` になったペイン）。利用者が自分で開いて使っているペインは対象にならない。`autoclose: false` で受理したペインと、`config.toml` の `[autoclose]`（`exclude_sessions`・`exclude_panes`。ペインの名前はコードに書かない）で外したセッション・ペインは閉じない。受理したときと別のペイン（tmux サーバーの再起動・エージェントの起動し直し）かもしれないとき、`asking`・`stalled`・`unknown` のときも閉じない。
+対象は、`dispatch_task` が受理して投入したペイン（`accepted: true` になったペイン）だけ。手で流した `dispatch` が受理したペインは対象にならず、`queue.json` の `active`・`closable` にも入らない。そのペインの前の `dispatch_task` の対象があれば、`dispatch` の受理で外れる（閉じない。Issue #180 の追加。P-132）。利用者が自分で開いて使っているペインも対象にならない。`dispatch_task` の `autoclose: false` で受理したペインと、`config.toml` の `[autoclose]`（`exclude_sessions`・`exclude_panes`。ペインの名前はコードに書かない）で外したセッション・ペインは閉じない。受理したときと別のペイン（tmux サーバーの再起動・エージェントの起動し直し）かもしれないとき、`asking`・`stalled`・`unknown` のときも閉じない。
+
+`dispatch` を呼べるクライアントは `config.toml` の `[ops]` `manual_dispatch_clients`（`tokens.toml` の `name` の配列）で限れる。ないクライアントの `dispatch` は、引数の検証より前に `manual_dispatch_forbidden`（`details.use: "dispatch_task"`）で断り、何も送らず、メモも書かない。キーを書かない（既定）と全員に許し、起動時に WARN を 1 回出す。空の配列 `[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる（FR-DIS-23。[ER §5](../architecture/er-config.md)）。
+
+受理した経路は、ペインのメモの `accepted_via`（`task`＝`dispatch_task`、`manual`＝`dispatch`）に、受理したとき（`accepted: true`）サーバーが書く。メモが無ければ作り、同じペインで次に受理されたら上書きする。`note_set` では書けず・消せない（`invalid_args`・`details.reason: "read_only"`）。`note_get`・`note_history`（履歴へ移ったメモにも残る）・`panes_status` と `report` の各ペインの `note`（値があるときだけ `accepted_via` を出す）に出る。書けなかった（メモの保存失敗）ときは送信が済んでいるのでエラーにせず、WARN ログだけ。
 
 閉じる手順は次の順。どれかが失敗したら閉じず、`closed: false` と理由を通知する（試し直さない。ペインのメモのログにも固定の文で残る）。
 
@@ -32,7 +36,7 @@
 
 ```json
 {"event": "pane.idle_report", "event_id": "evt_…", "session": "0", "pane": "T2", "pane_id": "%3",
- "note": {"from": "kana", "repo": "ousiassllc/swarm-console", "items": ["#172"], "next": ""},
+ "note": {"from": "kana", "repo": "ousiassllc/swarm-console", "items": ["#172"], "next": "", "accepted_via": "task"},
  "report_path": "/tmp/swarm-console/reports/T2.md",
  "summary": {"ok": true, "status": "完了", "what_done": "…", "result": "PR #180・CI 緑", "ask": "なし", "next": "なし", "truncated": false},
  "state_changed_at": "2026-12-03T10:00:00Z",
@@ -45,7 +49,8 @@
 
 | 項目 | 内容 |
 |------|------|
-| `queue_id` | `dispatch_task` の依頼。`dispatch` で受理したペイン・対象でないペインは `""` |
+| `queue_id` | `dispatch_task` の依頼。対象でないペイン（手で `dispatch` したペインを含む）は `""` |
+| `note.accepted_via` | 受理の経路（`task`・`manual`。無ければ `""`）。`note` の形を固定するので、メモが無くても常に出す |
 | `status` | 要点の状態行（`summary.status` と同じ。読めない・無いときは `""`） |
 | `closed` | 閉じたか |
 | `close_reason` | `done`（閉じた）・`status_pending`・`status_failed`・`status_missing`・`status_unknown`・`unobservable`（ジョブ行を読めないエージェント）・`archive_report_failed`・`archive_note_failed`・`close_failed`・`not_target` |

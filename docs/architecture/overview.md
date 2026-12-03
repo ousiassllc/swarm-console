@@ -294,3 +294,4 @@ flowchart TD
 | 1.51 | 2026-11-29 | decisions.md に P-128（順番待ちの自動消化・`accepted: false` の再送・再起動時の `starting`・`queue.started`／`queue.failed` を `pane.idle_report`・`pane.asking` と同じ送信の道に載せる決定と、載せる項目）を追加。ツール数・ツール層の構成は変えない | Issue #177 |
 | 1.52 | 2026-11-29 | decisions.md に P-129（完了したペインの自動クローズ。対象は `dispatch_task` が受理したペインだけ。4 条件の判定の信号、`closable` の持ち方、控え（`archive/`）・失敗の扱い・`queue.closed`（別イベント）の理由）を追加。ツール数・ツール層の構成は変えない。NFR-SEC-7・NFR-SEC-14 の範囲は変えない | Issue #177 |
 | 1.53 | 2026-12-03 | decisions.md に P-131（自動クローズの条件を状態行・入力待ち 2 回・ジョブ行に置き換え、`dispatch` も対象・`autoclose`・`[autoclose]`、通知は `pane.idle_report` 1 件、`pane_close` の呼び直しの `note_archived`。Issue #180）。P-103・P-129 に置き換えの注記 |
+| 1.54 | 2026-12-04 | decisions.md に P-132（手で流した `dispatch` は自動クローズしない・`[ops] manual_dispatch_clients` で `dispatch` を呼べるクライアントを限る（既定は全員許可＋起動時 WARN）・受理の経路の印 `accepted_via`。P-131 の「`dispatch` の受理も対象」を置き換え）。deployment.md の設定表に `[ops]` | Issue #180 の追加 |

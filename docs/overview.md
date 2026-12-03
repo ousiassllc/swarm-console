@@ -149,7 +149,7 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | 要点 | 最終報告の先頭に書く `## 要点` ブロック（やったこと・結果・悠太さんに聞きたいこと・次の一手）。`report_read` と `pane.idle_report` の `summary` になる |
 | dispatch | 中身（task）と条件（profile）から決まった形の指示文を組み立てて送るツール |
 | dispatch_task | リポジトリ・スキル・Issue 番号（`merge-closeout` は PR と head）・コメントから、空きペインを選んで dispatch と同じ形で依頼するツール。空きが無ければ順番待ち（`queue.json` に保存）に入る |
-| 順番待ち（キュー） | `dispatch_task` で空きが無いときの待ち。`queue_id` で一覧・取得・取り消しができる。状態は `waiting`・`starting`・`failed` だけで、受理されたら一覧から外れ、作業中はペインの `working` で表す。ペインが空いたら自動で流れ、受理されなければペインを閉じて 1 回だけ再送する。`dispatch`・`dispatch_task` が受理して終わったペイン（最終報告の状態行が `状態: 完了`・入力待ちを 2 回・ジョブ行無し。`autoclose: false` と `[autoclose]` で外したペインは除く）は自動で閉じる |
+| 順番待ち（キュー） | `dispatch_task` で空きが無いときの待ち。`queue_id` で一覧・取得・取り消しができる。状態は `waiting`・`starting`・`failed` だけで、受理されたら一覧から外れ、作業中はペインの `working` で表す。ペインが空いたら自動で流れ、受理されなければペインを閉じて 1 回だけ再送する。`dispatch_task` が受理して終わったペイン（最終報告の状態行が `状態: 完了`・入力待ちを 2 回・ジョブ行無し。`autoclose: false` と `[autoclose]` で外したペインは除く。手で流した `dispatch` のペインは閉じない）は自動で閉じる。`dispatch` を呼べるクライアントは `[ops] manual_dispatch_clients` で限れる（P-132） |
 | tailnet | Tailscale のネットワーク。本サーバーはこの中だけで待ち受ける |
 | クライアント環境 | 運用エージェントが動く環境。ユーザースペース tailscale（SOCKS5 localhost:<port>）から接続する |
 | omp | 本リポジトリの対象エージェントの 1 つ（`omp` コマンド） |
@@ -177,3 +177,4 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | 1.16 | 2026-11-29 | スコープの webhook の説明に、順番待ちの流れ始め・`failed`（`queue.started`・`queue.failed`）を追加し、用語の順番待ち（キュー）に自動消化・再送を足す | Issue #177 |
 | 1.17 | 2026-11-29 | スコープの webhook の説明に自動クローズ（`queue.closed`）を追加し、用語の順番待ち（キュー）に、完了したペインの自動クローズ（`dispatch_task` が受理したペインだけ）を足す | Issue #177 |
 | 1.18 | 2026-12-03 | スコープの webhook の説明：`queue.closed` をやめ、自動クローズの判定は `pane.idle_report` に載せる（Issue #180） |
+| 1.19 | 2026-12-04 | 自動クローズの対象は `dispatch_task` が受理したペインだけ（手で流した `dispatch` は閉じない）。`dispatch` を呼べるクライアントを `[ops] manual_dispatch_clients` で限れる。メモの `accepted_via`（Issue #180 の追加。P-132） | Issue #180 |

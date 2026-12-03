@@ -127,7 +127,6 @@
 | `note` | object | 任意 | メモ（`note_set` の `set` と同じ項目）。一緒に保存する |
 | `model` | string | 任意 | `shell` から起動するときの起動時のモデル。規則・旗は [`pane_start`](endpoints-pane.md#pane_start) と同じ。省略（または `null`）で旗なし |
 | `thinking` | string | 任意 | 同じく起動時の思考の強さ。`claude` は `--effort`、`codex` は指定不可（`thinking_not_applicable`）。省略（または `null`）で旗なし |
-| `autoclose` | boolean | 任意 | 既定 `true`。受理されたら、作業が終わったときに自動で閉じる対象にする（[§5.8](endpoints-autoclose.md#58-自動クローズissue-177180)。閉じるのは要点の状態行が「状態: 完了」などを満たしたときだけ）。同じペインで続きを流すときは `false`。受理されたら、そのペインの前の依頼の対象は外れる（Issue #180） |
 
 ```json
 {
@@ -175,7 +174,7 @@
 | `working`・`asking`・`stalled`・`unknown` | `invalid_state`（何も送らない）。`model`・`thinking` の有無で緩めない |
 | `dispatch_task` が予約中（`starting`）、または受理して作業中のペイン | `invalid_state`（`details.state` は `starting`・`working`。何も送らない）。`dispatch_task` と同じサーバーのロックで判定する（§5.7） |
 
-送る前に、そのペインの古い最終報告ファイルを `archive/` へ移す。送ったあと（omp の貼り付け確認メニューが開いていれば閉じてから Enter を送る。閉じなければ `sent: true`・`ok: false`・`accepted: false`。`send_text` と同じ。Enter から 2 秒たっても画面が `idle` のままなら、期限の中で 2 秒おきに Enter を送り直す。Issue #101。この期限は、`dispatch` が omp を起動した直後（`started: true`）に限り `start_timeout`（既定 30 秒）まで延びる。Issue #103。送り直しは回数と経過時間をログに残す）、受理を確認し、`note` があれば保存して `note_saved` に入れる。
+送る前に、そのペインの古い最終報告ファイルを `archive/` へ移す。送ったあと（omp の貼り付け確認メニューが開いていれば閉じてから Enter を送る。閉じなければ `sent: true`・`ok: false`・`accepted: false`。`send_text` と同じ。Enter から 2 秒たっても画面が `idle` のままなら、期限の中で 2 秒おきに Enter を送り直す。Issue #101。この期限は、`dispatch` が omp を起動した直後（`started: true`）に限り `start_timeout`（既定 30 秒）まで延びる。Issue #103。送り直しは回数と経過時間をログに残す）、受理を確認し、`note` があれば保存して `note_saved` に入れる。**Issue #180 の追加（P-132）**：（1）呼べるクライアントは `config.toml` の `[ops] manual_dispatch_clients` で限れる。ないクライアントは、引数の検証より前に `manual_dispatch_forbidden`（`details.use: "dispatch_task"`。何も送らず、メモも書かない。[§3.2](endpoints.md#32-エラーコード)。キーが無い既定は全員に許す）。（2）自動クローズの引数 `autoclose` は無い。渡すと（`true`・`false` のどちらでも）`invalid_args`（`details.field: "autoclose"`）で、何も送らない。手で流したペインは自動クローズの対象にならず、そのペインの前の `dispatch_task` の対象は外れる（[§5.8](endpoints-autoclose.md#58-自動クローズissue-177180)）。（3）受理されたら（`accepted: true`）メモに `accepted_via: "manual"` を書く（`note`・`model`・`thinking` が無くてもメモができる。`note_set` では書けない。保存に失敗しても WARN ログだけ）。
 
 ### 5.7 `dispatch_task` と順番待ち（Issue #177）
 
@@ -199,7 +198,7 @@
 | `pr`・`head` | integer・string | `merge-closeout` のとき必須 | PR 番号（1 以上）と、head の 40 桁の小文字 hex の完全 SHA。短い SHA・大文字・桁違いは `invalid_args`。ほかの skill に付けると `invalid_args` |
 | `close` | string | 任意（`merge-closeout`） | close する Issue 番号を `"#120 #121"` の形で。文字列だけ（配列・数値・形違いは `invalid_args`）。省略と空文字は 1 件も close しない |
 | `yes` | boolean | 任意（`merge-closeout`） | `true` で `command` に `--yes` を付ける |
-| `autoclose` | boolean | 任意 | 既定 `true`。`false` なら受理しても自動クローズの対象にしない（`dispatch` と同じ。Issue #180） |
+| `autoclose` | boolean | 任意 | 既定 `true`。`false` なら受理しても自動クローズの対象にしない（自動クローズの対象は `dispatch_task` が受理したペインだけ。手で流す `dispatch` は対象外で `autoclose` を取らない。Issue #180）。受理したらメモに `accepted_via: "task"` を書く |
 
 組み立て（`dispatch` の「指示文の組み立て」と同じ形）：
 

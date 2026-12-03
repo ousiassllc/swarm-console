@@ -143,6 +143,7 @@ erDiagram
         string next "次にやること"
         string resume_id "エージェントのセッション ID"
         string memo "自由メモ"
+        string accepted_via "受理の経路（task | manual。サーバーが書く）"
         string updated_at "RFC 3339（サーバーが付ける）"
         array log "NOTE_LOG（直近 50）"
     }
@@ -167,11 +168,12 @@ erDiagram
 | `next` | string | 任意 | 2000 字 | 次にやること |
 | `resume_id` | string | 任意 | 2000 字 | 再開 ID（エージェントのセッション ID） |
 | `memo` | string | 任意 | 4000 字 | 自由メモ |
+| `accepted_via` | string | サーバー | `task`・`manual` | 受理の経路（Issue #180。P-132）。`dispatch_task` が受理したら `task`、`dispatch` が受理したら `manual`。受理したとき（`accepted: true`）にサーバーが書き（メモが無ければ作る。メモの保存に失敗しても送信は済んでいるのでエラーにせず WARN ログだけ）、同じペインで次に受理されたら上書きする。`note_set` では書けず・消せない（`invalid_args`・`details.reason: "read_only"`） |
 | `updated_at` | string | サーバー | — | RFC 3339。`note_set`・`note_log` の書き込みで更新。クライアントは書けない |
 | `log` | NOTE_LOG[] | サーバー | 50 行 | `note_log` と `send_escape` の自動記録 |
 
 - キーの値が `null`／未設定は「空」。`note_set` で `null` を渡すと、その項目を消す（JSON から落とす）。
-- `from`・`origin`・`started_by`・`repo`・`items`・`next`・`model`・`thinking` が `panes_status`・`report` に要約として出る（`model`・`thinking` は `panes[]` のトップレベルにも同じ値で出る）。
+- `from`・`origin`・`started_by`・`repo`・`items`・`next`・`model`・`thinking`・`accepted_via`（値があるときだけ）が `panes_status`・`report` に要約として出る（`model`・`thinking` は `panes[]` のトップレベルにも同じ値で出る）。
 
 ### 2.3 REPORT_TO・APPROVAL・NOTE_LOG
 
@@ -218,6 +220,7 @@ erDiagram
         string started_by "同上"
         string repo "同上"
         array items "同上"
+        string accepted_via "同上"
         array log "NOTE_LOG（持ち越し）"
     }
 ```
@@ -231,7 +234,7 @@ erDiagram
 | 書き込み方式 | 同一ディレクトリの一時ファイルに書く → `fsync` → `rename`。ファイル権限 600、ディレクトリ 700。プロセス内の排他ロックで直列化 |
 | 壊れたファイル | 読み込めなければ `notes.json.corrupt-<時刻>` に退避し、空で開始して警告ログ |
 | 秘密の拒否 | 文字列項目（キー名を除く全ての値、`log.text` も）が P-14 のパターンに当たれば書き込み全体を拒否（`secret_detected`、値は出さない）。部分的に書かない |
-| 型の検証 | 未知のキー・型違いは `invalid_args`。`updated_at`・`log` はクライアントから書けない |
+| 型の検証 | 未知のキー・型違いは `invalid_args`。`updated_at`・`log`・`accepted_via` はクライアントから書けない（`accepted_via` は `details.reason: "read_only"`） |
 | ペインの消滅 | スナップショットで 2 回連続で存在しないペインのメモは `closed_by: "vanished"` で履歴へ移す。`tmux_server_start` が変わっていたら、現行メモを全部 `closed_by: "tmux_restart"` で履歴へ移す（ID の再利用による取り違え防止） |
 | 履歴の検索 | `note_history` は線形検索（500 件）。`repo` は完全一致、`from` は完全一致、`origin` は完全一致、`started_by` は完全一致、`items` は指定要素をすべて含むもの。指定したものは AND で絞る。インデックスは持たない |
 
@@ -274,3 +277,4 @@ erDiagram
 | 1.32 | 2026-11-29 | §10 `queue.json`（er-runtime.md）：`entries[]` に `pane_local`・`sending_at`・`resends`、`reason` の値（`close_failed`・`interrupted`）を追加し、再起動時の `starting` の整理と再送の規則を足す（FR-DIS-17・18）。§9（er-config.md）：outbox の件に `queue.started`・`queue.failed`（`payload` は `queue_id`・位置・`repo`・`skill`・`issues` か `pr`・`title`・`reason`・`at` だけ）も入ることを足す（FR-STATE-14・15） | Issue #177 |
 | 1.33 | 2026-11-29 | §10 `queue.json`（er-runtime.md）：`closable[]`（自動クローズの対象。ペインごとに 1 件。idle に戻った時点の tmux サーバーの起動時刻とエージェントの pid を持つ）と、`active[]` に依頼の識別（`repo`・`skill`・`issues`・`pr`・`title`）を追加（FR-DIS-20）。§7（er-config.md）：`archive/` に、自動クローズが閉じる前に最終報告のコピーとメモの書き出し（`.note.json`）を置く。§9（er-config.md）：outbox に `queue.closed`（`payload` は `report_archive`・`note_archive` のパスを含む）も入る（FR-STATE-16） | Issue #177 |
 | 1.34 | 2026-12-03 | §10 `queue.json`（er-runtime.md）：`active[].no_autoclose`、`dispatch` の受理も `active` に入る（`queue_id` 空）、`closable` は決めたら外す。§5 `config.toml`（er-config.md）：`[autoclose]`。outbox の自動クローズの件は `pane.idle_report`（Issue #180） |
+| 1.35 | 2026-12-04 | §2.2 PANE_NOTE（notes.json）：`accepted_via`（`task`・`manual`。サーバーが受理したときに書く。`note_set` では書けない）。§10 `queue.json`（er-runtime.md）：`dispatch` の受理は `active`・`closable` に入れない（前の `closable` を外すだけ。`queue_id` 空の記録は作らない）。§5 `config.toml`（er-config.md）：`[ops] manual_dispatch_clients`（手書き専用） | Issue #180（P-132） |
