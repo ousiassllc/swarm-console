@@ -167,9 +167,10 @@ erDiagram
         string pane "受理したペイン ID"
         string pane_pos
         string accepted_at "RFC 3339"
-        string repo "queue.closed に載せる依頼の識別。省略可（comment・task・note は持たない）"
+        string repo "自動クローズの pane.idle_report に載せる依頼の識別。省略可（comment・task・note は持たない）"
         string skill
         int[] issues
+        bool no_autoclose "autoclose: false で受理した。省略は false（自動クローズの対象にする）"
         int pr
         string title
     }
@@ -208,7 +209,7 @@ erDiagram
 |------|------|
 | 状態 | `entries[].state` は `waiting`（空きを待つ）・`starting`（ペインを予約してから受理まで）・`failed`（受理されなかった・送れなかった。7 日残る）だけ。作業中は `entries` に持たず、受理したら `entries` から外して `active` に鍵を移す。作業中はペインの `state: working` で表す |
 | `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットでは外さない。`unknown` など判定できない状態でも外さない。`idle` に戻って外れるものは、`closable` に移す（`shell` に戻った・消えたものは移さない） |
-| `closable`（自動クローズの対象。FR-DIS-20） | 受理したペインが `idle` に戻ったときに `active` から移る。ペインごとに 1 件で、同じペインへの新しい受理（`active` に入るとき）で置き換わる。`server_start`・`agent_pid` は移した時点のスナップショットのもの。エージェントの pid・tmux サーバーの起動時刻が分からないペインは移さない。外れるのは、ペインが `working`・`asking`・`stalled` になった（新しい作業を始めたペイン。次に `dispatch_task` が受理するまで対象に戻らない）・ペインが `shell` になった・エージェントが無くなった・ペインが消えた（ペインの一覧が空のスナップショットは「消えた」と見ない）・tmux サーバーの起動時刻やエージェントの pid が違う（別のペイン）・閉じ終えたとき。idle の経過（5 分）の起点はメモリだけに持ち、`queue.json` には書かない（再起動で数え直す）。重複判定には使わない（重複の鍵は `active` から外れた時点で外れる） |
+| `closable`（自動クローズの対象。FR-DIS-20） | 受理したペインが `idle` に戻ったときに `active` から移る（`no_autoclose` の受理と、`config.toml` の `[autoclose]` で外したペインは移さない。Issue #180）。閉じるかどうかを決めたら外す（閉じない・失敗と決めたときも外し、次に受理されるまで戻らない）。`dispatch`（ペイン指定）の受理も `active` に入る（`queue_id`・`key` は空。重複判定と `dispatch` の拒否には使わない）。ペインごとに 1 件で、同じペインへの新しい受理（`active` に入るとき）で置き換わる。`server_start`・`agent_pid` は移した時点のスナップショットのもの。エージェントの pid・tmux サーバーの起動時刻が分からないペインは移さない。外れるのは、ペインが `working`・`asking`・`stalled` になった（新しい作業を始めたペイン。次に `dispatch_task` が受理するまで対象に戻らない）・ペインが `shell` になった・エージェントが無くなった・ペインが消えた（ペインの一覧が空のスナップショットは「消えた」と見ない）・tmux サーバーの起動時刻やエージェントの pid が違う（別のペイン）・閉じ終えたとき。idle の経過（5 分）の起点はメモリだけに持ち、`queue.json` には書かない（再起動で数え直す）。重複判定には使わない（重複の鍵は `active` から外れた時点で外れる） |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
 | 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head` は見ない |
 | 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |

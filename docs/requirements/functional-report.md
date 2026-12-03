@@ -178,18 +178,20 @@ flowchart TD
 | FR-DIS-17 | **`accepted: false` の再送**（Issue #177 決定事項 8）：いま流している依頼（`dispatch_task` が直接流した件も、順番待ちの先頭から流した件も）が受理されなかった（`accepted: false`。FR-O6 の確認で `working` にならなかった）ときは、そのペインを `pane_close` と同じ経路（`queue.ClosePane` → `Ops.Close`。終了コマンド・`cd ~`・`clear`。git は使わない。worktree とブランチは残す。自動クローズ（決定事項 7）も同じ関数を使う）で閉じ、`shell` から（`model`・`thinking` も効く）**1 回だけ**自動で再送する（`queue.MaxResends`）。再送の回数は閉じる前に `queue.json` の `resends` へ書き、再起動でも戻らない。再送が受理されたら作業中（`failed` にならず、`queue.started` も増やさない）。再送も受理されない（`not_accepted`）・ペインを閉じられない（`close_failed`）・送れない（そのエラーコード）ときは、その依頼を `failed` にしてペインの予約を解き（空きに戻る）、次の待ちを流す。同じ依頼を待ちに並べ直さない。閉じようとしたらペインがもう `working`・`asking`・`stalled` だったとき（受理の表示が遅れていただけ。FR-STATE-12）は、重ねて送らず受理として扱う。送信のエラー（`tmux_error` など。何も貼っていない）は再送せずに `failed`。送り始める前に `sending_at` を `queue.json` へ書き、書けなければ送らず `waiting` に戻す |
 | FR-DIS-18 | **再起動時の `starting`**（二重に送らないことを最優先にし、観測できたことだけで決める。投機的に再送しない。P-128）：前回から `starting` のまま残った依頼を、起動時に 1 度だけ（`Scheduler.Reconcile`）整理する。(1) `sending_at` が無い（予約しただけで、何も送っていない）→ `waiting` に戻す。(2) `sending_at` があり、そのペインが作業中（`working`・`asking`・`stalled`）→ 受理済みとして一覧から外し、重複判定の記録を残す（再送しない）。(3) それ以外（`idle`・`shell`・`unknown`・ペインが無い。貼ったかどうか確かめられない）→ `failed`（`reason: interrupted`）にしてペインを空きに戻し、`queue.failed` を出す（再送しない）。スナップショットを取れなければ `starting` のまま、次のきっかけで試す。再起動のあとに予約した依頼には触れない |
 | FR-DIS-19 | **イベント**（Issue #177 決定事項 18）：流れ始め（ペインを予約して送り始めたとき。空きがあって `dispatch_task` が直接流したときも、ランナーが待ちを流したときも。再送では増やさない）に `queue.started`、`failed` になったときに `queue.failed` を出す。どちらも `queue_id` と `pane` を持つ。ログ（`queue.started`・`queue.failed`。`queue_id`・`pane`・`failed` は理由コード）には常に出し、`[webhook]` を設定していれば `pane.idle_report`・`pane.asking` と同じ送信の道（台帳の outbox・署名・再送。FR-STATE-14）にも載せる。本文は `queue_id`・`pane`・`repo`・`skill`・`issues` か `pr`・`title`・理由コードだけで、`comment`・`task`・`note`・最終報告・`head`・`cwd` は載せない（NFR-SEC-18）。`[webhook]` が無効でも、キューは動く（ログだけ） |
-| FR-DIS-20 | **自動クローズの対象と 4 条件**（Issue #177 決定事項 7。`queue.Closer`。P-129）：**対象は `dispatch_task` が受理したペインだけ**。Issue 本文は「完了とみなしたペインは自動で閉じる」と `dispatch_task` の節に書いてあるので、「完了とみなしたペイン」を「`dispatch_task` が受理した依頼のペイン」と解釈する（サーバーが覚えているのは `queue.json` の受理済みの記録だけで、手で `dispatch` したペイン・利用者が開いているペイン・`dispatch_task` の受理のあとに別のエージェントへ起動し直したペインは、対象にしない）。受理したペインが `idle` に戻ると対象（`queue.json` の `closable`。ペインごとに 1 件で、同じペインへの新しい受理で置き換わる）に移る。次の **4 条件をすべて満たしたときだけ**閉じる：(1) 5 分 idle（固定。設定値にしない。3〜5 分の範囲ではない）、(2) 受理のあとに `reports/<位置>.md` が更新されている、(3) omp のログが止まり、バックグラウンドのジョブが無い、(4) 質問中・カード待ち・エラーではない。**どれか 1 つでも満たさない、または観測できないときは、止まっている（`stalled`）ペインも含め一切閉じない**（観測できないものは「満たしていない」。安全側）。各条件の判定に使う信号は下の表。idle の経過の起点は、idle を最初に見たスナップショット（受理より後のもの）の時刻で、`idle` でなくなったら（`unknown`・ペインが見えない）数え直す。ペインが `working`・`asking`・`stalled` になったときは、新しい作業を始めたペインなので対象から外す（次に `dispatch_task` が受理した依頼が新しい対象になる。同じペインへの新しい受理で置き換わる）。`shell` に戻ったときも外す。サーバーを起動し直して起点を失ったときは、起動後に最初に idle を見たところから数え直す（早すぎるクローズはデータを失うので、足りない側に倒す）。別のペインかもしれないとき（idle に戻った時点と、tmux サーバーの起動時刻・エージェントの pid が違う。分からない）も閉じない。条件の確認はスナップショットのたびに行い（`Observe` は印を付けるだけ。専用のポーリングは持たない）、満たさなかったときの次の確認は 30 秒あと。閉じる直前に、ペインを予約してスナップショットを取り直し、もう一度 4 条件を確かめる |
-| FR-DIS-21 | **閉じる前の控えと閉じ方**：閉じる前に、最終報告を `<report_dir>/archive/<位置>-<unix 秒>.md` へ**コピー**し（元は残る）、そのペインのメモ（`notes.json` の現行メモ）を同じ名前の `.note.json` に書き出す。`<位置>`・`<unix 秒>` は `pane_close`・`dispatch` が古い最終報告を移す `archive/` と同じ規則（P-11。`:`・`/`・`\` は `_`）。パスはサーバーが組み立てたものだけ（引数・メモ・最終報告から組み立てない）。`archive/` は 0700、ファイルは 0600。コピー元は `O_NOFOLLOW` で開いて通常ファイルだけを読み、リンクは辿らない（P-30）。コピー先は `O_EXCL` で新しく作り、同じ名前があれば上書きせず `-1`・`-2`… の別名にする。`archive/` がリンク・通常ファイルなら使わずエラー。最終報告は 16 MiB まで（超えたら控えず、閉じない）。メモが無いペインは、メモの控えを作らない（`note_archive` は `""`）。**最終報告とメモの控えが両方できたときだけ**閉じる。メモの控えが書けなかったときは、先に作った最終報告の控えも消す（片方だけ残さない）。閉じるのは `pane_close` と同じ経路（`queue.ClosePane` → `Ops.Close`。`/exit`・`cd ~`・`clear`。git は使わない。worktree とブランチは残る。既存の `Ops.Close` の振る舞いは変えず、自動クローズ専用の経路も足さない）。`Ops.Close` は確かめられたときにメモを履歴へ、元の最終報告を `archive/` へ移すので、閉じたあとの `archive/` には、控え（webhook に載せるパス）と、`pane_close` が移した元のファイル（`-1` などの別名）の 2 つができる（中身は同じ） |
-| FR-DIS-22 | **失敗・イベント・閉じたあと**：控えが取れなかった・`pane_close` が失敗したときは閉じず、ログ（`自動クローズできませんでした`。`reason`・`code`・次の試行まで）と、そのペインのメモのログ（`note_log` と同じ。理由が前回と変わったときだけ 1 行。`archive_report_failed`・`archive_note_failed`・`close_failed`・`refresh_failed` の固定の語だけで、パスや本文は書かない）に理由を残す。close が失敗したときは作った控えを消す（元の最終報告は残る）。取り直したあとにペインが動き出して `invalid_state`（作業中）になったときは、失敗として数えず、idle を数え直す。再試行の間は 1 分から倍にして上限 30 分、失敗が 5 回続いたらそのペインはあきらめる（ログとメモのログに「`pane_close` で手で閉じてください」。サーバーの起動し直しか新しい受理まで試さない）。閉じられたら `queue.closed`（FR-STATE-16）を出し、対象から外す。閉じている間のペインは予約中（`dispatch` は `invalid_state`・`state: closing`、順番待ちは流れ込まない）。閉じて `shell` に戻ったペインは空きなので、順番待ちのランナー（FR-DIS-16）が次の待ちを流す。重複の鍵は、idle に戻った時点（`active` から外れたとき）で外れているので、閉じたあとの同じ依頼は新しく受け付ける |
+| FR-DIS-20 | **自動クローズの対象と閉じる条件**（Issue #177 決定事項 7・Issue #180 仕様 1・2・5・6。`queue.Closer`。P-129・P-131）：**対象はサーバーが受理して投入したペインだけ**（`dispatch`・`dispatch_task` が `accepted: true` になったペイン。利用者が自分で開いているペイン・受理のあとに別のエージェントへ起動し直したペインは対象にしない）。`dispatch`・`dispatch_task` の `autoclose`（既定 `true`）が `false` の依頼と、`config.toml` の `[autoclose]`（`exclude_sessions`・`exclude_panes`。ペインの名前はコードに書かず設定で外す）に当たるペインも対象にしない。受理したペインが `idle` に戻ると対象（`queue.json` の `closable`）に移る。対象のペインが `working`・`asking`・`stalled` になったら外す（次に受理されるまで戻らない）。閉じるのは、下の表の 4 条件をすべて満たすときだけ。待てば満たすかもしれない間（最終報告がまだ・ジョブ行がある・2 回目の入力待ちがまだ）は決めずに 15 秒ごとに確かめ直し、状態行が「完了」でないと分かったら閉じないと決める |
+| FR-DIS-21 | **閉じる順番**（Issue #180 仕様 3）：(1) 最終報告を `<report_dir>/archive/<位置>-<unix 秒>.md` へ**コピー**（元は残る）→ (2) そのペインのメモ（`notes.json` の現行メモ）を同じ名前の `.note.json` に書き出す → (3) 両方そろったのを確かめる（メモがあるのに `.note.json` が無ければ失敗）→ (4) `pane_close` と同じ経路（`queue.ClosePane` → `Ops.Close`。終了コマンド・`cd ~`・`clear`。git は使わない。worktree とブランチは残す）で閉じる。`<位置>`・`<unix 秒>` は `pane_close`・`dispatch` が古い最終報告を移す `archive/` と同じ規則（P-11）。パスはサーバーが組み立てたものだけ。`archive/` は 0700、ファイルは 0600。コピー元は `O_NOFOLLOW` で開いて通常ファイルだけを読み、コピー先は `O_EXCL` で新しく作り、同じ名前があれば `-1`… の別名にする。閉じている間はペインを予約し（`dispatch` は `invalid_state`・`details.state: "closing"`）、閉じたら空きになって順番待ちが流れる |
+| FR-DIS-22 | **失敗と通知**（Issue #180 仕様 3・4・7）：(1)〜(4) のどれかが失敗したら閉じず、試し直さない。ログ（`自動クローズできませんでした`。`reason`・`code`）とペインのメモのログ（固定の文。`archive_report_failed`・`archive_note_failed`・`close_failed` の語だけで、パスや本文は書かない）に残す。(4) が失敗したら (1)(2) の控えを消す。取り直したらペインが作業中だった（`invalid_state`）ときは失敗にせず、入力待ちを数え直す。**通知は 1 本**：閉じるかどうかを決めたあとに `pane.idle_report` を 1 回だけ出す（`closed`・`close_reason`・`status`・`summary`・控えのパス。FR-STATE-16。`queue.closed` は無い）。状態が「判断待ち」「失敗」・状態行が無いときは開けたまま、閉じない通知だけを出す |
 
 #### 自動クローズの判定（FR-DIS-20）
 
-| # | 条件 | 判定に使う信号（既存の観測） | 満たさない・観測できないとき |
-|---|------|------------------------------|------------------------------|
-| 1 | 5 分 idle | `Registry` のスナップショットで `state: idle` が、受理より後のスナップショットで連続して 5 分（`queue.IdleWindow`。固定。`clock` の時刻で数え、ちょうど 5 分で満たす）。起点は idle を最初に見たスナップショットの時刻。`unknown` など `idle` 以外の状態・ペインが見えない・受理以前のスナップショットで数え直す（`working`・`asking`・`stalled` は対象から外す。FR-DIS-20）。再起動で起点を失ったら起動後に数え直す | 閉じない |
-| 2 | dispatch 後に最終報告が更新された | `<report_dir>/<受理時の位置>.md`（ER §7 のパス。指示文の `{report_path}` と同じ）を `Lstat`（リンクを辿らない）で見て、通常ファイルで、更新時刻が受理時刻（`queue.json` の `accepted_at`）**より後**。`dispatch` は古い最終報告を先に `archive/` へ移すので、ファイルがあれば受理のあとに書かれたもの | 無い・リンク・ディレクトリ・更新時刻が受理以前なら閉じない |
-| 3 | omp のログが止まり、バックグラウンドのジョブが無い | (a) `agent.WorkProbe`（omp のログ `~/.omp/logs/omp.<日付>.<pid>.log` の作業の行。FR-STATE-12）の最後の時刻が、受理より後にあって 5 分以上前（ログが 5 分止まっている）、(b) `agent.OutcomeProbe`（omp の会話の記録 jsonl の最後のやり取り。FR-STATE-12・13）が番の途中（ツールの実行中を含む）でない、(c) `agent.JobProbe`（ペインの画面の下 60 行に、omp が出す「`waiting on N job(s)`」「`waiting on N service(s)`」「`Waiting for background job …`」「`Stopped waiting · N background job(s) still running`」の行が無い。`Registry.Tail`） | ログ・記録・画面のどれかを読めない（エージェントの pid が分からない・omp 以外のエージェント・ログに受理後の作業の行が無い）も閉じない。ジョブは omp に問い合わせる口が無いので、画面の行で見る（行が出ない版では見えない。限界は P-129） |
-| 4 | 質問中・カード待ち・エラーではない | `state` が `idle`（質問カードは `asking`、止まっているのは `stalled`。`asking`・`stalled`・`unknown` は閉じない）で、会話の記録（`OutcomeProbe`）の最後が正常な最終の応答（`stopReason: stop`）。中断（`aborted`）・失敗（`error`）・知らない `stopReason` は閉じない | 閉じない |
+| # | 条件 | 判定に使う信号 | 満たさないとき |
+|---|------|----------------|----------------|
+| 1 | 状態が「完了」 | 最終報告の `## 要点` の状態行（`- 状態: 完了`。`reportsummary.Summary.Status`）。「結果」などの自由文は読まない | `判断待ち`（`status_pending`）・`失敗`（`status_failed`）・状態行が無い／要点が読めない（`status_missing`）・ほかの値（`status_unknown`）は閉じないと決める |
+| 2 | 最終報告が受理より新しい | `<report_dir>/<受理時の位置>.md` を `O_NOFOLLOW` で開き、通常ファイルで、更新時刻が受理時刻（`accepted_at`）**より後** | 無い・リンク・ディレクトリ・受理以前なら、まだ決めない |
+| 3 | 入力待ちを 15 秒あけて 2 回続けて見る | `Registry` のスナップショットで `state: idle` を、最初に見てから 15 秒（`queue.IdleConfirm`。ちょうど 15 秒で満たす）後にも見る。間に `idle` 以外・ペインが見えない・受理以前のスナップショットがあれば数え直す。再起動したら数え直す | まだ決めない |
+| 4 | 画面にバックグラウンドのジョブの行が無い | `agent.JobProbe`（画面の下 60 行に `waiting on N job(s)`・`waiting on N service(s)`・`Waiting for background job …`・`Stopped waiting · N background job(s) still running` が無い）。共通の条件で「完了と書く前にジョブを終わらせる」を求め、画面の判定は保険 | 行がある・画面を読めないなら、まだ決めない。`JobProbe` を持たないエージェントは閉じないと決める（`unobservable`） |
+
+受理したときのペインのままか（tmux サーバーの起動時刻・エージェントの pid が受理後と同じ）も確かめ、違えば閉じない。`asking`・`stalled`・`unknown` も閉じない。5 分 idle・omp のログ（`WorkProbe`）・会話の記録（`OutcomeProbe`）は判定に使わない（Issue #180 仕様 2）。
 
 ### 7.1 条件の初期値
 
@@ -204,7 +206,8 @@ flowchart TD
 | 5 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
 | 6 | オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する |
 | 7 | CI が緑になったら止める |
-| 8 | 最終報告を `report_read` のファイル（`/tmp/swarm-console/reports/<位置>.md`）にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く（Issue #176。書式の例とパースは FR-R4） |
+| 8 | 最終報告を `report_read` のファイル（`/tmp/swarm-console/reports/<位置>.md`）にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つ（Issue #180。自動クローズはこの行だけで決める）。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く（Issue #176。書式の例とパースは FR-R4） |
+| 9 | 「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする。Issue #180） |
 
 プロファイル固有の条件（共通に足す）：
 
@@ -214,7 +217,7 @@ flowchart TD
 | `fix` | PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる |
 | `investigate` | 調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する |
 
-`merge`（Issue #175。`inherit_common = false`。共通の条件 1〜8 は付けず、次の 9 行だけが「## 条件」に入る。マージの文言は profile の条件で、共通の「マージ・Issue の close・デプロイはしない」は入らない）：
+`merge`（Issue #175。`inherit_common = false`。共通の条件 1〜9 は付けず、次の 9 行だけが「## 条件」に入る。マージの文言は profile の条件で、共通の「マージ・Issue の close・デプロイはしない」は入らない）：
 
 | # | 条件 |
 |---|------|
@@ -226,7 +229,7 @@ flowchart TD
 | 6 | リリース・タグ・デプロイを手で起こさない |
 | 7 | マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない |
 | 8 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
-| 9 | 最終報告を `report_read` のファイルにも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く |
+| 9 | 最終報告を `report_read` のファイルにも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つ。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く |
 
 `pr`・`head`・`close` は `dispatch_task`（`skill=merge-closeout`）の入力で、`command`（`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`）に組まれる。自由文の `dispatch` では、呼び出し側が `command` を書く。
 
@@ -234,9 +237,9 @@ profile の一覧：
 
 | profile | 共通の条件 | 付く条件 | 用途 |
 |---------|-----------|---------|------|
-| `sweep` | 付く | 共通 1〜8 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す |
-| `fix` | 付く | 共通 1〜8 → `fix` の条件 → `extra_rules` | バグを直して PR を出す |
-| `investigate` | 付く | 共通 1〜8 → `investigate` の条件 → `extra_rules` | 調査だけ |
+| `sweep` | 付く | 共通 1〜9 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す |
+| `fix` | 付く | 共通 1〜9 → `fix` の条件 → `extra_rules` | バグを直して PR を出す |
+| `investigate` | 付く | 共通 1〜9 → `investigate` の条件 → `extra_rules` | 調査だけ |
 | `merge` | 付かない | 上の 9 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
 | 利用者が足したもの | `inherit_common` による（既定は付く） | `profiles.toml` の `rules` | — |
 

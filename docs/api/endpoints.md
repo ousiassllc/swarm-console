@@ -9,7 +9,7 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 - [API 仕様：ペインへテキストを送る](endpoints-send.md)：§5 ツール：§5.2 操作する のうち `send_text`
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
 - [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task` と順番待ち、§6 prompts と resources、§7 上限一覧
-- [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズと `queue.closed`
+- [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズ・§5.9 閉じたあとの `pane.idle_report`
 
 ## 1. 接続
 
@@ -217,3 +217,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.36 | 2026-11-29 | endpoints-report.md §5.7：順番待ちの自動消化（ペインが空いたら流す）・`accepted: false` の再送（ペインを閉じて 1 回だけ）・再起動時の `starting` の整理を追記し、`dispatch_task` の失敗の説明（`reason`: `not_accepted`・`close_failed`・`interrupted`）を直す。イベント `queue.started`・`queue.failed`（ログと webhook。本文の項目と理由コード）を追加 | Issue #177 |
 | 1.37 | 2026-11-29 | endpoints-autoclose.md §5.8（新しいファイル。endpoints-report.md が 300 行を大きく超えないよう分けた）：完了したペインの自動クローズ（対象は `dispatch_task` が受理したペインだけ。4 条件をすべて満たしたときだけ。閉じる前に `archive/` へ最終報告をコピーしメモを書き出す。閉じている間の `dispatch` は `invalid_state`・`details.state: "closing"`）と、イベント `queue.closed`（ログと webhook。`report_archive`・`note_archive` のパスだけを載せる）を追加 | Issue #177 |
 | 1.38 | 2026-11-29 | endpoints-report.md §5.6・§5.7：`merge_profile_required` は `command` のトークンのどれかが `/merge-closeout` のとき（先頭だけではない）。`dispatch_task`：`comment` のどこにあっても `--base`・`--base=` は `invalid_args`、`cwd` は必須で `idle` のペインはいまの作業フォルダが同じときだけ空き、`queue_cancel` は `waiting` と `failed` を消せる（`starting`・作業中は消さない）。決定事項の節を追加。endpoints-autoclose.md §5.8：対象のペインが作業中になったら対象から外す。§3.2 のエラー表も同じ | Issue #175・#177 |
+| 1.39 | 2026-12-03 | endpoints-autoclose.md §5.8・§5.9（Issue #180）：自動クローズの条件を「要点の状態行が `状態: 完了`・受理後の最終報告・入力待ちを 15 秒あけて 2 回・ジョブ行無し」に置き換え（5 分 idle・omp のログ・会話の記録は使わない）。対象に `dispatch` の受理を足し、`autoclose`（既定 `true`）と `[autoclose]` の除外を追加。閉じる順（控え → メモ → 確かめ → `pane_close`）と、失敗は試し直さず通知。`queue.closed` をやめ、決めたあとの `pane.idle_report` 1 本に `queue_id`・`status`・`closed`・`close_reason`・`report_archive`・`note_archive` を足す。endpoints-pane.md `pane_close`：同じペインへの呼び直し・同時の 2 本目も、前の呼び出しが移したメモは `note_archived: true`。endpoints-pane.md `report_read`・`pane.idle_report` の `summary` に `status`。endpoints-report.md §5.6・§5.7：`autoclose` |

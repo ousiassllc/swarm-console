@@ -127,6 +127,7 @@
 | `note` | object | 任意 | メモ（`note_set` の `set` と同じ項目）。一緒に保存する |
 | `model` | string | 任意 | `shell` から起動するときの起動時のモデル。規則・旗は [`pane_start`](endpoints-pane.md#pane_start) と同じ。省略（または `null`）で旗なし |
 | `thinking` | string | 任意 | 同じく起動時の思考の強さ。`claude` は `--effort`、`codex` は指定不可（`thinking_not_applicable`）。省略（または `null`）で旗なし |
+| `autoclose` | boolean | 任意 | 既定 `true`。受理されたら、作業が終わったときに自動で閉じる対象にする（[§5.8](endpoints-autoclose.md#58-自動クローズissue-177180)。閉じるのは要点の状態行が「状態: 完了」などを満たしたときだけ）。同じペインで続きを流すときは `false`。受理されたら、そのペインの前の依頼の対象は外れる（Issue #180） |
 
 ```json
 {
@@ -148,9 +149,9 @@
 <task>
 
 ## 条件
-- <共通の条件 1>                 ← inherit_common = false のプロファイルでは、共通の条件 1〜8 は付かない
+- <共通の条件 1>                 ← inherit_common = false のプロファイルでは、共通の条件 1〜9 は付かない
 ...
-- <共通の条件 8>
+- <共通の条件 9>
 - <プロファイルの条件>
 - <extra_rules の各行>
 ```
@@ -159,7 +160,7 @@
 - 見出し（`## やること`・`## 条件`）と `profiles.toml` の条件文以外の文は足さない。人の名前・経緯は入れない。
 - 組み立て後の全文は 8000 字以内。`forbidden_control_char`（`\n`・`\t` 以外）・`text_too_long`・`secret_detected`（`note`）はここで検出し、何も送らない。
 
-- 共通の条件 8（`merge` では最後の条件）は、最終報告の先頭に `## 要点` ブロックを書く指示で、キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」（無いときは「なし」）。書かれた要点は [`report_read`](endpoints-pane.md#report_read) の `summary` と `pane.idle_report` の `summary` で返る（Issue #176）。
+- 共通の条件 8（`merge` では最後の条件）は、最終報告の先頭に `## 要点` ブロックを書く指示で、最初の項目は状態行（`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか。Issue #180）、続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」（無いときは「なし」）。共通の条件 9 は「状態: 完了と書く前にバックグラウンドのジョブを終わらせる」。書かれた要点は [`report_read`](endpoints-pane.md#report_read) の `summary` と `pane.idle_report` の `summary` で返る（Issue #176）。
 - `send_text` の `task`（追加の指示。FR-DIS-9）は `profile: merge` を受けず `invalid_args`（`details.field = "profile"`）にする。マージを頼めるのは `dispatch`（と `dispatch_task`）だけ。
 - profile の一覧と、各 profile が付ける条件は [機能要件 §7.1](../requirements/functional-report.md#71-条件の初期値) にある。設定の正本は [ER §6](../architecture/er-config.md#6-profilestoml)。
 
@@ -198,6 +199,7 @@
 | `pr`・`head` | integer・string | `merge-closeout` のとき必須 | PR 番号（1 以上）と、head の 40 桁の小文字 hex の完全 SHA。短い SHA・大文字・桁違いは `invalid_args`。ほかの skill に付けると `invalid_args` |
 | `close` | string | 任意（`merge-closeout`） | close する Issue 番号を `"#120 #121"` の形で。文字列だけ（配列・数値・形違いは `invalid_args`）。省略と空文字は 1 件も close しない |
 | `yes` | boolean | 任意（`merge-closeout`） | `true` で `command` に `--yes` を付ける |
+| `autoclose` | boolean | 任意 | 既定 `true`。`false` なら受理しても自動クローズの対象にしない（`dispatch` と同じ。Issue #180） |
 
 組み立て（`dispatch` の「指示文の組み立て」と同じ形）：
 
@@ -279,9 +281,7 @@
 | `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
 | 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |
 
-**決定事項（Issue #175・#177。P-130）**：（1）`queue_cancel` は `waiting` と `failed` を消せる（`starting` と、作業中の `working`・`asking`・`stalled` は消さない。前の「待ち中だけ消せる」「`failed` は消さない」は置き換え）。（2）自動クローズの対象のペインが `working`・`asking`・`stalled` になったら対象から外し、次に `dispatch_task` が受理した依頼が新しい対象になる。（3）`cwd` は必須で、`idle` のペインはいまの作業フォルダが `cwd` と同じときだけ空き（違えば次の空きへ。空きが無ければ待つ。`cd` は送らない）。（4）`comment` のどこにあっても単語としての `--base`・`--base=` は `invalid_args`。（5）`command` のトークンのどれかが `/merge-closeout` で `profile` が `merge` 以外ならエラー（`task`・`extra_rules` は見ない）。（6）再送の前の `pane_close` が `working`・`asking`・`stalled` で失敗したら受理として扱う。（7）`merge-closeout` に `base` を付けるとエラー。（8）`issues` は 20 個まで、`comment` 先頭の値なしフラグは 8 個まで。（9）`model`・`thinking` の既定は `agent` が `omp` のときだけ付ける。（10）`idle` のペインは、起動中のエージェントが依頼の `agent` と同じときだけ空き。（11）自動クローズの通知は `pane.idle_report` に足さず、別イベント `queue.closed` にする。（12）自動クローズの「バックグラウンドジョブ無し」は、画面の `waiting on N job(s)` 行で判定する。
-
-完了したペインの自動クローズと、そのイベント `queue.closed`（控えのパスだけを載せる）は [§5.8](endpoints-autoclose.md#58-自動クローズと-queueclosedissue-177) にある。
+**決定事項（Issue #175・#177。P-130）**：（1）`queue_cancel` は `waiting` と `failed` を消せる（`starting` と、作業中の `working`・`asking`・`stalled` は消さない。前の「待ち中だけ消せる」「`failed` は消さない」は置き換え）。（2）自動クローズの対象のペインが `working`・`asking`・`stalled` になったら対象から外し、次に `dispatch_task` が受理した依頼が新しい対象になる。（3）`cwd` は必須で、`idle` のペインはいまの作業フォルダが `cwd` と同じときだけ空き（違えば次の空きへ。空きが無ければ待つ。`cd` は送らない）。（4）`comment` のどこにあっても単語としての `--base`・`--base=` は `invalid_args`。（5）`command` のトークンのどれかが `/merge-closeout` で `profile` が `merge` 以外ならエラー（`task`・`extra_rules` は見ない）。（6）再送の前の `pane_close` が `working`・`asking`・`stalled` で失敗したら受理として扱う。（7）`merge-closeout` に `base` を付けるとエラー。（8）`issues` は 20 個まで、`comment` 先頭の値なしフラグは 8 個まで。（9）`model`・`thinking` の既定は `agent` が `omp` のときだけ付ける。（10）`idle` のペインは、起動中のエージェントが依頼の `agent` と同じときだけ空き。（11）自動クローズの通知は `pane.idle_report` に足さず、別イベント `queue.closed` にする。（12）自動クローズの「バックグラウンドジョブ無し」は、画面の `waiting on N job(s)` 行で判定する。完了したペインの自動クローズと、閉じるかどうかを決めたあとの `pane.idle_report`（`closed`・理由・控えのパス。`queue.closed` は無い）は [§5.8・§5.9](endpoints-autoclose.md#58-自動クローズissue-177180) にある。
 
 #### 保存・重複・保持
 

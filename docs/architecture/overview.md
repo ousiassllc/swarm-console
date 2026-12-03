@@ -293,3 +293,4 @@ flowchart TD
 | 1.50 | 2026-11-29 | decisions.md に P-126（`dispatch_task` と順番待ち。`skill`→`profile`、`command` の組み立て、空きペインの選び方、重複、`failed` の保持。NFR-SEC-7 は変えない）・P-127（空き→予約中→作業中の 1 つのロック、`dispatch` との共通化、受理後の重複キーの保持の解釈）を追加。ツール層は 24 ツール。deployment.md のデータに `queue.json` | Issue #177 |
 | 1.51 | 2026-11-29 | decisions.md に P-128（順番待ちの自動消化・`accepted: false` の再送・再起動時の `starting`・`queue.started`／`queue.failed` を `pane.idle_report`・`pane.asking` と同じ送信の道に載せる決定と、載せる項目）を追加。ツール数・ツール層の構成は変えない | Issue #177 |
 | 1.52 | 2026-11-29 | decisions.md に P-129（完了したペインの自動クローズ。対象は `dispatch_task` が受理したペインだけ。4 条件の判定の信号、`closable` の持ち方、控え（`archive/`）・失敗の扱い・`queue.closed`（別イベント）の理由）を追加。ツール数・ツール層の構成は変えない。NFR-SEC-7・NFR-SEC-14 の範囲は変えない | Issue #177 |
+| 1.53 | 2026-12-03 | decisions.md に P-131（自動クローズの条件を状態行・入力待ち 2 回・ジョブ行に置き換え、`dispatch` も対象・`autoclose`・`[autoclose]`、通知は `pane.idle_report` 1 件、`pane_close` の呼び直しの `note_archived`。Issue #180）。P-103・P-129 に置き換えの注記 |
