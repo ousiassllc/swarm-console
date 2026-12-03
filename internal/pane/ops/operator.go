@@ -18,16 +18,17 @@ const (
 
 // Operator は pane.Ops の実装。Registry と同じ依存を使い、ペインごとの排他を持つ。
 type Operator struct {
-	reg   *pane.SnapshotRegistry
-	deps  pane.Deps
-	locks *lockMap
+	reg    *pane.SnapshotRegistry
+	deps   pane.Deps
+	locks  *lockMap
+	closed *closedNotes // pane_close がメモを履歴へ移したペイン（呼び直しの note_archived。Issue #180）
 }
 
 var _ pane.Ops = (*Operator)(nil)
 
 // New は reg の依存を使う Operator を作る。
 func New(reg *pane.SnapshotRegistry) *Operator {
-	return &Operator{reg: reg, deps: reg.Deps(), locks: newLockMap()}
+	return &Operator{reg: reg, deps: reg.Deps(), locks: newLockMap(), closed: newClosedNotes()}
 }
 
 // Lock は id のペインの排他を取る（lock_timeout で apperr.BusyTimeout）。返り値で解放する。

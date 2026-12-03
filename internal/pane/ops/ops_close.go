@@ -38,6 +38,7 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 	}
 	res := pane.CloseResult{Steps: []string{}}
 	if p.State == agent.StateIdle {
+		o.closed.forget(p.ID) // エージェントが動いている。前に閉じたときの印は、このエージェントのメモのものではない
 		ad, err := o.adapterFor(p)
 		if err != nil {
 			return res, err
@@ -112,14 +113,21 @@ func (o *Operator) typeLine(ctx context.Context, id, text string) error {
 }
 
 // archiveClosed は確認できたペインのメモと最終報告を履歴・archive/ へ移す。失敗は結果を変えずログに残す。
+// 現行メモが無くても、同じペインのメモを前の pane_close がこの閉じた状態のうちに移していれば（呼び直し・同時の 2 本目）、note_archived は true。
 func (o *Operator) archiveClosed(ctx context.Context, p pane.PaneState, res *pane.CloseResult) {
 	now := o.deps.Clock.Now()
 	meta := notes.ArchiveMeta{PaneID: p.ID, Pos: p.Pos, Agent: p.Agent, Title: p.Title, At: now}
 	moved, err := o.deps.Notes.Archive(context.WithoutCancel(ctx), meta, notes.ClosedByPaneClose)
-	if err != nil {
+	start := o.serverStart(ctx)
+	switch {
+	case err != nil:
 		o.deps.Logger.Warn("メモを履歴へ移せませんでした", "pane", p.ID, "err", err)
+	case moved:
+		o.closed.mark(p.ID, start)
+		res.NoteArchived = true
+	default:
+		res.NoteArchived = start != "" && o.closed.archived(p.ID, start)
 	}
-	res.NoteArchived = err == nil && moved
 	if _, err := pane.ArchiveReport(o.deps.FS, o.deps.Cfg.ReportDir, p.Pos, now); err != nil {
 		o.deps.Logger.Warn("最終報告を archive へ移せませんでした", "pane", p.ID, "err", err)
 	}
