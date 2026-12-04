@@ -192,7 +192,7 @@
 | `comment` | string | 任意 | 末尾の追加条件になる（1 行 1 条件。`extra_rules` と同じ検証）。先頭に並べた値なしのフラグ（`--single-pr` など）は `command` にも写る。`--base`・`--base=` は、`comment` のどこに書いても `invalid_args`（`details.field = "comment"`。`--baseline` など別の語には当たらない。ベースは `base` 引数）。`wait` の判定には使わない |
 | `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインは同じエージェントが起動しているものだけを空きとみなす（`cwd` も同じときだけ） |
 | `cwd` | string | 必須 | リポジトリ直下の、許可されたフォルダの下の既存ディレクトリ。省略は `invalid_args`（`details.field = "cwd"`）。`idle` のペインは、いまの作業フォルダがこの `cwd` と同じときだけ使う（違えば選ばず次の空きへ。空きが無ければ待つ。`cd` は送らない）。`pane_start` と同じ `CheckCWD`（無い・許可外は `forbidden_path`。git は走らない）。キューに入れる前に検証する |
-| `title` | string | 任意 | 省略すると `{リポ名} {skill} {PR #n または #issues}`（例 `nefos-spec merge-closeout PR #175`）。80 字まで・制御文字なし |
+| `title` | string | 任意 | 省略すると `{リポ名} {skill} {PR #n または #issues}`（例 `nefos-spec merge-closeout PR #175`）。省略した既定が 80 字を超えるときは、入らない後ろの Issue を `他 N 件` にまとめる（それでも超えるときは 80 字で切る。省略で `invalid_args` にしない）。渡す title は 80 字まで・制御文字なし |
 | `model`・`thinking` | string | 任意 | 規則は `pane_start` と同じ。`agent` が `omp` のとき、省略すると `anthropic/claude-sonnet-5-5`・`high`。`shell` から起動するときだけ旗になる（`idle` のペインには渡さない） |
 | `wait` | boolean | 任意 | 既定 `true`。空きが無いとき `true` なら順番待ち、`false` ならすぐ `no_free_pane` |
 | `pr`・`head` | integer・string | `merge-closeout` のとき必須 | PR 番号（1 以上）と、head の 40 桁の小文字 hex の完全 SHA。短い SHA・大文字・桁違いは `invalid_args`。ほかの skill に付けると `invalid_args` |
