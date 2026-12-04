@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -265,6 +266,20 @@ func TestTitleDefaultsAndOverride(t *testing.T) {
 	}
 	if got := title(`"skill":"bug-fix-wt","issues":[9],"title":"自分で付けた名前"`); got != "自分で付けた名前" {
 		t.Errorf("渡した title = %q", got)
+	}
+	// 指摘 3: 既定の title が 80 字を超えるときは、入らない後ろの Issue を「他 N 件」にまとめる（渡していない title で invalid_args にしない）。
+	issues := make([]string, 20)
+	for i := range issues {
+		issues[i] = strconv.Itoa(1000 + i)
+	}
+	want := "swarm-console issue-sweep #1000 #1001 #1002 #1003 #1004 #1005 #1006 #1007 他 12 件"
+	if got := title(`"skill":"issue-sweep","issues":[` + strings.Join(issues, ",") + `]`); got != want || utf8.RuneCountInString(got) > 80 {
+		t.Errorf("Issue が多いときの title = %q (%d 字), want %q", got, utf8.RuneCountInString(got), want)
+	}
+	// リポ名だけで 80 字を超えるときは 80 字で切る。
+	long := strings.Repeat("r", 100)
+	if got := title(`"repo":"o/` + long + `","skill":"bug-fix-wt","issues":[11]`); got != long[:80] {
+		t.Errorf("リポ名が長いときの title = %q", got)
 	}
 	for _, bad := range []string{`""`, strconv.Quote(strings.Repeat("あ", 81)), `"a\nb"`} {
 		_, err := e.call(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[10],"title":`+bad))

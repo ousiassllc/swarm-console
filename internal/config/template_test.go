@@ -58,3 +58,23 @@ func TestTemplateListsEveryKey(t *testing.T) {
 		}
 	}
 }
+
+// ひな形の見本の行（行頭の "#   "）も、案内どおりに見出しとあわせてコメントを外せば読める（見本のキーが見出しより前に出て、
+// 前の表のキーになって起動できない、を防ぐ）。
+func TestTemplateExamplesParse(t *testing.T) {
+	example := regexp.MustCompile(`^#   (.+)$`)
+	var out []string
+	for _, line := range strings.Split(uncommentedTemplate(t), "\n") {
+		if m := example.FindStringSubmatch(line); m != nil {
+			line = m[1]
+		}
+		out = append(out, line)
+	}
+	got, err := ParseBytes([]byte(strings.Join(out, "\n")), "config.toml")
+	if err != nil {
+		t.Fatalf("見本の行のコメントを外したひな形を読めません: %v", err)
+	}
+	if !reflect.DeepEqual(got.Ops.ManualDispatchClients, []string{"owner-phone"}) {
+		t.Errorf("[ops] manual_dispatch_clients = %v", got.Ops.ManualDispatchClients)
+	}
+}
