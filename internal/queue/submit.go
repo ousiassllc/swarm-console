@@ -29,15 +29,14 @@ type Submission struct {
 // 無ければ wait のとき waiting で入れ、wait: false ならすぐ no_free_pane（何も入れない）。
 // e の ID・QueuedAt・State・Pane は上書きする。
 func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission, error) {
-	snap, err := s.panes.Refresh(ctx)
-	if err != nil {
-		return Submission{}, apperr.Wrap(apperr.Internal, err)
-	}
 	id, err := s.newID()
 	if err != nil {
 		return Submission{}, apperr.Wrap(apperr.Internal, err)
 	}
-	s.mu.Lock()
+	snap, err := s.lockFresh(ctx)
+	if err != nil {
+		return Submission{}, err
+	}
 	s.refreshLocked(snap)
 	if err := s.duplicateLocked(e.Key()); err != nil {
 		s.mu.Unlock()
@@ -73,11 +72,10 @@ func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission,
 // ClaimNext は順番待ちのうち、空きペインがある最初の 1 件を予約して返す（空きが無ければ nil）。
 // ペインが空いたことを知った側（順番待ちの自動消化）が呼ぶ入口。送るのは呼び出し側が Run で行う。
 func (s *Scheduler) ClaimNext(ctx context.Context) (*Claim, error) {
-	snap, err := s.panes.Refresh(ctx)
+	snap, err := s.lockFresh(ctx)
 	if err != nil {
-		return nil, apperr.Wrap(apperr.Internal, err)
+		return nil, err
 	}
-	s.mu.Lock()
 	s.refreshLocked(snap)
 	claim := s.claimLocked(snap, "")
 	if claim != nil {
@@ -92,6 +90,23 @@ func (s *Scheduler) ClaimNext(ctx context.Context) (*Claim, error) {
 		s.events.Started(eventOf(&claim.Entry, claim.Ref, s.clk.Now()))
 	}
 	return claim, nil
+}
+
+// lockFresh はスナップショットを取り直し、s.mu を取って返す（呼び出し側が離す）。取っている間に通常の dispatch の予約が解けたら取り直す
+// （手の dispatch は受理済みの記録に残らないので、送る前の古いスナップショットでは空きに見え、同じペインへ二重に送ってしまう）。
+func (s *Scheduler) lockFresh(ctx context.Context) (*pane.Snapshot, error) {
+	s.mu.Lock()
+	for {
+		gen := s.dispatched
+		s.mu.Unlock()
+		snap, err := s.panes.Refresh(ctx)
+		if err != nil {
+			return nil, apperr.Wrap(apperr.Internal, err)
+		}
+		if s.mu.Lock(); s.dispatched == gen {
+			return snap, nil
+		}
+	}
 }
 
 // claimLocked は順番待ち（作った順）の最初の「空きペインがある」1 件を starting にして予約する。
@@ -218,6 +233,7 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
 		delete(s.reserved, ref.ID)
+		s.dispatched++
 		s.mu.Unlock()
 		s.kick() // 通常の dispatch が終わってペインの予約が解けた。待ちを流せるかもしれない
 	}), nil

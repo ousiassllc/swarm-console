@@ -80,7 +80,7 @@ type HeldReport struct {
 	Note       *notes.Summary        `json:"note,omitempty"`
 }
 
-// pendingReport は対象から外れた、置いていた通知の出す待ち（Closer.Pass が FlushHeldReports で出す）。queue.json に残すので、再起動でも消えない。
+// pendingReport は対象から外れた、置いていた通知の出す待ち（FlushHeldReports が出す）。
 type pendingReport struct {
 	closable
 	Reason    string    `json:"reason"`
@@ -89,13 +89,9 @@ type pendingReport struct {
 
 func (p *pendingReport) report() Report {
 	h := p.Held
-	return Report{
-		Event: Event{
-			QueueID: p.QueueID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane,
-			Repo: p.Repo, Skill: p.Skill, Issues: slices.Clone(p.Issues), PR: p.PR, Title: p.Title, At: p.DroppedAt,
-		},
-		AcceptedAt: p.AcceptedAt, IdleSince: h.IdleSince, CloseReason: p.Reason, Summary: h.Summary, ReportPath: h.ReportPath, Note: h.Note,
-	}
+	return Report{Event: Event{QueueID: p.QueueID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
+		Skill: p.Skill, Issues: slices.Clone(p.Issues), PR: p.PR, Title: p.Title, At: p.DroppedAt}, AcceptedAt: p.AcceptedAt,
+		IdleSince: h.IdleSince, CloseReason: p.Reason, Summary: h.Summary, ReportPath: h.ReportPath, Note: h.Note}
 }
 
 // EventSink は Scheduler が状態を切り替えたときに呼ぶ通知の出口。呼び出しはロックの外で行う。

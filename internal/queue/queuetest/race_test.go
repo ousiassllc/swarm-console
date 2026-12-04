@@ -8,6 +8,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 )
 
 // 同時の Submit でも、空きペイン 1 つに流れる依頼は 1 件だけ。残りは順番待ち（-race で競合も確かめる）。
@@ -79,5 +80,28 @@ func TestConcurrentGuardAndSubmitExclusive(t *testing.T) {
 		if guarded == claimed {
 			t.Fatalf("guard=%v claimed=%v（どちらか一方だけが取るはず）", guarded, claimed)
 		}
+	}
+}
+
+// dispatch_task がスナップショットを取ってからロックを取るまでの間に、手の dispatch が同じ空きペインへ送り終えても（予約が解けても）、
+// その古いスナップショットでペインを選ばない（取り直す）。手の dispatch は受理済みの記録に残らないので、前は同じペインへ二重に送っていた。
+func TestSubmitRetakesSnapshotAfterManualDispatch(t *testing.T) {
+	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle})
+	ref := pane.Ref{ID: "%1", Pos: "T1"}
+	r.Reg.afterRefresh = func() {
+		release, err := r.Guard(context.Background(), ref)
+		if err != nil {
+			t.Errorf("Guard: %v", err)
+			return
+		}
+		r.Reg.set(t0, map[string]agent.State{"T1": agent.StateWorking}) // 送って受理された
+		release()
+	}
+	sub := mustSubmit(t, r, entry("issue-sweep", 1), true)
+	if sub.Claim != nil {
+		t.Fatalf("手の dispatch が送ったペインを予約した: %+v", sub.Claim.Ref)
+	}
+	if l := r.List(all); len(l) != 1 || l[0].State != queue.StateWaiting {
+		t.Fatalf("一覧 = %+v", l)
 	}
 }

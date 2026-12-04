@@ -21,12 +21,23 @@ var t0 = time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 type panes struct {
 	mu   sync.Mutex
 	snap *pane.Snapshot
+	// afterRefresh は次の Refresh が取ったスナップショットを返す前に 1 回だけ呼ぶ（取り込む前に、ほかの操作が割り込む順を作る）。
+	afterRefresh func()
 }
 
 var _ pane.Registry = (*panes)(nil)
 
 func (r *panes) Current(context.Context) (*pane.Snapshot, error) { return r.get(), nil }
-func (r *panes) Refresh(context.Context) (*pane.Snapshot, error) { return r.get(), nil }
+func (r *panes) Refresh(context.Context) (*pane.Snapshot, error) {
+	r.mu.Lock()
+	snap, hook := r.snap, r.afterRefresh
+	r.afterRefresh = nil
+	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return snap, nil
+}
 func (r *panes) Tail(context.Context, pane.Ref, int, bool) (pane.Tail, error) {
 	return pane.Tail{}, nil
 }

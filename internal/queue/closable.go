@@ -77,11 +77,11 @@ func (s *Scheduler) FlushHeldReports() {
 	for i := range list {
 		s.events.IdleReport(list[i].report())
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(list) > 0 {
-		s.mu.Lock()
 		s.pending = slices.Delete(s.pending, 0, len(list)) // 足すのは後ろだけで、消すのはここだけ
 		s.saveBestEffortLocked()
-		s.mu.Unlock()
 	}
 }
 
@@ -90,8 +90,7 @@ func (s *Scheduler) dropClosableLocked(paneID string) bool {
 	return s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return c.Pane == paneID })
 }
 
-// releaseClosableLocked は drop が true の対象を外す。webhook が通知を置いていた対象は、reason（Close…）で出す待ちに移す
-// （決めたときだけ通知する Settle は使わない）。変わったら true。
+// releaseClosableLocked は drop が true の対象を外し、通知を置いていた対象は reason で出す待ちに移す（Settle は使わない）。変わったら true。
 func (s *Scheduler) releaseClosableLocked(reason string, drop func(closable) bool) bool {
 	n := len(s.closable)
 	s.closable = slices.DeleteFunc(s.closable, func(c closable) bool {
@@ -106,38 +105,26 @@ func (s *Scheduler) releaseClosableLocked(reason string, drop func(closable) boo
 	return len(s.closable) != n
 }
 
-// pruneClosableLocked は自動クローズの対象のうち、決める前に外すもの（staleTarget）と、通知を置いてから HoldLimit たっても
-// 決まらないものを外す。閉じている最中（BeginClose の予約中）のものは外さない（決めて通知するのは Closer）。変わったら true。
+// pruneClosableLocked は staleTarget と、置いてから HoldLimit たっても決まらない対象を外す（閉じている最中は外さない）。変わったら true。
 func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
 	now := s.clk.Now()
 	open := func(c closable) bool { return s.reserved[c.Pane] != closeOwner }
 	stale := s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return open(c) && staleTarget(snap, c) })
-	late := s.releaseClosableLocked(CloseWaitTimeout, func(c closable) bool {
-		return open(c) && c.Held != nil && !now.Before(c.Held.HeldAt.Add(HoldLimit))
-	})
-	return stale || late
+	late := func(c closable) bool { return open(c) && c.Held != nil && !now.Before(c.Held.HeldAt.Add(HoldLimit)) }
+	return s.releaseClosableLocked(CloseWaitTimeout, late) || stale
 }
 
-// staleTarget は c のペインで、閉じるものが無くなった（shell に戻った・ペインが消えた・エージェントが無くなった）、
-// idle 以外の作業（working・asking・stalled）になった（新しい作業を始めたペインは閉じない。次に dispatch_task が受理するまで対象に戻らない）、
-// または別のペイン（tmux サーバーの再起動・エージェントの起動し直し）になったか。
-// ペインの一覧が空のスナップショットは、tmux に繋がらなかっただけかもしれないので、消えたとは見ない。
+// staleTarget は c のペインが shell に戻った・消えた（一覧が空のときは見ない）、作業中（working・asking・stalled）になった
+// （次に dispatch_task が受理するまで対象に戻らない）、または別のペイン（tmux サーバー・エージェントの起動し直し）になったか。
 func staleTarget(snap *pane.Snapshot, c closable) bool {
 	if !snap.At.After(c.AcceptedAt) {
 		return false
 	}
 	p, ok := snap.Find(c.Pane)
-	switch {
-	case !ok:
+	if !ok {
 		return len(snap.Panes) > 0
-	case p.State == agent.StateShell || p.Agent == "":
-		return true
-	case p.State == agent.StateWorking || p.State == agent.StateAsking || p.State == agent.StateStalled:
-		return true
-	case snap.ServerStart != "" && snap.ServerStart != c.ServerStart:
-		return true
-	case p.AgentPID != 0 && p.AgentPID != c.AgentPID:
-		return true
 	}
-	return false
+	return p.State == agent.StateShell || p.Agent == "" ||
+		p.State == agent.StateWorking || p.State == agent.StateAsking || p.State == agent.StateStalled ||
+		(snap.ServerStart != "" && snap.ServerStart != c.ServerStart) || (p.AgentPID != 0 && p.AgentPID != c.AgentPID)
 }
