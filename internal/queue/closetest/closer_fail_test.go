@@ -11,6 +11,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/archive"
 )
 
 // Issue #180 仕様 3: 控え（最終報告・メモ）が 1 つでも取れなかったら閉じず、closed: false と理由を 1 回だけ通知する。
@@ -21,8 +22,8 @@ func TestAutoCloseArchiveFailureDoesNotClose(t *testing.T) {
 		err    error
 		reason string
 	}{
-		{"最終報告のコピーに失敗", &queue.ArchiveError{Stage: queue.StageReport, Err: errors.New("disk full")}, queue.CloseArchiveReport},
-		{"メモの退避に失敗", &queue.ArchiveError{Stage: queue.StageNote, Err: errors.New("disk full")}, queue.CloseArchiveNote},
+		{"最終報告のコピーに失敗", &archive.Error{Stage: archive.StageReport, Err: errors.New("disk full")}, queue.CloseArchiveReport},
+		{"メモの退避に失敗", &archive.Error{Stage: archive.StageNote, Err: errors.New("disk full")}, queue.CloseArchiveNote},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newCloseRig(t)
@@ -70,7 +71,7 @@ func TestAutoCloseNoteNotArchivedIsFailure(t *testing.T) {
 func TestAutoCloseRealArchiveFailureDoesNotClose(t *testing.T) {
 	g := newCloseRig(t)
 	g.finish(t)
-	if err := os.WriteFile(filepath.Join(g.dir, queue.ArchiveDirName), []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(g.dir, archive.DirName), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	g.idleFor(t, queue.IdleConfirm)

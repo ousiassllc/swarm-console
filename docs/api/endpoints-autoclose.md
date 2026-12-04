@@ -28,18 +28,19 @@
 3. 両方そろったのを確かめる。メモがあるのに `.note.json` が無ければ失敗（`archive_note_failed`）。
 4. `pane_close` と同じ経路で閉じる。失敗したら 1・2 の控えを消す（元の最終報告は残る）。取り直したら作業中だった（`invalid_state`）ときは失敗にせず、入力待ちを数え直す。
 
-閉じている間のペインは予約中で、`dispatch`（ペイン指定）は `invalid_state`（`details.state: "closing"`）、順番待ちは流れ込まない。閉じたペインは空き（`shell`）になり、順番待ちが自動で流れる。閉じるかどうかを決めたペインは対象から外れ、次に受理されるまで対象に戻らない。対象のペインが `working`・`asking`・`stalled` になった（利用者が続きを始めた）ときも外れる。対象のペインは予約しないので、順番待ちの次の依頼は閉じるのを待たずにそのペイン（空きの `idle`）へ流れ、受理で対象から外れる（閉じない）。
+閉じている間のペインは予約中で、`dispatch`（ペイン指定）は `invalid_state`（`details.state: "closing"`）、順番待ちは流れ込まない。閉じたペインは空き（`shell`）になり、順番待ちが自動で流れる。閉じるかどうかを決めたペインは対象から外れ、次に受理されるまで対象に戻らない。対象のペインが `working`・`asking`・`stalled` になった（利用者が続きを始めた）ときも外れる（ただし、`pane.idle_report` を置いている対象は、動き出しただけでは外れない。§5.9）。対象のペインは予約しないので、順番待ちの次の依頼は閉じるのを待たずにそのペイン（空きの `idle`）へ流れ、受理で対象から外れる（閉じない）。
 
 ### 5.9 閉じたあとの `pane.idle_report`（Issue #180 仕様 4）
 
 自動クローズの対象のペインは、`idle` になって最終報告が書けても、その時点では `pane.idle_report` を出さない。閉じるかどうかを決めたあとに **1 回だけ** 出す（`queue.closed` は無い）。送り先・署名・`Authorization`・再送・台帳は今までの `pane.idle_report` と同じ。対象でないペインは今までどおり、`idle` になって最終報告が書けた回ごとに出す。
 
-出さずに置いた回は、決める前に対象から外れても出ないまま消さない。置いたときに読んだ要点・最終報告のパス・入力待ちを見始めた時刻を `queue.json` の対象に残し、次のときは閉じずに、その中身で `closed: false` の件を 1 回だけ出す（`event_id` は決めたときと同じ値。再起動をまたいでも出す）。
+出さずに置いた回は、決める前に対象から外れても出ないまま消さない。置いたときに読んだ要点・最終報告のパス・入力待ちを見始めた時刻を `queue.json` の対象に残し、次のときは閉じずに、`closed: false` の件を出す（再起動をまたいでも出す）。
 
-- `close_reason: "superseded"`：決める前に対象から外れた（順番待ちの次の依頼・手で流した `dispatch` が受理された、ペインが `working`・`asking`・`stalled`・`shell` になった・消えた、別のエージェント・tmux サーバーになった）。
-- `close_reason: "wait_timeout"`：置いてから `[ops] autoclose_hold_limit`（既定 5 分）たっても決まらない（ジョブ行が残る・`idle` が続かないなど）。閉じずに対象から外す。閉じている最中（予約中）は外さない。
+- `close_reason: "superseded"`：決める前に対象から外れた（順番待ちの次の依頼・手で流した `dispatch` が受理された、ペインが `shell` になった・消えた、別のエージェント・tmux サーバーになった）。1 回だけ出す。置いたときの「完了」などはもう言えないので、`status`・`summary.status` は `"superseded"`（ほかの要点は空）にし、置いたときに読んだ要点は `held_summary`（`summary` と同じ形）に分ける。`event_id` は決めたときと同じ値。
+- ペインが `working`・`asking`・`stalled` になっただけ（omp の再開など）では、置いた通知を出さず、対象にも残す。動いている間は待つ上限（次項）に数えない。`idle` に戻ったら上限を数え直し、次の入力待ちで出す通知（`done`・`status_pending` など）が、その依頼の 1 件になる（`superseded` を出してから、もう 1 件出すことにならない）。再起動をまたいでも変わらない。
+- `close_reason: "wait_timeout"`：置いてから `[ops] autoclose_hold_limit`（既定 5 分）たっても決まらない（ジョブ行が残る・`idle` が続かないなど）。置いた通知を、置いたときの要点のまま出すが、対象からは外さず、閉じてよくなれば閉じる（閉じている最中は触らない）。そのあとに自動クローズが決めた通知（`closed: true`・`done` など）は、`wait_timeout` の件とは別の `event_id` で出す（受け手が捨てない）。`wait_timeout` の `event_id` は、この続きが無いときと同じ値。
 
-最終報告は次の `dispatch` で `archive/` へ移るので、要点は置いたときに読んだものを載せる（`report_path` は元のパス）。置かなかった回（最終報告が書かれる前に外れた）は、何も出さない（webhook が次の回で今までどおり出す）。
+最終報告は次の `dispatch` で `archive/` へ移るので、`wait_timeout`・`superseded` の要点は置いたときに読んだものを載せる（`report_path` は元のパス）。
 
 ```json
 {"event": "pane.idle_report", "event_id": "evt_…", "session": "0", "pane": "T2", "pane_id": "%3",
@@ -58,9 +59,10 @@
 |------|------|
 | `queue_id` | `dispatch_task` の依頼。対象でないペイン（手で `dispatch` したペインを含む）は `""` |
 | `note.accepted_via` | 受理の経路（`task`・`manual`。無ければ `""`）。`note` の形を固定するので、メモが無くても常に出す |
-| `status` | 要点の状態行（`summary.status` と同じ。読めない・無いときは `""`） |
+| `status` | 要点の状態行（`summary.status` と同じ。読めない・無いときは `""`。`superseded` の件は `"superseded"`） |
+| `held_summary` | `close_reason` が `superseded` の件だけ。置いたときに読んだ要点（`summary` と同じ形）。ほかの件には出さない |
 | `closed` | 閉じたか |
-| `close_reason` | `done`（閉じた）・`status_pending`・`status_failed`・`status_missing`・`status_unknown`・`unobservable`（ジョブ行を読めないエージェント）・`archive_report_failed`・`archive_note_failed`・`close_failed`・`superseded`（決める前に対象から外れた）・`wait_timeout`（置いてから 5 分たっても決まらない）・`not_target` |
+| `close_reason` | `done`（閉じた）・`status_pending`・`status_failed`・`status_missing`・`status_unknown`・`unobservable`（ジョブ行を読めないエージェント）・`archive_report_failed`・`archive_note_failed`・`close_failed`・`superseded`（決める前に対象から外れた）・`wait_timeout`（置いてから 5 分たっても決まらない。閉じずに通知だけ出す）・`not_target` |
 | `report_archive`・`note_archive` | 閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは `""` |
 
-`state_changed_at` は入力待ちを見始めた時刻、`event_id` は同じペイン・同じ受理で変わらない値。最終報告の本文は載せない（要点の `summary` だけ。各値 1,000 字まで）。足りないときは受け手が `report_read` で読む。`comment`・`task`・`head`・`cwd`・トークン・`url`・署名の鍵も載せない（NFR-SEC-18）。形は固定で、再送・再起動後も 1 バイトも変わらない。
+`state_changed_at` は入力待ちを見始めた時刻、`event_id` は同じペイン・同じ受理で変わらない値（`wait_timeout` のあとに決めた通知だけは別の値）。最終報告の本文は載せない（要点の `summary` だけ。各値 1,000 字まで）。足りないときは受け手が `report_read` で読む。`comment`・`task`・`head`・`cwd`・トークン・`url`・署名の鍵も載せない（NFR-SEC-18）。形は固定で、再送・再起動後も 1 バイトも変わらない。

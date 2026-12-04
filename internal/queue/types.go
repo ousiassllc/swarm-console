@@ -159,4 +159,8 @@ type closable struct {
 	AgentPID    int    `json:"agent_pid"`
 	// Held は webhook が出さずに置いている pane.idle_report（HoldsIdleReport が true を返したとき）。無ければ nil。
 	Held *HeldReport `json:"held,omitempty"`
+	// Resumed は Held を置いたあと、ペインが動き出した（omp の再開など）間 true。Held は外さず、待つ上限にも数えない（通知は次の入力待ちで出す）。
+	Resumed bool `json:"resumed,omitempty"`
+	// TimedOut は wait_timeout の通知を出した（Held は外した）対象。続きの通知（閉じた・閉じない）は event_id を変えて出す。
+	TimedOut bool `json:"timed_out,omitempty"`
 }

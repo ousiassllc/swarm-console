@@ -62,8 +62,13 @@ func newPayload(event string, e queue.Event) Payload {
 }
 
 // idleReportEventID は自動クローズの判定の pane.idle_report の event_id。同じペイン・同じ受理で変わらない（受理ごとに 1 件）。
+// wait_timeout の通知を出したあとに自動クローズが決めた通知（r.AfterTimeout）は、受け手が捨てないよう別の値にする。
 func idleReportEventID(r queue.Report) string {
-	sum := sha256.Sum256([]byte(webhook.EventPaneIdleReport + "\x00autoclose\x00" + r.Session + "\x00" + r.PaneID + "\x00" + strconv.FormatInt(r.AcceptedAt.UnixNano(), 10)))
+	kind := "\x00autoclose\x00"
+	if r.AfterTimeout {
+		kind = "\x00autoclose_after_timeout\x00"
+	}
+	sum := sha256.Sum256([]byte(webhook.EventPaneIdleReport + kind + r.Session + "\x00" + r.PaneID + "\x00" + strconv.FormatInt(r.AcceptedAt.UnixNano(), 10)))
 	return "evt_" + hex.EncodeToString(sum[:16])
 }
 
@@ -73,7 +78,7 @@ func newIdleReport(r queue.Report) webhook.Payload {
 		Note: webhook.NoteOf(r.Note), ReportPath: r.ReportPath, Summary: r.Summary,
 		StateChangedAt: r.IdleSince.UTC().Format(time.RFC3339),
 		QueueID:        r.QueueID, Status: r.Summary.Status, Closed: r.Closed, CloseReason: r.CloseReason,
-		ReportArchive: r.ReportArchive, NoteArchive: r.NoteArchive,
+		ReportArchive: r.ReportArchive, NoteArchive: r.NoteArchive, HeldSummary: r.HeldSummary,
 	}
 }
 

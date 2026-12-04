@@ -50,8 +50,8 @@ const (
 	CloseArchiveReport = "archive_report_failed" // 最終報告の控えが取れなかった
 	CloseArchiveNote   = "archive_note_failed"   // メモの控えが取れなかった（メモがあるのに控えが無いときも）
 	CloseFailed        = "close_failed"          // pane_close が失敗した
-	CloseSuperseded    = "superseded"            // 置いた通知を決める前に対象から外れた（次の依頼・手の dispatch・作業中・shell・別のペイン）。開けたまま
-	CloseWaitTimeout   = "wait_timeout"          // 置いた通知を HoldLimit たっても決められない（ジョブ行が残る・idle が続かない）。開けたまま
+	CloseSuperseded    = "superseded"            // 置いた通知を決める前に対象から外れた（次の依頼・手の dispatch・shell・消えた・別のペイン。動き出しただけでは出さない）。開けたまま
+	CloseWaitTimeout   = "wait_timeout"          // 置いた通知を保留の上限（Options.HoldLimit）たっても決められない（ジョブ行が残る・idle が続かない）。通知だけ出し、対象には残す
 )
 
 // Report は自動クローズの対象のペインについて、閉じるかどうかを決めたあとに 1 回だけ出す通知（pane.idle_report。Issue #180 仕様 4）。
@@ -68,6 +68,8 @@ type Report struct {
 	// ReportArchive・NoteArchive は閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは ""。
 	ReportArchive string
 	NoteArchive   string
+	HeldSummary   *reportsummary.Summary // superseded のときだけ、置いたときの要点（そのとき Summary は状態 superseded の空の要点。完了と読めない）
+	AfterTimeout  bool                   // wait_timeout の通知を出したあとの通知（event_id を変える）
 }
 
 // HeldReport は webhook が置いた pane.idle_report の中身。決める前に外れたら、これで出す（最終報告は次の dispatch で移るので、置いた時点の要点を持つ）。
@@ -75,7 +77,7 @@ type HeldReport struct {
 	IdleSince  time.Time             `json:"idle_since"`
 	ReportPath string                `json:"report_path"`
 	Summary    reportsummary.Summary `json:"summary"`
-	HeldAt     time.Time             `json:"held_at"` // 置いたスナップショットの時刻（HoldLimit の起点）
+	HeldAt     time.Time             `json:"held_at"` // 置いたスナップショットの時刻（保留の上限の起点。動き出して idle に戻ったら数え直す）
 	PaneLocal  string                `json:"pane_local"`
 	Note       *notes.Summary        `json:"note,omitempty"`
 }
@@ -89,9 +91,14 @@ type pendingReport struct {
 
 func (p *pendingReport) report() Report {
 	h := p.Held
-	return Report{Event: Event{QueueID: p.QueueID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
+	r := Report{Event: Event{QueueID: p.QueueID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
 		Skill: p.Skill, Issues: slices.Clone(p.Issues), PR: p.PR, Title: p.Title, At: p.DroppedAt}, AcceptedAt: p.AcceptedAt,
 		IdleSince: h.IdleSince, CloseReason: p.Reason, Summary: h.Summary, ReportPath: h.ReportPath, Note: h.Note}
+	if p.Reason == CloseSuperseded { // 置いたときの「完了」はもう言えない。要点は HeldSummary に分ける
+		held := h.Summary
+		r.Summary, r.HeldSummary = reportsummary.Summary{OK: true, Status: CloseSuperseded}, &held
+	}
+	return r
 }
 
 // EventSink は Scheduler が状態を切り替えたときに呼ぶ通知の出口。呼び出しはロックの外で行う。
@@ -106,21 +113,15 @@ func Sinks(sinks ...EventSink) EventSink { return multiSink(sinks) }
 
 type multiSink []EventSink
 
-func (m multiSink) Started(e Event) {
-	for _, s := range m {
-		s.Started(e)
-	}
-}
+func (m multiSink) Started(e Event) { m.each(func(s EventSink) { s.Started(e) }) }
 
-func (m multiSink) Failed(e Event) {
-	for _, s := range m {
-		s.Failed(e)
-	}
-}
+func (m multiSink) Failed(e Event) { m.each(func(s EventSink) { s.Failed(e) }) }
 
-func (m multiSink) IdleReport(r Report) {
+func (m multiSink) IdleReport(r Report) { m.each(func(s EventSink) { s.IdleReport(r) }) }
+
+func (m multiSink) each(f func(EventSink)) {
 	for _, s := range m {
-		s.IdleReport(r)
+		f(s)
 	}
 }
 

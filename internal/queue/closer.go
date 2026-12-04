@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue/archive"
 )
 
 const (
@@ -42,7 +43,7 @@ type CloserOptions struct {
 	ReportDir string                   // 必須。最終報告（reports/<位置>.md）と archive/ の置き場
 	Notes     NoteSource               // 必須
 	Close     CloseFunc                // 必須。ClosePane
-	Archiver  Archiver                 // nil なら FileArchiver{ReportDir}
+	Archiver  archive.Archiver         // nil なら archive.FileArchiver{ReportDir}
 	// ReadReport は最終報告の先頭と更新時刻を読む（リンクは辿らない）。nil なら pane.ReadReportHead。
 	ReadReport func(path string, limit int) (data []byte, mtime time.Time, ok bool, err error)
 	Logger     *slog.Logger
@@ -68,7 +69,7 @@ type Closer struct {
 	dir        string
 	notes      NoteSource
 	close      CloseFunc
-	archiver   Archiver
+	archiver   archive.Archiver
 	readReport func(string, int) ([]byte, time.Time, bool, error)
 	log        *slog.Logger
 
@@ -96,7 +97,7 @@ func NewCloser(o CloserOptions) *Closer {
 		trigger: make(chan struct{}, 1), progress: map[string]*progress{},
 	}
 	if c.archiver == nil {
-		c.archiver = FileArchiver{ReportDir: o.ReportDir}
+		c.archiver = archive.FileArchiver{ReportDir: o.ReportDir}
 	}
 	if c.readReport == nil {
 		c.readReport = pane.ReadReportHead
@@ -199,7 +200,7 @@ func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t Target) {
 		pr.judgeAfter = now.Add(judgeInterval)
 		c.log.Info("自動クローズの条件を満たしていません", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", v.wait)
 	case v.keep != "":
-		c.settle(t, p, pr, v, ArchiveResult{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false)
 	default:
 		c.closeOne(ctx, t, pr)
 	}

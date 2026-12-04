@@ -33,13 +33,14 @@ type Target struct {
 	// ServerStart・AgentPID は idle に戻った時点の tmux サーバーの起動時刻とエージェントの pid。いまのペインと違えば別のペイン。
 	ServerStart string
 	AgentPID    int
+	TimedOut    bool // wait_timeout の通知を出したあと
 }
 
 func (c closable) target() Target {
 	return Target{
 		QueueID: c.QueueID, Session: c.Session, Pane: c.Pane, PanePos: c.PanePos, AcceptedAt: c.AcceptedAt, Key: c.Key,
 		Repo: c.Repo, Skill: c.Skill, Issues: slices.Clone(c.Issues), PR: c.PR, Title: c.Title,
-		ServerStart: c.ServerStart, AgentPID: c.AgentPID,
+		ServerStart: c.ServerStart, AgentPID: c.AgentPID, TimedOut: c.TimedOut,
 	}
 }
 

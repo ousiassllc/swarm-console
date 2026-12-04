@@ -29,7 +29,8 @@ func (g *closeRig) hold(t *testing.T) queue.Target {
 	return ts[0]
 }
 
-// wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる（中身は置いたときのもの）。
+// wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる。
+// wait_timeout は中身が置いたときのまま。superseded は状態を superseded にして完了と読めないようにし、置いたときの要点は HeldSummary に分ける。
 func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string) {
 	t.Helper()
 	rs := g.Sink.idleReports()
@@ -40,8 +41,16 @@ func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string
 	if r.Closed || r.CloseReason != reason || r.QueueID != held.QueueID || !r.AcceptedAt.Equal(held.AcceptedAt) {
 		t.Errorf("closed = %v, reason = %q, queue_id = %q (want %q)", r.Closed, r.CloseReason, r.QueueID, held.QueueID)
 	}
-	if !r.Summary.OK || r.Summary.Status != reportsummary.StatusDone || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
+	held0 := reportsummary.FromBytes([]byte(doneReport))
+	wantSummary, wantHeld := held0, (*reportsummary.Summary)(nil)
+	if reason == queue.CloseSuperseded {
+		wantSummary, wantHeld = reportsummary.Summary{OK: true, Status: "superseded"}, &held0
+	}
+	if r.Summary != wantSummary || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
 		t.Errorf("summary = %+v, report_path = %q, idle = %v", r.Summary, r.ReportPath, r.IdleSince)
+	}
+	if (r.HeldSummary == nil) != (wantHeld == nil) || (wantHeld != nil && *r.HeldSummary != *wantHeld) {
+		t.Errorf("held_summary = %+v, want %+v", r.HeldSummary, wantHeld)
 	}
 	if r.Session != "0" || r.Pane != closePane || r.PaneLocal != closePane || r.PaneID != "%1" || r.Repo != "o/r" || r.Skill != "issue-sweep" || r.Title != "t" {
 		t.Errorf("report = %+v", r)
@@ -52,7 +61,7 @@ func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string
 }
 
 // 指摘 1: webhook が通知を置いたあと、自動クローズが決める前に対象から外れても（順番待ちの次の依頼・作業中になった・手の dispatch）、
-// 置いていた通知を closed: false・superseded で 1 回だけ出す（出ないまま消えない）。
+// 置いていた通知を closed: false・superseded で 1 回だけ出す（出ないまま消えない）。ペインが動き出しただけ（再開）では外れない（別のテスト）。
 func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -67,7 +76,11 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 				t.Fatalf("Run = %v, %v", ok, err)
 			}
 		}},
-		{"ペインが作業中になった", func(_ *testing.T, g *closeRig) { g.setState(finishedAt+time.Second, agent.StateWorking) }},
+		{"ペインが閉じられた", func(_ *testing.T, g *closeRig) { g.setState(finishedAt+time.Second, agent.StateShell) }},
+		{"別のエージェントになった", func(_ *testing.T, g *closeRig) {
+			g.Reg.edit(closePane, func(p *pane.PaneState) { p.AgentPID = closePID + 1 })
+			g.setState(finishedAt+time.Second, agent.StateWorking)
+		}},
 		{"手で dispatch した", func(_ *testing.T, g *closeRig) {
 			p, _ := g.Reg.get().Find(closePane)
 			g.AcceptDispatch(pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos})
@@ -93,7 +106,7 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 }
 
 // 指摘 1: 通知を置いてから HoldLimit たっても決まらない（ジョブ行が残る・idle が続かない）ときは、閉じずに対象から外し、
-// 置いていた通知を wait_timeout で 1 回だけ出す。HoldLimit に届かない間は出さない。
+// 置いていた通知を wait_timeout で出す（HoldLimit に届かない間は出さない）。対象からは外さず、閉じてよくなったら閉じて、その通知（closed: true）を続けて出す。
 func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -120,16 +133,24 @@ func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 			g.setState(finishedAt+queue.DefaultHoldLimit, tc.state)
 			g.pass(t)
 			g.wantHeldReport(t, held, queue.CloseWaitTimeout)
-			if len(g.Targets(g.Reg.get())) != 0 {
-				t.Fatal("wait_timeout のあとも対象に残っている")
+			if len(g.Targets(g.Reg.get())) != 1 {
+				t.Fatal("wait_timeout で対象から外れた（閉じてよくなっても閉じられない）")
+			}
+			g.pass(t) // 出した待ちは消え、もう一度出さない
+			if len(g.Sink.idleReports()) != 1 {
+				t.Fatalf("wait_timeout の通知が重なった: %d", len(g.Sink.idleReports()))
 			}
 			g.probe.SetJobs(false)
 			g.setState(finishedAt+queue.DefaultHoldLimit+time.Hour, agent.StateIdle)
 			g.pass(t)
 			g.setState(finishedAt+queue.DefaultHoldLimit+time.Hour+queue.IdleConfirm, agent.StateIdle)
 			g.pass(t)
-			if len(g.Sink.idleReports()) != 1 || g.cl.count() != 0 {
-				t.Fatalf("wait_timeout のあとに閉じた・通知が増えた: %v / %d", g.cl.closed, len(g.Sink.idleReports()))
+			rs := g.Sink.idleReports()
+			if g.cl.count() != 1 || len(rs) != 2 || !rs[1].Closed || rs[1].CloseReason != queue.CloseDone || !rs[1].AfterTimeout || rs[0].AfterTimeout {
+				t.Fatalf("wait_timeout のあとに閉じなかった・通知が続かない: %v / %+v", g.cl.closed, rs)
+			}
+			if len(g.Targets(g.Reg.get())) != 0 {
+				t.Fatal("閉じたあとも対象に残っている")
 			}
 		})
 	}
@@ -142,9 +163,9 @@ func TestHeldIdleReportSurvivesRestart(t *testing.T) {
 	g.setState(finishedAt, agent.StateIdle)
 	held := g.hold(t)
 	g.reopen(t) // 置いたことが残っている
-	g.setState(finishedAt+time.Second, agent.StateWorking)
+	g.setState(finishedAt+time.Second, agent.StateShell)
 	if len(g.Targets(g.Reg.get())) != 0 {
-		t.Fatal("作業中になったのに対象に残っている")
+		t.Fatal("ペインが閉じられたのに対象に残っている")
 	}
 	g.reopen(t) // 出す待ちが残っている
 	g.closer = g.newCloser(nil)
@@ -213,8 +234,8 @@ func TestHeldIdleReportFollowsConfiguredHoldLimit(t *testing.T) {
 			g.setState(finishedAt+limit, agent.StateIdle)
 			g.pass(t)
 			g.wantHeldReport(t, held, queue.CloseWaitTimeout)
-			if len(g.Targets(g.Reg.get())) != 0 {
-				t.Fatal("wait_timeout のあとも対象に残っている")
+			if len(g.Targets(g.Reg.get())) != 1 {
+				t.Fatal("wait_timeout で対象から外れた")
 			}
 		})
 	}

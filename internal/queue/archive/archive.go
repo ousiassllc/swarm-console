@@ -1,4 +1,5 @@
-package queue
+// Package archive は自動クローズが閉じる前に取る、最終報告とメモの控え（Issue #177 決定事項 7）。
+package archive
 
 import (
 	"context"
@@ -18,10 +19,10 @@ import (
 )
 
 const (
-	// ArchiveDirName は控えを置く、report_dir の下のフォルダ名（pane_close・dispatch が古い最終報告を移す先と同じ。P-11）。
-	ArchiveDirName = "archive"
-	// MaxArchiveBytes は控える最終報告の大きさの上限。超えたら控えられず（閉じず）、理由はログとペインのメモのログに残る。
-	MaxArchiveBytes = 16 << 20
+	// DirName は控えを置く、report_dir の下のフォルダ名（pane_close・dispatch が古い最終報告を移す先と同じ。P-11）。
+	DirName = "archive"
+	// MaxBytes は控える最終報告の大きさの上限。超えたら控えられず（閉じず）、理由はログとペインのメモのログに残る。
+	MaxBytes = 16 << 20
 
 	archiveDirMode  = 0o700
 	archiveFileMode = 0o600
@@ -29,14 +30,14 @@ const (
 	archiveNameTries = 100
 )
 
-// ArchiveStage は ArchiveError.Stage。どちらも、閉じる前の控えが取れなかったこと。
+// ArchiveStage は Error.Stage。どちらも、閉じる前の控えが取れなかったこと。
 const (
 	StageReport = "report" // 最終報告を archive/ へコピーできなかった
 	StageNote   = "note"   // メモを archive/ へ書き出せなかった
 )
 
-// ArchiveRequest は閉じる前の控えの依頼。
-type ArchiveRequest struct {
+// Request は閉じる前の控えの依頼。
+type Request struct {
 	PaneID  string
 	Pos     string // 最終報告のファイル名になる位置（Target.PanePos）
 	QueueID string
@@ -44,29 +45,29 @@ type ArchiveRequest struct {
 	Note    *notes.Note // メモが無ければ nil（メモの控えは作らない）
 }
 
-// ArchiveResult は控えのパス。サーバーが組み立てたものだけ（最終報告・メモの中身ではない）。
-type ArchiveResult struct {
+// Result は控えのパス。サーバーが組み立てたものだけ（最終報告・メモの中身ではない）。
+type Result struct {
 	Report string
 	Note   string // メモが無ければ ""
 }
 
-// ArchiveError は控えが取れなかったこと。Stage は StageReport か StageNote。
-type ArchiveError struct {
+// Error は控えが取れなかったこと。Stage は StageReport か StageNote。
+type Error struct {
 	Stage string
 	Err   error
 }
 
-func (e *ArchiveError) Error() string {
+func (e *Error) Error() string {
 	return "queue: 控え（" + e.Stage + "）を作れません: " + e.Err.Error()
 }
-func (e *ArchiveError) Unwrap() error { return e.Err }
+func (e *Error) Unwrap() error { return e.Err }
 
 // Archiver は閉じる前に、最終報告とメモを控える（Issue #177 決定事項 7）。
 // 控えは両方そろったときだけ成功とし、片方だけが残らないようにする（失敗したら作ったものを消す）。
 type Archiver interface {
-	Archive(ctx context.Context, req ArchiveRequest) (ArchiveResult, error)
+	Archive(ctx context.Context, req Request) (Result, error)
 	// Discard は Archive で作った控えを消す（そのあと閉じられなかったとき。元の最終報告はそのまま残っているので、控えを溜めない）。
-	Discard(res ArchiveResult) error
+	Discard(res Result) error
 }
 
 // FileArchiver は report_dir の下の archive/ に控えを置く Archiver。
@@ -80,27 +81,27 @@ type FileArchiver struct{ ReportDir string }
 var _ Archiver = FileArchiver{}
 
 // Archive は最終報告を archive/<位置>-<unix 秒>.md へコピーし、メモがあれば同じ名前の .note.json に書き出す。
-func (a FileArchiver) Archive(_ context.Context, req ArchiveRequest) (ArchiveResult, error) {
+func (a FileArchiver) Archive(_ context.Context, req Request) (Result, error) {
 	dir, err := a.ensureDir()
 	if err != nil {
-		return ArchiveResult{}, &ArchiveError{Stage: StageReport, Err: err}
+		return Result{}, &Error{Stage: StageReport, Err: err}
 	}
-	var res ArchiveResult
+	var res Result
 	if res.Report, err = copyReport(pane.ReportPath(a.ReportDir, req.Pos), dir, pane.ArchiveStem(req.Pos, req.At)); err != nil {
-		return ArchiveResult{}, &ArchiveError{Stage: StageReport, Err: err}
+		return Result{}, &Error{Stage: StageReport, Err: err}
 	}
 	if req.Note == nil {
 		return res, nil
 	}
 	if res.Note, err = writeNote(res.Report, req); err != nil {
 		_ = os.Remove(res.Report)
-		return ArchiveResult{}, &ArchiveError{Stage: StageNote, Err: err}
+		return Result{}, &Error{Stage: StageNote, Err: err}
 	}
 	return res, nil
 }
 
 // Discard は res のファイルを消す（無ければ何もしない）。
-func (a FileArchiver) Discard(res ArchiveResult) error {
+func (a FileArchiver) Discard(res Result) error {
 	var errs []error
 	for _, p := range []string{res.Report, res.Note} {
 		if p == "" {
@@ -115,7 +116,7 @@ func (a FileArchiver) Discard(res ArchiveResult) error {
 
 // ensureDir は archive/ を（無ければ 0700 で）用意して返す。リンク・通常ファイルなら使わない。
 func (a FileArchiver) ensureDir() (string, error) {
-	dir := filepath.Join(a.ReportDir, ArchiveDirName)
+	dir := filepath.Join(a.ReportDir, DirName)
 	fi, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -149,9 +150,9 @@ func copyReport(src, dir, stem string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	n, err := io.Copy(out, io.LimitReader(in, MaxArchiveBytes+1))
-	if err == nil && n > MaxArchiveBytes {
-		err = fmt.Errorf("最終報告が上限（%d バイト）を超えています", MaxArchiveBytes)
+	n, err := io.Copy(out, io.LimitReader(in, MaxBytes+1))
+	if err == nil && n > MaxBytes {
+		err = fmt.Errorf("最終報告が上限（%d バイト）を超えています", MaxBytes)
 	}
 	if err == nil {
 		err = out.Sync()
@@ -176,7 +177,7 @@ type noteFile struct {
 }
 
 // writeNote は最終報告の控え（reportPath）と同じ名前の .note.json にメモを書き出してそのパスを返す。
-func writeNote(reportPath string, req ArchiveRequest) (string, error) {
+func writeNote(reportPath string, req Request) (string, error) {
 	body, err := json.MarshalIndent(noteFile{
 		PaneID: req.PaneID, Pos: req.Pos, QueueID: req.QueueID, ArchivedAt: req.At.UTC().Format(time.RFC3339), Note: *req.Note,
 	}, "", "  ")

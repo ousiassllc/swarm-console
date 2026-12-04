@@ -14,6 +14,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/panetest"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/archive"
 )
 
 const (
@@ -51,18 +52,18 @@ func (n *fakeNotes) logLines() []string {
 	return slices.Clone(n.logs)
 }
 
-// fakeArchiver は queue.Archiver。呼び出しを数え、errs の順に失敗を返す（尽きたら成功。成功のときは inner に任せる）。
+// fakeArchiver は archive.Archiver。呼び出しを数え、errs の順に失敗を返す（尽きたら成功。成功のときは inner に任せる）。
 // dropNote なら、成功してもメモの控えのパスを返さない（控えが取れたと確かめられない）。
 type fakeArchiver struct {
 	mu        sync.Mutex
-	inner     queue.Archiver
+	inner     archive.Archiver
 	errs      []error
 	dropNote  bool
 	calls     int
-	discarded []queue.ArchiveResult
+	discarded []archive.Result
 }
 
-func (a *fakeArchiver) Archive(ctx context.Context, req queue.ArchiveRequest) (queue.ArchiveResult, error) {
+func (a *fakeArchiver) Archive(ctx context.Context, req archive.Request) (archive.Result, error) {
 	a.mu.Lock()
 	a.calls++
 	var err error
@@ -72,7 +73,7 @@ func (a *fakeArchiver) Archive(ctx context.Context, req queue.ArchiveRequest) (q
 	drop := a.dropNote
 	a.mu.Unlock()
 	if err != nil {
-		return queue.ArchiveResult{}, err
+		return archive.Result{}, err
 	}
 	res, err := a.inner.Archive(ctx, req)
 	if drop {
@@ -81,7 +82,7 @@ func (a *fakeArchiver) Archive(ctx context.Context, req queue.ArchiveRequest) (q
 	return res, err
 }
 
-func (a *fakeArchiver) Discard(res queue.ArchiveResult) error {
+func (a *fakeArchiver) Discard(res archive.Result) error {
 	a.mu.Lock()
 	a.discarded = append(a.discarded, res)
 	a.mu.Unlock()
@@ -130,7 +131,7 @@ func newCloseRigHold(t *testing.T, hold time.Duration) *closeRig {
 		t.Fatal(err)
 	}
 	g.cl = &fakeClose{rig: r}
-	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+	g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 	g.closer = g.newCloser(nil)
 	g.entry = entry("issue-sweep", 172)
 	g.accept(t)
@@ -224,7 +225,7 @@ func (g *closeRig) closedCount() int {
 
 func (g *closeRig) archiveEntries(t *testing.T) []string {
 	t.Helper()
-	es, err := os.ReadDir(filepath.Join(g.dir, queue.ArchiveDirName))
+	es, err := os.ReadDir(filepath.Join(g.dir, archive.DirName))
 	if os.IsNotExist(err) {
 		return nil
 	}

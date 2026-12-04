@@ -8,6 +8,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/panetest"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/archive"
 )
 
 // 入力待ちの 2 回目は 15 秒ちょうどで満たす（14 秒台では満たさない）。起点は idle を最初に見たスナップショット。
@@ -196,7 +197,7 @@ func TestAutoCloseIgnoresPanesNotAccepted(t *testing.T) {
 	r.Reg.edit(closePane, func(p *pane.PaneState) { p.AgentPID = closePID })
 	g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
 	g.cl = &fakeClose{rig: r}
-	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+	g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 	g.closer = g.newCloser(nil)
 	g.writeReport(t, t0)
 	for _, at := range []time.Duration{time.Minute, 10 * time.Minute, time.Hour} {
@@ -233,7 +234,7 @@ func TestAutoCloseOffKeepsPaneOpen(t *testing.T) {
 	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
 	g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
 	g.cl = &fakeClose{rig: r}
-	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+	g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 	g.closer = g.newCloser(nil)
 	g.entry = entry("issue-sweep", 172)
 	g.entry.NoAutoClose = true
@@ -253,7 +254,7 @@ func TestAutoCloseExcludedPaneIsNotTarget(t *testing.T) {
 	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
 	g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
 	g.cl = &fakeClose{rig: r}
-	g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+	g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 	g.closer = g.newCloser(nil)
 	g.entry = entry("issue-sweep", 172)
 	g.accept(t)
@@ -279,7 +280,7 @@ func TestAutoCloseIgnoresManualDispatch(t *testing.T) {
 			r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
 			g := &closeRig{rig: r, dir: t.TempDir(), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{}}
 			g.cl = &fakeClose{rig: r}
-			g.arch = &fakeArchiver{inner: queue.FileArchiver{ReportDir: g.dir}}
+			g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 			g.closer = g.newCloser(nil)
 			if tc.taskFirst {
 				g.entry = entry("issue-sweep", 172)

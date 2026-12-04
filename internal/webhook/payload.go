@@ -57,6 +57,9 @@ type Payload struct {
 	// ReportArchive・NoteArchive は閉じる前に控えを置いたパス（閉じたときだけ。メモが無ければ NoteArchive は ""）。
 	ReportArchive string `json:"report_archive"`
 	NoteArchive   string `json:"note_archive"`
+	// HeldSummary は close_reason が superseded のときだけ出す、出さずに置いたときに読んだ要点。そのとき summary・status は superseded で、
+	// 置いたときの「完了」などは読み取れない（もう言えないので）。ほかの件には出さない。
+	HeldSummary *reportsummary.Summary `json:"held_summary,omitempty"`
 }
 
 // CloseNotTarget は自動クローズの対象でないペインの pane.idle_report の close_reason。

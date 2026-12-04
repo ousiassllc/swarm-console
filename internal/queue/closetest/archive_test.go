@@ -11,24 +11,24 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
-	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/archive"
 )
 
 // 閉じる前の控え（FileArchiver。Issue #177 決定事項 7）：パスはサーバーが組み立て、リンクは辿らず、上書きしない。
 
 var archiveAt = time.Date(2026, 11, 29, 10, 5, 0, 0, time.UTC)
 
-func archiveSetup(t *testing.T) (queue.FileArchiver, string) {
+func archiveSetup(t *testing.T) (archive.FileArchiver, string) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(pane.ReportPath(dir, "T1"), []byte("report body"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return queue.FileArchiver{ReportDir: dir}, dir
+	return archive.FileArchiver{ReportDir: dir}, dir
 }
 
-func req(note *notes.Note) queue.ArchiveRequest {
-	return queue.ArchiveRequest{PaneID: "%1", Pos: "T1", QueueID: "q_" + strings.Repeat("a", 32), At: archiveAt, Note: note}
+func req(note *notes.Note) archive.Request {
+	return archive.Request{PaneID: "%1", Pos: "T1", QueueID: "q_" + strings.Repeat("a", 32), At: archiveAt, Note: note}
 }
 
 // 最終報告は archive/<位置>-<unix 秒>.md（0600）にコピー（元は残る）、archive/ は 0700。位置の `:` は `_`（P-11）。
@@ -99,8 +99,8 @@ func TestFileArchiverDoesNotFollowReportSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := a.Archive(context.Background(), req(nil))
-	var ae *queue.ArchiveError
-	if err == nil || !errors.As(err, &ae) || ae.Stage != queue.StageReport {
+	var ae *archive.Error
+	if err == nil || !errors.As(err, &ae) || ae.Stage != archive.StageReport {
 		t.Fatalf("err = %v", err)
 	}
 	if es, _ := os.ReadDir(filepath.Join(dir, "archive")); len(es) != 0 {
@@ -131,8 +131,8 @@ func TestFileArchiverNoteFailureRemovesReportCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := a.Archive(context.Background(), req(&notes.Note{Log: []notes.LogEntry{}}))
-	var ae *queue.ArchiveError
-	if err == nil || !errors.As(err, &ae) || ae.Stage != queue.StageNote {
+	var ae *archive.Error
+	if err == nil || !errors.As(err, &ae) || ae.Stage != archive.StageNote {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "archive", stem+".md")); !os.IsNotExist(err) {
@@ -147,7 +147,7 @@ func TestFileArchiverRejectsHugeReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(queue.MaxArchiveBytes + 1); err != nil {
+	if err := f.Truncate(archive.MaxBytes + 1); err != nil {
 		t.Fatal(err)
 	}
 	_ = f.Close()

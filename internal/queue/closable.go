@@ -59,9 +59,9 @@ func (s *Scheduler) HoldsIdleReport(snap *pane.Snapshot, p *pane.PaneState, h He
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
 	for i := range s.closable {
-		if c := &s.closable[i]; c.Pane == p.ID && c.AgentPID == p.AgentPID && c.ServerStart == snap.ServerStart {
+		if c := &s.closable[i]; c.Pane == p.ID && c.AgentPID == p.AgentPID && c.ServerStart == snap.ServerStart && !c.TimedOut {
 			h.HeldAt, h.PaneLocal, h.Note = snap.At, p.LocalPos(), p.Note
-			c.Held = &h
+			c.Held, c.Resumed = &h, false
 			s.saveBestEffortLocked()
 			return true
 		}
@@ -105,17 +105,39 @@ func (s *Scheduler) releaseClosableLocked(reason string, drop func(closable) boo
 	return len(s.closable) != n
 }
 
-// pruneClosableLocked は staleTarget と、置いてから holdLimit たっても決まらない対象を外す（閉じている最中は外さない）。変わったら true。
+// pruneClosableLocked は staleTarget を外し（置いた通知は superseded で出す待ちに移す）、置いた通知の動き出し・戻りを印し、
+// 置いてから holdLimit たっても決まらない通知を wait_timeout で出す待ちに移す（対象には残す）。閉じている最中は触らない。変わったら true。
 func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
 	now := s.clk.Now()
 	open := func(c closable) bool { return s.reserved[c.Pane] != closeOwner }
-	stale := s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return open(c) && staleTarget(snap, c) })
-	late := func(c closable) bool { return open(c) && c.Held != nil && !now.Before(c.Held.HeldAt.Add(s.holdLimit)) }
-	return s.releaseClosableLocked(CloseWaitTimeout, late) || stale
+	changed := s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return open(c) && staleTarget(snap, c) })
+	for i := range s.closable {
+		c := &s.closable[i]
+		if !open(*c) || c.Held == nil {
+			continue
+		}
+		if p, ok := snap.Find(c.Pane); ok && snap.At.After(c.AcceptedAt) {
+			switch {
+			case busyState(p.State) && !c.Resumed:
+				c.Resumed, changed = true, true // 動き出した。通知は次の入力待ちで出す（superseded では出さない）
+			case p.State == agent.StateIdle && c.Resumed:
+				c.Resumed, c.Held.HeldAt, changed = false, snap.At, true // 入力待ちに戻った。待つ上限を数え直す
+			}
+		}
+		if !c.Resumed && !now.Before(c.Held.HeldAt.Add(s.holdLimit)) {
+			s.pending = append(s.pending, pendingReport{closable: *c, Reason: CloseWaitTimeout, DroppedAt: now})
+			c.Held, c.TimedOut, changed = nil, true, true
+		}
+	}
+	return changed
 }
 
-// staleTarget は c のペインが shell に戻った・消えた（一覧が空のときは見ない）、作業中（working・asking・stalled）になった
-// （次に dispatch_task が受理するまで対象に戻らない）、または別のペイン（tmux サーバー・エージェントの起動し直し）になったか。
+func busyState(st agent.State) bool {
+	return st == agent.StateWorking || st == agent.StateAsking || st == agent.StateStalled
+}
+
+// staleTarget は c のペインが shell に戻った・消えた（一覧が空のときは見ない）、別のペイン（tmux サーバー・エージェントの起動し直し）になった、
+// または作業中（working・asking・stalled）になったか（次に dispatch_task が受理するまで対象に戻らない）。通知を置いた対象は、作業中でも外さない（再開）。
 func staleTarget(snap *pane.Snapshot, c closable) bool {
 	if !snap.At.After(c.AcceptedAt) {
 		return false
@@ -124,7 +146,9 @@ func staleTarget(snap *pane.Snapshot, c closable) bool {
 	if !ok {
 		return len(snap.Panes) > 0
 	}
-	return p.State == agent.StateShell || p.Agent == "" ||
-		p.State == agent.StateWorking || p.State == agent.StateAsking || p.State == agent.StateStalled ||
-		(snap.ServerStart != "" && snap.ServerStart != c.ServerStart) || (p.AgentPID != 0 && p.AgentPID != c.AgentPID)
+	if p.State == agent.StateShell || p.Agent == "" ||
+		(snap.ServerStart != "" && snap.ServerStart != c.ServerStart) || (p.AgentPID != 0 && p.AgentPID != c.AgentPID) {
+		return true
+	}
+	return busyState(p.State) && c.Held == nil
 }

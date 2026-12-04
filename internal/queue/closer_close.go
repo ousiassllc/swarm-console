@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue/archive"
 )
 
 // errNoteNotArchived はメモがあるのに、その控えが取れたと確かめられなかったこと（Issue #180 仕様 3）。
@@ -41,23 +42,23 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 		c.log.Info("自動クローズの条件を満たしていません（取り直し）", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", v.wait)
 		return
 	case v.keep != "":
-		c.settle(t, p, pr, v, ArchiveResult{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false)
 		return
 	}
 
 	note, _ := c.notes.Get(p.ID)
-	res, err := c.archiver.Archive(ctx, ArchiveRequest{PaneID: p.ID, Pos: t.PanePos, QueueID: t.QueueID, At: c.s.clk.Now(), Note: note})
+	res, err := c.archiver.Archive(ctx, archive.Request{PaneID: p.ID, Pos: t.PanePos, QueueID: t.QueueID, At: c.s.clk.Now(), Note: note})
 	if err == nil && note != nil && res.Note == "" {
-		err = &ArchiveError{Stage: StageNote, Err: errNoteNotArchived}
+		err = &archive.Error{Stage: archive.StageNote, Err: errNoteNotArchived}
 		c.discard(t, res)
 	}
 	if err != nil {
 		v.keep = CloseArchiveReport
-		if ae := (*ArchiveError)(nil); errors.As(err, &ae) && ae.Stage == StageNote {
+		if ae := (*archive.Error)(nil); errors.As(err, &ae) && ae.Stage == archive.StageNote {
 			v.keep = CloseArchiveNote
 		}
 		c.fail(ctx, t, v.keep, err)
-		c.settle(t, p, pr, v, ArchiveResult{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false)
 		return
 	}
 	cres, err := c.close(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()})
@@ -70,7 +71,7 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 		}
 		v.keep = CloseFailed
 		c.fail(ctx, t, v.keep, err)
-		c.settle(t, p, pr, v, ArchiveResult{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false)
 		return
 	}
 	if note != nil && !cres.NoteArchived {
@@ -82,7 +83,7 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 }
 
 // discard は閉じなかったときに、作った控えを消す（元の最終報告とメモは残っているので、控えを溜めない）。
-func (c *Closer) discard(t Target, res ArchiveResult) {
+func (c *Closer) discard(t Target, res archive.Result) {
 	if err := c.archiver.Discard(res); err != nil {
 		c.log.Warn("閉じなかったペインの控えを消せませんでした", "queue_id", t.QueueID, "err", err)
 	}
@@ -90,7 +91,7 @@ func (c *Closer) discard(t Target, res ArchiveResult) {
 
 // settle は閉じるかどうかを決めた t を自動クローズの対象から外し、pane.idle_report を 1 回だけ出す。
 // 決める前に対象から外れていた（置いていた通知は FlushHeldReports が出す）ときは出さない。
-func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res ArchiveResult, closed bool) {
+func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res archive.Result, closed bool) {
 	delete(c.progress, t.Pane)
 	if !c.s.Settle(t) {
 		return
@@ -101,7 +102,7 @@ func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, re
 			Repo: t.Repo, Skill: t.Skill, Issues: slices.Clone(t.Issues), PR: t.PR, Title: t.Title, At: c.s.clk.Now(),
 		},
 		AcceptedAt: t.AcceptedAt, IdleSince: pr.idleSince, Closed: closed, CloseReason: v.keep,
-		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note,
+		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note, AfterTimeout: t.TimedOut,
 	}
 	c.s.events.IdleReport(r)
 }
