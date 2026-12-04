@@ -266,10 +266,11 @@ func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e
 		// 画面が止まった omp は、件を送ったあとも作業が続くかをログで見続ける（10 分の上限を外す。Issue #115。P-107）。
 		n.o.Unaccepted.Retain(p.ID)
 	}
-	if n.o.Hold != nil && n.o.Hold(snap, p) {
+	sum := n.summary(p)
+	if n.o.Hold != nil && n.o.Hold(snap, p, HeldRound{ReportPath: n.reportPath(p), Summary: sum, IdleSince: e.ChangedAt}) {
 		return
 	}
-	body, err := json.Marshal(newPayload(n.o.ReportDir, p, e, n.summary(p)))
+	body, err := json.Marshal(newPayload(n.o.ReportDir, p, e, sum))
 	if err != nil {
 		n.o.Logger.Error("webhook の本文を作れませんでした", "event_id", e.EventID)
 		return

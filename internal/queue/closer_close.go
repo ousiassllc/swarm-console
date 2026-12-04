@@ -89,9 +89,12 @@ func (c *Closer) discard(t Target, res ArchiveResult) {
 }
 
 // settle は閉じるかどうかを決めた t を自動クローズの対象から外し、pane.idle_report を 1 回だけ出す。
+// 決める前に対象から外れていた（置いていた通知は FlushHeldReports が出す）ときは出さない。
 func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res ArchiveResult, closed bool) {
-	c.s.Settle(t)
 	delete(c.progress, t.Pane)
+	if !c.s.Settle(t) {
+		return
+	}
 	r := Report{
 		Event: Event{
 			QueueID: t.QueueID, Session: t.Session, Pane: p.ReportPos(), PaneLocal: p.LocalPos(), PaneID: p.ID,

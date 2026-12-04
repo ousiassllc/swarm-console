@@ -15,7 +15,7 @@ import (
 // newWebhook は送り先（[webhook] の url か、[webhook.sessions."<名前>"] の url）が 1 つでもあるときだけ通知を作る。
 // 無ければ nil（何も作らず、何も送らない。FR-STATE-1〜8）。
 // 戻り値の型を *webhook.Notifier にして、nil を pane.SnapshotObserver に入れたとき nil 判定が効かなくなるのを避ける。
-func newWebhook(cfg *config.Config, version string, logger *slog.Logger, un *pane.Unaccepted, hold func(*pane.Snapshot, *pane.PaneState) bool) (*webhook.Notifier, error) {
+func newWebhook(cfg *config.Config, version string, logger *slog.Logger, un *pane.Unaccepted, hold func(*pane.Snapshot, *pane.PaneState, webhook.HeldRound) bool) (*webhook.Notifier, error) {
 	if !cfg.Webhook.Enabled() {
 		return nil, nil
 	}

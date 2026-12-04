@@ -92,9 +92,9 @@ type rig struct {
 	at     time.Time
 	cancel context.CancelFunc
 	wait   func()
-	un     *pane.Unaccepted                                 // Notifier に渡す受理の記録（nil なら渡さない）
-	sleep  func(ctx context.Context, d time.Duration) error // 再送の待ち。nil なら noSleep
-	hold   func(*pane.Snapshot, *pane.PaneState) bool       // Notifier の Hold（自動クローズの対象）。nil なら渡さない
+	un     *pane.Unaccepted                                              // Notifier に渡す受理の記録（nil なら渡さない）
+	sleep  func(ctx context.Context, d time.Duration) error              // 再送の待ち。nil なら noSleep
+	hold   func(*pane.Snapshot, *pane.PaneState, webhook.HeldRound) bool // Notifier の Hold（自動クローズの対象）。nil なら渡さない
 }
 
 var noSleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }

@@ -193,9 +193,7 @@ func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 func (s *Scheduler) AcceptDispatch(ref pane.Ref) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := len(s.closable)
-	s.dropClosableLocked(ref.ID)
-	if len(s.closable) != n {
+	if s.dropClosableLocked(ref.ID) {
 		s.saveBestEffortLocked()
 	}
 }

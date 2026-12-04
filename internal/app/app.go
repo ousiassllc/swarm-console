@@ -135,8 +135,8 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	// 自動クローズの対象のペインの pane.idle_report は、閉じるかどうかを決めた Closer が出す（Issue #180）。Scheduler は Registry のあとに作るので、
 	// webhook には後から入る参照を渡す（最初のスナップショットは Run の後なので、それまでに入る）。
 	var sched *queue.Scheduler
-	hold := func(snap *pane.Snapshot, p *pane.PaneState) bool {
-		return sched != nil && sched.HoldsIdleReport(snap, p)
+	hold := func(snap *pane.Snapshot, p *pane.PaneState, r webhook.HeldRound) bool {
+		return sched != nil && sched.HoldsIdleReport(snap, p, queue.HeldReport{IdleSince: r.IdleSince, ReportPath: r.ReportPath, Summary: r.Summary})
 	}
 	wh, err := newWebhook(cfg, version, logger, un, hold)
 	if err != nil {

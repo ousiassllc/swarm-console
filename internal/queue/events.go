@@ -2,6 +2,7 @@ package queue
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/notes"
@@ -49,6 +50,8 @@ const (
 	CloseArchiveReport = "archive_report_failed" // 最終報告の控えが取れなかった
 	CloseArchiveNote   = "archive_note_failed"   // メモの控えが取れなかった（メモがあるのに控えが無いときも）
 	CloseFailed        = "close_failed"          // pane_close が失敗した
+	CloseSuperseded    = "superseded"            // 置いた通知を決める前に対象から外れた（次の依頼・手の dispatch・作業中・shell・別のペイン）。開けたまま
+	CloseWaitTimeout   = "wait_timeout"          // 置いた通知を HoldLimit たっても決められない（ジョブ行が残る・idle が続かない）。開けたまま
 )
 
 // Report は自動クローズの対象のペインについて、閉じるかどうかを決めたあとに 1 回だけ出す通知（pane.idle_report。Issue #180 仕様 4）。
@@ -65,6 +68,34 @@ type Report struct {
 	// ReportArchive・NoteArchive は閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは ""。
 	ReportArchive string
 	NoteArchive   string
+}
+
+// HeldReport は webhook が置いた pane.idle_report の中身。決める前に外れたら、これで出す（最終報告は次の dispatch で移るので、置いた時点の要点を持つ）。
+type HeldReport struct {
+	IdleSince  time.Time             `json:"idle_since"`
+	ReportPath string                `json:"report_path"`
+	Summary    reportsummary.Summary `json:"summary"`
+	HeldAt     time.Time             `json:"held_at"` // 置いたスナップショットの時刻（HoldLimit の起点）
+	PaneLocal  string                `json:"pane_local"`
+	Note       *notes.Summary        `json:"note,omitempty"`
+}
+
+// pendingReport は対象から外れた、置いていた通知の出す待ち（Closer.Pass が FlushHeldReports で出す）。queue.json に残すので、再起動でも消えない。
+type pendingReport struct {
+	closable
+	Reason    string    `json:"reason"`
+	DroppedAt time.Time `json:"dropped_at"`
+}
+
+func (p *pendingReport) report() Report {
+	h := p.Held
+	return Report{
+		Event: Event{
+			QueueID: p.QueueID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane,
+			Repo: p.Repo, Skill: p.Skill, Issues: slices.Clone(p.Issues), PR: p.PR, Title: p.Title, At: p.DroppedAt,
+		},
+		AcceptedAt: p.AcceptedAt, IdleSince: h.IdleSince, CloseReason: p.Reason, Summary: h.Summary, ReportPath: h.ReportPath, Note: h.Note,
+	}
 }
 
 // EventSink は Scheduler が状態を切り替えたときに呼ぶ通知の出口。呼び出しはロックの外で行う。

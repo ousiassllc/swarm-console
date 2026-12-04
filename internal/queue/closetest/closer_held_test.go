@@ -1,0 +1,193 @@
+package closetest
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
+)
+
+// hold は webhook が T1 の pane.idle_report を置く（いまのスナップショットで HoldsIdleReport を呼ぶ）。置けなければ失敗。
+// 返すのは置いたときの対象（queue_id を比べるため）。
+func (g *closeRig) hold(t *testing.T) queue.Target {
+	t.Helper()
+	snap := g.Reg.get()
+	p, _ := snap.Find(closePane)
+	h := queue.HeldReport{IdleSince: snap.At, ReportPath: g.reportPath(), Summary: reportsummary.FromBytes([]byte(doneReport))}
+	if !g.HoldsIdleReport(snap, p, h) {
+		t.Fatal("対象の T1 の通知を置けません")
+	}
+	ts := g.Targets(snap)
+	if len(ts) != 1 {
+		t.Fatalf("対象 = %+v", ts)
+	}
+	return ts[0]
+}
+
+// wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる（中身は置いたときのもの）。
+func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string) {
+	t.Helper()
+	rs := g.Sink.idleReports()
+	if len(rs) != 1 {
+		t.Fatalf("通知 = %d 件, want 1: %+v", len(rs), rs)
+	}
+	r := rs[0]
+	if r.Closed || r.CloseReason != reason || r.QueueID != held.QueueID || !r.AcceptedAt.Equal(held.AcceptedAt) {
+		t.Errorf("closed = %v, reason = %q, queue_id = %q (want %q)", r.Closed, r.CloseReason, r.QueueID, held.QueueID)
+	}
+	if !r.Summary.OK || r.Summary.Status != reportsummary.StatusDone || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
+		t.Errorf("summary = %+v, report_path = %q, idle = %v", r.Summary, r.ReportPath, r.IdleSince)
+	}
+	if r.Session != "0" || r.Pane != closePane || r.PaneLocal != closePane || r.PaneID != "%1" || r.Repo != "o/r" || r.Skill != "issue-sweep" || r.Title != "t" {
+		t.Errorf("report = %+v", r)
+	}
+	if g.cl.count() != 0 || g.arch.callCount() != 0 {
+		t.Errorf("閉じた = %v / 控え = %d", g.cl.closed, g.arch.callCount())
+	}
+}
+
+// 指摘 1: webhook が通知を置いたあと、自動クローズが決める前に対象から外れても（順番待ちの次の依頼・作業中になった・手の dispatch）、
+// 置いていた通知を closed: false・superseded で 1 回だけ出す（出ないまま消えない）。
+func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		drop func(t *testing.T, g *closeRig)
+	}{
+		{"順番待ちの次の依頼が同じペインに流れた", func(t *testing.T, g *closeRig) {
+			sub := mustSubmit(t, g.rig, entry("issue-sweep", 173), true)
+			if sub.Claim == nil || sub.Claim.Ref.Pos != closePane {
+				t.Fatalf("次の依頼が idle の T1 に流れない: %+v", sub.Claim)
+			}
+			if ok, err := g.Run(context.Background(), *sub.Claim, newSender(g.rig).send, nil); err != nil || !ok {
+				t.Fatalf("Run = %v, %v", ok, err)
+			}
+		}},
+		{"ペインが作業中になった", func(_ *testing.T, g *closeRig) { g.setState(finishedAt+time.Second, agent.StateWorking) }},
+		{"手で dispatch した", func(_ *testing.T, g *closeRig) {
+			p, _ := g.Reg.get().Find(closePane)
+			g.AcceptDispatch(pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newCloseRig(t)
+			g.finish(t)
+			g.setState(finishedAt, agent.StateIdle)
+			held := g.hold(t)
+			g.pass(t)
+			tc.drop(t, g)
+			g.pass(t)
+			g.wantHeldReport(t, held, queue.CloseSuperseded)
+			g.Clk.Advance(time.Hour)
+			g.Reg.set(g.Clk.Now(), nil)
+			g.pass(t)
+			if n := len(g.Sink.idleReports()); n != 1 {
+				t.Fatalf("通知が増えた: %d", n)
+			}
+		})
+	}
+}
+
+// 指摘 1: 通知を置いてから HoldLimit たっても決まらない（ジョブ行が残る・idle が続かない）ときは、閉じずに対象から外し、
+// 置いていた通知を wait_timeout で 1 回だけ出す。HoldLimit に届かない間は出さない。
+func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state agent.State
+		jobs  bool
+	}{
+		{"ジョブ行が残る", agent.StateIdle, true},
+		{"状態が分からないまま", agent.StateUnknown, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newCloseRig(t)
+			g.finish(t)
+			g.probe.SetJobs(tc.jobs)
+			g.setState(finishedAt, agent.StateIdle)
+			held := g.hold(t)
+			g.pass(t)
+			for _, at := range []time.Duration{queue.IdleConfirm, time.Minute, queue.HoldLimit - time.Second} {
+				g.setState(finishedAt+at, tc.state)
+				g.pass(t)
+			}
+			if len(g.Sink.idleReports()) != 0 || len(g.Targets(g.Reg.get())) != 1 {
+				t.Fatalf("HoldLimit の前に通知した・対象から外した: %+v", g.Sink.idleReports())
+			}
+			g.setState(finishedAt+queue.HoldLimit, tc.state)
+			g.pass(t)
+			g.wantHeldReport(t, held, queue.CloseWaitTimeout)
+			if len(g.Targets(g.Reg.get())) != 0 {
+				t.Fatal("wait_timeout のあとも対象に残っている")
+			}
+			g.probe.SetJobs(false)
+			g.setState(finishedAt+queue.HoldLimit+time.Hour, agent.StateIdle)
+			g.pass(t)
+			g.setState(finishedAt+queue.HoldLimit+time.Hour+queue.IdleConfirm, agent.StateIdle)
+			g.pass(t)
+			if len(g.Sink.idleReports()) != 1 || g.cl.count() != 0 {
+				t.Fatalf("wait_timeout のあとに閉じた・通知が増えた: %v / %d", g.cl.closed, len(g.Sink.idleReports()))
+			}
+		})
+	}
+}
+
+// 置いた通知と、外れて出す待ちは queue.json に残る。再起動をまたいでも出ないまま消えない。
+func TestHeldIdleReportSurvivesRestart(t *testing.T) {
+	g := newCloseRig(t)
+	g.finish(t)
+	g.setState(finishedAt, agent.StateIdle)
+	held := g.hold(t)
+	g.reopen(t) // 置いたことが残っている
+	g.setState(finishedAt+time.Second, agent.StateWorking)
+	if len(g.Targets(g.Reg.get())) != 0 {
+		t.Fatal("作業中になったのに対象に残っている")
+	}
+	g.reopen(t) // 出す待ちが残っている
+	g.closer = g.newCloser(nil)
+	g.pass(t)
+	g.wantHeldReport(t, held, queue.CloseSuperseded)
+}
+
+// 置いたあとに自動クローズが決めたら、その通知（closed: true）だけを出し、閉じたあと（shell）に superseded を重ねて出さない。
+// 閉じている最中に別の経路（順番待ちのランナーなど）がスナップショットを取り込んでも、対象は外れない（決めて通知するのは自動クローズ）。
+func TestHeldIdleReportSettledOnce(t *testing.T) {
+	g := newCloseRig(t)
+	g.finish(t)
+	g.setState(finishedAt, agent.StateIdle)
+	g.hold(t)
+	g.pass(t)
+	g.cl.hook = func(pane.Ref) {
+		g.Reg.set(g.Clk.Now(), map[string]agent.State{closePane: agent.StateShell})
+		g.Targets(g.Reg.get())
+	}
+	g.setState(finishedAt+queue.IdleConfirm, agent.StateIdle)
+	g.pass(t)
+	g.setState(finishedAt+time.Hour, agent.StateShell)
+	g.pass(t)
+	rs := g.Sink.idleReports()
+	if g.cl.count() != 1 || len(rs) != 1 || !rs[0].Closed || rs[0].CloseReason != queue.CloseDone {
+		t.Fatalf("閉じた = %v / 通知 = %+v", g.cl.closed, rs)
+	}
+}
+
+// 指摘 2: tmux の一覧が空（取得に失敗した・繋がらない）のスナップショットでは、受理済みの記録を外さない。
+// 重複判定に残り、一覧が戻って idle になれば、自動クローズの対象に移って閉じる。
+func TestEmptyPaneListKeepsAcceptedRecord(t *testing.T) {
+	g := newCloseRig(t)
+	full := g.Reg.get().Panes
+	g.setState(time.Minute, agent.StateWorking)
+	g.Reg.editSnap(func(s *pane.Snapshot) { s.Panes = nil })
+	if _, err := g.Submit(context.Background(), g.entry, true); apperr.As(err).Code != apperr.DuplicateRequest {
+		t.Fatalf("一覧が空のスナップショットで受理済みの記録が外れた: %v", err)
+	}
+	g.Reg.editSnap(func(s *pane.Snapshot) { s.Panes = full })
+	g.finish(t)
+	g.idleFor(t, queue.IdleConfirm)
+	if g.cl.count() != 1 || g.closedCount() != 1 {
+		t.Fatalf("一覧が戻って完了したのに閉じない: %v / %+v", g.cl.closed, g.Sink.idleReports())
+	}
+}

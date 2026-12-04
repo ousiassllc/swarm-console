@@ -93,12 +93,14 @@ func (s *Scheduler) hasClosableLocked(t Target) bool {
 }
 
 // Settle は t のペインについて閉じるかどうかを決め終えた（閉じた・閉じないと決めた）ので、自動クローズの対象から外す。
-// 閉じないと決めたペインは、次に受理されるまで対象に戻らない（通知は決めたときの 1 回だけ）。
-func (s *Scheduler) Settle(t Target) {
+// 閉じないと決めたペインは、次に受理されるまで対象に戻らない。すでに外れていた（通知は FlushHeldReports が出す）なら false。
+func (s *Scheduler) Settle(t Target) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.hasClosableLocked(t) {
-		s.dropClosableLocked(t.Pane)
-		s.saveBestEffortLocked()
+	if !s.hasClosableLocked(t) {
+		return false
 	}
+	s.closable = slices.DeleteFunc(s.closable, func(c closable) bool { return c.Pane == t.Pane })
+	s.saveBestEffortLocked()
+	return true
 }

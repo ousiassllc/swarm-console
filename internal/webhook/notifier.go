@@ -11,6 +11,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
 // Options は Notifier の依存。Config・ReportDir・StatePath は必須で、残りは空なら既定。
@@ -28,9 +29,17 @@ type Options struct {
 	// pane.idle_report の件を作ったペインを Retain して、そのあとも作業が続くかをログで見続ける（Issue #115）。
 	Unaccepted *pane.Unaccepted
 	// Hold は p のペインの pane.idle_report を、ここでは作らずに置いておくか（自動クローズの対象。Issue #180 仕様 4）。
-	// true のペインは、回を done にするだけで件を作らない（閉じるかどうかを決めた自動クローズが、閉じた・閉じない・理由を載せて 1 回だけ出す）。
-	// nil なら置いておかない（今までどおり）。
-	Hold func(snap *pane.Snapshot, p *pane.PaneState) bool
+	// true のペインは、回を done にするだけで件を作らない（閉じるかどうかを決めた自動クローズが、閉じた・閉じない・理由を載せて 1 回だけ出す。
+	// 決める前に対象から外れたら、r の中身で 1 回だけ出す）。nil なら置いておかない（今までどおり）。
+	Hold func(snap *pane.Snapshot, p *pane.PaneState, r HeldRound) bool
+}
+
+// HeldRound は Hold に渡す、件にするはずだった回の中身（最終報告のパスと要点・idle を見始めた時刻）。
+// 最終報告は次の dispatch で archive/ へ移るので、件にするときと同じ時点で読んだ要点を渡す。
+type HeldRound struct {
+	ReportPath string
+	Summary    reportsummary.Summary
+	IdleSince  time.Time
 }
 
 // Notifier はスナップショットを見て、ペインが working → idle になり最終報告が書かれた回ごと（pane.idle_report）と、ペインが asking になった回ごと

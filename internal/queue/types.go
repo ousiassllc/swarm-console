@@ -157,4 +157,6 @@ type closable struct {
 	active
 	ServerStart string `json:"server_start"`
 	AgentPID    int    `json:"agent_pid"`
+	// Held は webhook が出さずに置いている pane.idle_report（HoldsIdleReport が true を返したとき）。無ければ nil。
+	Held *HeldReport `json:"held,omitempty"`
 }

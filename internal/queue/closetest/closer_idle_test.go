@@ -312,15 +312,15 @@ func TestHoldsIdleReportOnlyForTargets(t *testing.T) {
 	snap := g.Reg.get()
 	t1, _ := snap.Find(closePane)
 	t2, _ := snap.Find("T2")
-	if !g.HoldsIdleReport(snap, t1) {
+	if !g.HoldsIdleReport(snap, t1, queue.HeldReport{}) {
 		t.Fatal("対象の T1 を置いておかない")
 	}
-	if g.HoldsIdleReport(snap, t2) {
+	if g.HoldsIdleReport(snap, t2, queue.HeldReport{}) {
 		t.Fatal("対象でない T2 を置いておいた")
 	}
 	other := *t1
 	other.AgentPID = closePID + 1 // エージェントを起動し直した（別のペイン）
-	if g.HoldsIdleReport(snap, &other) {
+	if g.HoldsIdleReport(snap, &other, queue.HeldReport{}) {
 		t.Fatal("別のエージェントになったペインを置いておいた")
 	}
 }
