@@ -110,23 +110,23 @@ func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 			g.setState(finishedAt, agent.StateIdle)
 			held := g.hold(t)
 			g.pass(t)
-			for _, at := range []time.Duration{queue.IdleConfirm, time.Minute, queue.HoldLimit - time.Second} {
+			for _, at := range []time.Duration{queue.IdleConfirm, time.Minute, queue.DefaultHoldLimit - time.Second} {
 				g.setState(finishedAt+at, tc.state)
 				g.pass(t)
 			}
 			if len(g.Sink.idleReports()) != 0 || len(g.Targets(g.Reg.get())) != 1 {
 				t.Fatalf("HoldLimit の前に通知した・対象から外した: %+v", g.Sink.idleReports())
 			}
-			g.setState(finishedAt+queue.HoldLimit, tc.state)
+			g.setState(finishedAt+queue.DefaultHoldLimit, tc.state)
 			g.pass(t)
 			g.wantHeldReport(t, held, queue.CloseWaitTimeout)
 			if len(g.Targets(g.Reg.get())) != 0 {
 				t.Fatal("wait_timeout のあとも対象に残っている")
 			}
 			g.probe.SetJobs(false)
-			g.setState(finishedAt+queue.HoldLimit+time.Hour, agent.StateIdle)
+			g.setState(finishedAt+queue.DefaultHoldLimit+time.Hour, agent.StateIdle)
 			g.pass(t)
-			g.setState(finishedAt+queue.HoldLimit+time.Hour+queue.IdleConfirm, agent.StateIdle)
+			g.setState(finishedAt+queue.DefaultHoldLimit+time.Hour+queue.IdleConfirm, agent.StateIdle)
 			g.pass(t)
 			if len(g.Sink.idleReports()) != 1 || g.cl.count() != 0 {
 				t.Fatalf("wait_timeout のあとに閉じた・通知が増えた: %v / %d", g.cl.closed, len(g.Sink.idleReports()))
@@ -189,5 +189,33 @@ func TestEmptyPaneListKeepsAcceptedRecord(t *testing.T) {
 	g.idleFor(t, queue.IdleConfirm)
 	if g.cl.count() != 1 || g.closedCount() != 1 {
 		t.Fatalf("一覧が戻って完了したのに閉じない: %v / %+v", g.cl.closed, g.Sink.idleReports())
+	}
+}
+
+// 置いた通知を待つ上限は [ops] autoclose_hold_limit（queue.Options.HoldLimit）で決まる。上限の 1 秒前までは対象に残し、上限で外して wait_timeout で出す
+// （既定の 5 分より短くも長くもできる）。
+func TestHeldIdleReportFollowsConfiguredHoldLimit(t *testing.T) {
+	for _, limit := range []time.Duration{2 * time.Minute, 20 * time.Minute} {
+		t.Run(limit.String(), func(t *testing.T) {
+			g := newCloseRigHold(t, limit)
+			g.finish(t)
+			g.probe.SetJobs(true)
+			g.setState(finishedAt, agent.StateIdle)
+			held := g.hold(t)
+			g.pass(t)
+			for _, at := range []time.Duration{queue.IdleConfirm, limit / 2, limit - time.Second} {
+				g.setState(finishedAt+at, agent.StateIdle)
+				g.pass(t)
+			}
+			if len(g.Sink.idleReports()) != 0 || len(g.Targets(g.Reg.get())) != 1 {
+				t.Fatalf("設定の上限 %s の前に通知した・対象から外した: %+v", limit, g.Sink.idleReports())
+			}
+			g.setState(finishedAt+limit, agent.StateIdle)
+			g.pass(t)
+			g.wantHeldReport(t, held, queue.CloseWaitTimeout)
+			if len(g.Targets(g.Reg.get())) != 0 {
+				t.Fatal("wait_timeout のあとも対象に残っている")
+			}
+		})
 	}
 }

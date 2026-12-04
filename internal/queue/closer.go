@@ -20,8 +20,8 @@ const (
 	// （最終報告・画面を、スナップショットのたびに読まない）。
 	judgeInterval = IdleConfirm
 
-	// HoldLimit は webhook が pane.idle_report を置いてから決めるのを待つ上限。過ぎたら閉じずに外し、置いた通知を wait_timeout で出す。
-	HoldLimit = 5 * time.Minute
+	// DefaultHoldLimit は webhook が置いた pane.idle_report を決めるのを待つ上限の既定（[ops] autoclose_hold_limit。Options.HoldLimit が 0 のとき）。過ぎたら閉じずに外し、wait_timeout で出す。
+	DefaultHoldLimit = 5 * time.Minute
 
 	// jobScreenLines はバックグラウンドのジョブの表示を探す、画面の下からの行数。
 	jobScreenLines = 60
@@ -60,7 +60,7 @@ type CloserOptions struct {
 // どれかが失敗したら閉じない。閉じるかどうかを決めたら、そのペインについて pane.idle_report を 1 回だけ出し（EventSink.IdleReport）、
 // 自動クローズの対象から外す。状態が「判断待ち」「失敗」・状態行が無いときは、閉じない通知だけを出して開けたままにする。
 // 最終報告がまだ無い・ジョブ行があるなど、待てば満たすかもしれない間は、決めずに確かめ直す。
-// webhook が置いた通知は、決める前に外れた・HoldLimit たっても決まらないとき、Scheduler.FlushHeldReports が閉じずに 1 回だけ出す。
+// webhook が置いた通知は、決める前に外れた・保留の上限（Options.HoldLimit）たっても決まらないとき、Scheduler.FlushHeldReports が閉じずに 1 回だけ出す。
 type Closer struct {
 	s          *Scheduler
 	panes      pane.Registry
@@ -162,7 +162,7 @@ func (c *Closer) Pass(ctx context.Context) error {
 			delete(c.progress, id)
 		}
 	}
-	// 決める前に対象から外れたペインの、置いていた通知を出す（次の依頼・手の dispatch・作業中になった・HoldLimit 切れ）。
+	// 決める前に対象から外れたペインの、置いていた通知を出す（次の依頼・手の dispatch・作業中になった・保留の上限切れ）。
 	c.s.FlushHeldReports()
 	return nil
 }

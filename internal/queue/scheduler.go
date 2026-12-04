@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/clock"
@@ -31,7 +33,8 @@ type Options struct {
 	Events EventSink     // nil なら LogSink
 	Logger *slog.Logger  // nil なら捨てる
 	// Exclude は自動クローズの対象から外すペインか（config の [autoclose]。セッション名とセッション内の位置）。nil なら外さない。
-	Exclude func(session, local string) bool
+	Exclude   func(session, local string) bool
+	HoldLimit time.Duration // 置いた pane.idle_report を決めるまで待つ上限（[ops] autoclose_hold_limit）。0 は DefaultHoldLimit
 	// 以下はテスト用の差し込み。nil なら本番の既定（NewID・store.WriteFileAtomic）。
 	NewID func() (string, error)
 	Write func(path string, data []byte, perm os.FileMode) error
@@ -50,7 +53,8 @@ type Scheduler struct {
 	newID  func() (string, error)
 	write  func(string, []byte, os.FileMode) error
 	// exclude は Options.Exclude。
-	exclude func(session, local string) bool
+	exclude   func(session, local string) bool
+	holdLimit time.Duration // Options.HoldLimit
 
 	mu         sync.Mutex
 	entries    []*Entry          // 作った順。waiting・starting・failed
@@ -81,7 +85,7 @@ func New(opts Options) (*Scheduler, error) {
 		return nil, errors.New("queue: Path と Panes が必要です")
 	}
 	s := &Scheduler{
-		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path, exclude: opts.Exclude,
+		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path, exclude: opts.Exclude, holdLimit: cmp.Or(opts.HoldLimit, DefaultHoldLimit),
 		newID: opts.NewID, write: opts.Write, reserved: map[string]string{}, wake: make(chan struct{}, 1),
 	}
 	if s.clk == nil {

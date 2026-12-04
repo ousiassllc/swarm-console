@@ -3,6 +3,9 @@ package dispatchtests
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/queue"
 )
 
 // Issue #180 追加の決定 B: [ops] manual_dispatch_clients で dispatch（手動の投入）を呼べるクライアントを限る。
@@ -44,6 +47,50 @@ func TestOpsRejectsBadValues(t *testing.T) {
 	} {
 		if _, err := parseAutoClose(body); err == nil || !strings.Contains(strings.ToLower(err.Error()), "ops") {
 			t.Errorf("%q: err = %v", body, err)
+		}
+	}
+}
+
+// [ops] autoclose_hold_limit：書かなければ 5 分。書いた期間がそのまま入る（manual_dispatch_clients と同じ [ops] に並べて書ける）。
+func TestOpsAutoCloseHoldLimit(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want time.Duration
+	}{
+		{"", 5 * time.Minute},
+		{"[ops]\n", queue.DefaultHoldLimit}, // 既定は config と queue で同じ 5 分
+		{"[ops]\nmanual_dispatch_clients = []\n", 5 * time.Minute},
+		{"[ops]\nautoclose_hold_limit = \"90s\"\n", 90 * time.Second},
+		{"[ops]\nautoclose_hold_limit = \"1h30m\"\nmanual_dispatch_clients = [\"boss\"]\n", 90 * time.Minute},
+	} {
+		cfg, err := parseAutoClose(tc.body)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.body, err)
+		}
+		if cfg.Ops.HoldLimit != tc.want {
+			t.Errorf("%q: HoldLimit = %s, want %s", tc.body, cfg.Ops.HoldLimit, tc.want)
+		}
+	}
+}
+
+// 0・負の値・書式の間違い・文字列でない値は起動を拒否し、エラーにキー名と値を入れる。
+func TestOpsAutoCloseHoldLimitRejectsBadValues(t *testing.T) {
+	for _, tc := range []struct{ body, value string }{
+		{"[ops]\nautoclose_hold_limit = \"0s\"\n", "0s"},
+		{"[ops]\nautoclose_hold_limit = \"0\"\n", "0"},
+		{"[ops]\nautoclose_hold_limit = \"-5m\"\n", "-5m"},
+		{"[ops]\nautoclose_hold_limit = \"5\"\n", "5"},
+		{"[ops]\nautoclose_hold_limit = \"five minutes\"\n", "five minutes"},
+		{"[ops]\nautoclose_hold_limit = \"\"\n", ""},
+	} {
+		_, err := parseAutoClose(tc.body)
+		if err == nil || !strings.Contains(err.Error(), "ops.autoclose_hold_limit") || !strings.Contains(err.Error(), `"`+tc.value+`"`) {
+			t.Errorf("%q: err = %v（キー名と値 %q を含むはず）", tc.body, err, tc.value)
+		}
+	}
+	for _, body := range []string{"[ops]\nautoclose_hold_limit = 300\n", "[ops]\nautoclose_hold_limit = true\n"} {
+		if _, err := parseAutoClose(body); err == nil {
+			t.Errorf("%q: 文字列でない値を受け付けた", body)
 		}
 	}
 }

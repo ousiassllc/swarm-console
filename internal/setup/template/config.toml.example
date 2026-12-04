@@ -134,6 +134,11 @@
 
 # [ops]
 #   manual_dispatch_clients = ["owner-phone"]
+#   autoclose_hold_limit = "5m"
+
+# autoclose_hold_limit は、自動クローズの対象のペインで、webhook が置いた pane.idle_report を自動クローズが決めるまで待つ上限（既定 5m）。
+# 過ぎたら閉じずに対象から外し、置いた通知を close_reason "wait_timeout" で 1 回だけ出す。"5m"・"90s" のような 0 より大きい期間だけ
+# （書式の間違い・0・負の値は起動を拒否する）。manual_dispatch_clients と同じ [ops] の見出しの下に置く。
 
 # --- ペインの固定名（"セッション:ウィンドウ.ペイン番号" = "名前"） ---
 

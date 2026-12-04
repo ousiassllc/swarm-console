@@ -23,6 +23,7 @@ const (
 	defaultStalledAfter     = 15 * time.Minute
 	defaultLayoutWarningTTL = 10 * time.Minute
 	defaultAcceptTimeout    = 10 * time.Second
+	defaultHoldLimit        = 5 * time.Minute // [ops] autoclose_hold_limit（queue.DefaultHoldLimit と同じ）
 	defaultStartTimeout     = 30 * time.Second
 	defaultLockTimeout      = 60 * time.Second
 	defaultTitlePrefix      = "agent: "

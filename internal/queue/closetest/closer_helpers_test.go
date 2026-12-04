@@ -118,9 +118,12 @@ const (
 // doneReport は状態行が「完了」の最終報告。
 const doneReport = "## 要点\n- 状態: 完了\n- やったこと: 実装した\n- 結果: PR #1・CI 緑\n- 悠太さんに聞きたいこと: なし\n- 次の一手: なし\n\n本文\n"
 
-func newCloseRig(t *testing.T) *closeRig {
+func newCloseRig(t *testing.T) *closeRig { return newCloseRigHold(t, 0) }
+
+// newCloseRigHold は置いた通知を待つ上限（[ops] autoclose_hold_limit）を hold にした closeRig（0 は既定）。
+func newCloseRigHold(t *testing.T, hold time.Duration) *closeRig {
 	t.Helper()
-	r := newRig(t, map[string]agent.State{closePane: agent.StateShell})
+	r := newRigHold(t, map[string]agent.State{closePane: agent.StateShell}, hold)
 	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
 	g := &closeRig{rig: r, dir: filepath.Join(t.TempDir(), "reports"), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{note: &notes.Note{Repo: "o/r", Items: []string{"#172"}, Log: []notes.LogEntry{}}}}
 	if err := os.MkdirAll(g.dir, 0o700); err != nil {

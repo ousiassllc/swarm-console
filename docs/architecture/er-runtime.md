@@ -186,7 +186,7 @@ erDiagram
         string idle_since "入力待ちを見始めた時刻（state_changed_at）"
         string report_path "最終報告のパス"
         object summary "置いたときに読んだ要点（pane.idle_report の summary と同じ形）"
-        string held_at "置いたスナップショットの時刻（5 分の上限の起点）"
+        string held_at "置いたスナップショットの時刻（`[ops] autoclose_hold_limit`（既定 5 分）の上限の起点）"
         string pane_local "セッション内の位置（webhook の pane）"
         object note "メモの要約。無ければ無い"
     }
@@ -226,7 +226,7 @@ erDiagram
 | 状態 | `entries[].state` は `waiting`（空きを待つ）・`starting`（ペインを予約してから受理まで）・`failed`（受理されなかった・送れなかった。7 日残る）だけ。作業中は `entries` に持たず、受理したら `entries` から外して `active` に鍵を移す。作業中はペインの `state: working` で表す |
 | `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットと、ペインの一覧が空のスナップショット（tmux に繋がらない・一覧を取れない）では外さない。`unknown` など判定できない状態でも外さない。`idle` に戻って外れるものは、`closable` に移す（`shell` に戻った・消えたものは移さない） |
 | `closable`（自動クローズの対象。FR-DIS-20） | 受理したペインが `idle` に戻ったときに `active` から移る（`no_autoclose` の受理と、`config.toml` の `[autoclose]` で外したペインは移さない。Issue #180）。閉じるかどうかを決めたら外す（閉じない・失敗と決めたときも外し、次に受理されるまで戻らない）。`dispatch`（ペイン指定）の受理は `active` にも `closable` にも入れない（そのペインの前の `closable` があれば外すだけ。`queue_id` 空の記録は作らない。Issue #180 の追加。P-132）。`dispatch`（ペイン指定）は `active` にあるペインを `invalid_state`（`state: working`）で断る。ペインごとに 1 件で、同じペインへの新しい受理（`active` に入るとき）で置き換わる。`server_start`・`agent_pid` は移した時点のスナップショットのもの。エージェントの pid・tmux サーバーの起動時刻が分からないペインは移さない。外れるのは、ペインが `working`・`asking`・`stalled` になった（新しい作業を始めたペイン。次に `dispatch_task` が受理するまで対象に戻らない）・ペインが `shell` になった・エージェントが無くなった・ペインが消えた（ペインの一覧が空のスナップショットは「消えた」と見ない）・tmux サーバーの起動時刻やエージェントの pid が違う（別のペイン）・閉じ終えたとき。idle の経過（5 分）の起点はメモリだけに持ち、`queue.json` には書かない（再起動で数え直す）。重複判定には使わない（重複の鍵は `active` から外れた時点で外れる） |
-| `held`・`pending_reports`（Issue #180 の追加） | webhook が `closable` のペインの `pane.idle_report` を出さずに置いたら、その中身を `held` に書く。`held` のある対象が、決める前に外れた（次の受理・`dispatch` の受理・`working`・`asking`・`stalled`・`shell`・消えた・別のペイン）、または `held_at` から 5 分たっても決まらない（閉じている最中は外さない）ときは、`pending_reports` に移し、自動クローズが `closed: false`・`close_reason`（`superseded`・`wait_timeout`）の `pane.idle_report` を出してから消す。無ければ `pending_reports` は書かない |
+| `held`・`pending_reports`（Issue #180 の追加） | webhook が `closable` のペインの `pane.idle_report` を出さずに置いたら、その中身を `held` に書く。`held` のある対象が、決める前に外れた（次の受理・`dispatch` の受理・`working`・`asking`・`stalled`・`shell`・消えた・別のペイン）、または `held_at` から `[ops] autoclose_hold_limit`（既定 5 分）たっても決まらない（閉じている最中は外さない）ときは、`pending_reports` に移し、自動クローズが `closed: false`・`close_reason`（`superseded`・`wait_timeout`）の `pane.idle_report` を出してから消す。無ければ `pending_reports` は書かない |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
 | 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head` は見ない |
 | 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |

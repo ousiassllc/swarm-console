@@ -40,7 +40,7 @@ erDiagram
         bool update_auto "true"
         table webhook "[webhook] と [webhook.sessions.名前]（FR-STATE-4・8）。送り先が無ければオフ（既定）"
         table autoclose "[autoclose] exclude_sessions・exclude_panes（Issue #180）。自動クローズの対象から外す。既定は空"
-        table ops "[ops] manual_dispatch_clients（Issue #180）。dispatch（手動の投入）を呼べるクライアントの name の配列。キーが無ければ全員に許す"
+        table ops "[ops] manual_dispatch_clients（Issue #180）。dispatch（手動の投入）を呼べるクライアントの name の配列。キーが無ければ全員に許す。autoclose_hold_limit：置いた通知を決めるまで待つ上限（既定 5m）"
     }
     SESSION {
         string name
@@ -86,7 +86,7 @@ erDiagram
 | `agents.<name>` | `<name>` は `omp`・`claude`・`codex` だけ。書かれたキーだけ組み込みの既定を上書きする。正規表現（`working_re`・`ask_re`・`idle_re`・`status_line_re`・`border_re`・`process_match` の各要素）は起動時にコンパイルできること。`command`・`exit_command` は空文字不可で、改行・制御文字を含まない 1 行。`auth_file` は空文字不可（設定エラー）で、絶対パス（`~` 展開） |
 | `webhook` | 表 `[webhook]`（FR-STATE-1〜8。既定オフ）。`url`：文字列、省略か空文字ならオフ（何も作らず何も送らない）。`https://` だけ（`http://` はループバックのアドレス（127.0.0.0/8・::1）と `localhost` だけ）で、ユーザー名・パスワードを含まない。`https` はどのホストでも受け付ける（ループバック・リンクローカル・プライベートのアドレスを指す URL は利用者の責任。NFR-SEC-18）。`secret`・`token`：文字列、省略か空ならそのヘッダー（`X-Swarm-Console-Signature`・`Authorization: Bearer`）を付けない。改行・制御文字を含まない 1 行。`max_attempts`：整数、既定 `5`、1〜10（最初の 1 回を含む）。`retry_interval`：期間、既定 `30s`、1s〜1h（最初の再送までの間隔。以後は倍々で 1h まで）。`timeout`：期間、既定 `10s`、1s〜1m（1 回の送信の上限）。違反は起動拒否で、エラー文に `url`・`secret`・`token` の値は入れない（NFR-SEC-18）。台帳は `~/.local/share/swarm-console/webhook-state.json`（600。形は §9。秘密の値は入らない） **セッションごとの送り先**（FR-STATE-8）：`[webhook.sessions."<セッション名>"]`（表の表。キーは `url`・`secret`・`token`・`max_attempts`・`retry_interval`・`timeout` で、検証も `[webhook]` と同じ）。名前は `sessions` にあるものだけ（無ければ起動拒否。エラー文は名前だけで値を出さない）。件を作る・送るときに、ペインのセッションの表があればそれ（`url` が空ならそのセッションは送らない）、無ければ `[webhook]`（`url` が空なら送らない）を使う。`max_attempts`・`retry_interval`・`timeout` は書かなければ `[webhook]` の値を受け継ぎ、`url`・`secret`・`token` は受け継がない。台帳は 1 つで、形は変わらない（`event_id` にセッション名が入るのでセッションをまたいで衝突しない） |
 | `autoclose` | 表 `[autoclose]`（Issue #180 仕様 6）。`exclude_sessions`：文字列の配列（`sessions` にある名前だけ。無い名前は起動拒否）。そのセッションのペインは自動クローズしない。`exclude_panes`：`"<セッション名>:<セッション内の位置>"`（例 `"0:B3"`。固定名ならその名前。大文字小文字を区別しない）の配列。形が違う・`sessions` に無いセッション・位置に空白や制御文字があれば起動拒否。どちらも省略は空（外さない）。ペインの名前はコードに書かず、ここで外す |
-| `ops` | 表 `[ops]`（Issue #180。P-132）。`manual_dispatch_clients`：文字列の配列。各要素は `tokens.toml` の `name` と同じ形（`^[a-z0-9][a-z0-9_-]{0,31}$`）で、形が違えば起動拒否（`tokens.toml` にあるかは見ない）。ここにないクライアントの `dispatch` は `manual_dispatch_forbidden` で断る。キーを書かない（既定）と全員に許し、`serve` の起動時に WARN を 1 回出す。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる |
+| `ops` | 表 `[ops]`（Issue #180。P-132）。`manual_dispatch_clients`：文字列の配列。各要素は `tokens.toml` の `name` と同じ形（`^[a-z0-9][a-z0-9_-]{0,31}$`）で、形が違えば起動拒否（`tokens.toml` にあるかは見ない）。ここにないクライアントの `dispatch` は `manual_dispatch_forbidden` で断る。キーを書かない（既定）と全員に許し、`serve` の起動時に WARN を 1 回出す。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる。`autoclose_hold_limit`：文字列の期間（`5m`・`90s` の形）。省略は `5m`。0 より大きくなければ起動拒否（書式の間違い・`0`・負の値。エラーにキー名と値を入れる）。webhook が置いた `pane.idle_report` を自動クローズが決めるのを待つ上限で、過ぎたら閉じずに対象から外し `wait_timeout` で出す |
 | 未知のキー | 起動拒否（打ち間違いを検知する） |
 
 ### 5.1 `setup` による書き戻し

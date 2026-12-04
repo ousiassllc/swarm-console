@@ -105,12 +105,12 @@ func (s *Scheduler) releaseClosableLocked(reason string, drop func(closable) boo
 	return len(s.closable) != n
 }
 
-// pruneClosableLocked は staleTarget と、置いてから HoldLimit たっても決まらない対象を外す（閉じている最中は外さない）。変わったら true。
+// pruneClosableLocked は staleTarget と、置いてから holdLimit たっても決まらない対象を外す（閉じている最中は外さない）。変わったら true。
 func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
 	now := s.clk.Now()
 	open := func(c closable) bool { return s.reserved[c.Pane] != closeOwner }
 	stale := s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return open(c) && staleTarget(snap, c) })
-	late := func(c closable) bool { return open(c) && c.Held != nil && !now.Before(c.Held.HeldAt.Add(HoldLimit)) }
+	late := func(c closable) bool { return open(c) && c.Held != nil && !now.Before(c.Held.HeldAt.Add(s.holdLimit)) }
 	return s.releaseClosableLocked(CloseWaitTimeout, late) || stale
 }
 

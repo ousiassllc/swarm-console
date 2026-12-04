@@ -129,11 +129,15 @@ type rig struct {
 	Sink *sink
 	// Exclude は reopen で Scheduler に渡す、自動クローズの対象から外すペイン（config の [autoclose]）。
 	Exclude func(session, local string) bool
+	// HoldLimit は reopen で Scheduler に渡す、置いた通知を待つ上限（config の [ops] autoclose_hold_limit）。0 は既定。
+	HoldLimit time.Duration
 }
 
-func newRig(t *testing.T, states map[string]agent.State) *rig {
+func newRig(t *testing.T, states map[string]agent.State) *rig { return newRigHold(t, states, 0) }
+
+func newRigHold(t *testing.T, states map[string]agent.State, hold time.Duration) *rig {
 	t.Helper()
-	r := &rig{Reg: &panes{snap: layout("0", states)}, Clk: clock.NewFake(t0), Path: filepath.Join(t.TempDir(), "state", "queue.json"), Sink: &sink{}}
+	r := &rig{Reg: &panes{snap: layout("0", states)}, Clk: clock.NewFake(t0), Path: filepath.Join(t.TempDir(), "state", "queue.json"), Sink: &sink{}, HoldLimit: hold}
 	r.reopen(t)
 	return r
 }
@@ -141,7 +145,7 @@ func newRig(t *testing.T, states map[string]agent.State) *rig {
 // reopen は同じファイルから Scheduler を開き直す（再起動）。
 func (r *rig) reopen(t *testing.T) {
 	t.Helper()
-	s, err := queue.New(queue.Options{Path: r.Path, Clock: r.Clk, Panes: r.Reg, Events: r.Sink, Exclude: r.Exclude})
+	s, err := queue.New(queue.Options{Path: r.Path, Clock: r.Clk, Panes: r.Reg, Events: r.Sink, Exclude: r.Exclude, HoldLimit: r.HoldLimit})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -157,7 +157,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		return nil, err
 	}
 	sched, err = queue.New(queue.Options{
-		Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh), Exclude: cfg.AutoClose.Excluded,
+		Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh), Exclude: cfg.AutoClose.Excluded, HoldLimit: cfg.Ops.HoldLimit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("queue.json を開けません: %w", err)
