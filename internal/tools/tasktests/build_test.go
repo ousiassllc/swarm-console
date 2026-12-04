@@ -281,6 +281,11 @@ func TestTitleDefaultsAndOverride(t *testing.T) {
 	if got := title(`"repo":"o/` + long + `","skill":"bug-fix-wt","issues":[11]`); got != long[:80] {
 		t.Errorf("リポ名が長いときの title = %q", got)
 	}
+	// リポ名と skill だけなら収まるが、Issue 1 件も「他 1 件」も入らないときは、リポ名と skill だけにする（切らない）。
+	mid := strings.Repeat("m", 66)
+	if got := title(`"repo":"o/` + mid + `","skill":"bug-fix-wt","issues":[11]`); got != mid+" bug-fix-wt" {
+		t.Errorf("「他 N 件」が入らないときの title = %q", got)
+	}
 	for _, bad := range []string{`""`, strconv.Quote(strings.Repeat("あ", 81)), `"a\nb"`} {
 		_, err := e.call(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[10],"title":`+bad))
 		wantErr(t, err, apperr.InvalidArgs)
