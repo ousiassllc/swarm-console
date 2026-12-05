@@ -94,3 +94,26 @@ func TestOpsAutoCloseHoldLimitRejectsBadValues(t *testing.T) {
 		}
 	}
 }
+
+// autoclose_hold_limit の下限は 30s：30s ちょうどは通り、29s は起動を拒否する（エラーにキー名・値・下限を入れる）。
+func TestOpsAutoCloseHoldLimitLowerBound(t *testing.T) {
+	cfg, err := parseAutoClose("[ops]\nautoclose_hold_limit = \"30s\"\n")
+	if err != nil {
+		t.Fatalf("30s は通るはず: %v", err)
+	}
+	if cfg.Ops.HoldLimit != 30*time.Second {
+		t.Errorf("HoldLimit = %s, want 30s", cfg.Ops.HoldLimit)
+	}
+	for _, value := range []string{"29s", "29s999ms", "1s"} {
+		_, err := parseAutoClose("[ops]\nautoclose_hold_limit = \"" + value + "\"\n")
+		if err == nil {
+			t.Errorf("%s: 下限より短い値を受け付けた", value)
+			continue
+		}
+		for _, want := range []string{"ops.autoclose_hold_limit", `"` + value + `"`, "30s"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v（%q を含むはず）", value, err, want)
+			}
+		}
+	}
+}

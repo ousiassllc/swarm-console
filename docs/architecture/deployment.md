@@ -74,6 +74,6 @@ WantedBy=default.target
 | `update_auto` | `true` | 新しい版を見つけたら `serve` が自分で入れ替える（FR-UPD-19。`update_check = false` なら無効） |
 | `[webhook]`・`[webhook.sessions."<名>"]` | なし（オフ） | ペインが `working` → `idle` になり最終報告が書けた回ごと（`pane.idle_report`。FR-STATE-1〜7）と、ペインが `asking`（質問で止まっている）になった回ごと（`pane.asking`。本文は `event`・`event_id`・`session`・`pane`・`pane_id`・`title`・`question`・`state_changed_at`。FR-STATE-9〜11）に 1 件、そのセッションの送り先（セッションの表の `url`、無ければ `[webhook] url`。FR-STATE-8）へ POST する（止まったときだけ再起動後に同じ件を送り直す。受け手は `event_id` で重複を捨てる）。`url`（空ならオフ）・`secret`・`token`・`max_attempts`（`5`、1〜10）・`retry_interval`（`30s`、1s〜1h）・`timeout`（`10s`、1s〜1m） |
 | `[autoclose]` | なし（外さない） | `exclude_sessions`（セッション名の配列）・`exclude_panes`（`"<セッション>:<位置>"` の配列）。自動クローズの対象から外す（Issue #180。FR-DIS-20） |
-| `[ops]` | `manual_dispatch_clients` はなし（全員に許す。起動時に WARN を 1 回出す） | `manual_dispatch_clients`（`tokens.toml` の `name` の配列）。ここにないクライアントは `dispatch`（手動の投入）を呼べない（`manual_dispatch_forbidden`）。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる（Issue #180。FR-DIS-23。P-132）。`autoclose_hold_limit`（既定 `5m`。0 より大きい期間。置いた `pane.idle_report` を自動クローズが決めるのを待つ上限） |
+| `[ops]` | `manual_dispatch_clients` はなし（全員に許す。起動時に WARN を 1 回出す） | `manual_dispatch_clients`（`tokens.toml` の `name` の配列）。ここにないクライアントは `dispatch`（手動の投入）を呼べない（`manual_dispatch_forbidden`）。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる（Issue #180。FR-DIS-23。P-132）。`autoclose_hold_limit`（既定 `5m`。下限 `30s`。置いた `pane.idle_report` を自動クローズが決めるのを待つ上限） |
 | `[pane_names]` | なし | 位置の固定名 |
 | `[agents.<name>]` | 組み込み | アダプタの上書き（コマンド・正規表現・認証ファイル） |

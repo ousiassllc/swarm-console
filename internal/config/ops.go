@@ -14,7 +14,7 @@ var ClientNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 // nil はキーを書いていない（全員に許す。起動時に警告を 1 回出す）。空の配列はだれにも許さない（作業は dispatch_task だけで流す）。
 type Ops struct {
 	ManualDispatchClients []string
-	HoldLimit             time.Duration // autoclose_hold_limit。webhook が置いた pane.idle_report を自動クローズが決めるまで待つ上限（既定 5 分。0 より大きい期間）
+	HoldLimit             time.Duration // autoclose_hold_limit。webhook が置いた pane.idle_report を自動クローズが決めるまで待つ上限（既定 5 分。30 秒以上の期間）
 }
 
 // ManualDispatchAllowed は name のクライアントが dispatch を呼べるか。
@@ -28,9 +28,9 @@ type rawOps struct {
 	AutoCloseHoldLimit    *string   `toml:"autoclose_hold_limit"`
 }
 
-// buildOps は [ops] を検証する。名前は tokens.toml の name と同じ形だけ（tokens.toml にあるかは見ない。後から足せるため）。
+// buildOps は [ops] を検証する。名前は tokens.toml の name と同じ形だけ（tokens.toml にあるかは見ない。後から足せるため）。autoclose_hold_limit の下限は 30 秒。
 func buildOps(r rawOps) (Ops, error) {
-	hold, err := parseDuration("ops.autoclose_hold_limit", r.AutoCloseHoldLimit, defaultHoldLimit, time.Nanosecond, 0)
+	hold, err := parseDuration("ops.autoclose_hold_limit", r.AutoCloseHoldLimit, defaultHoldLimit, 30*time.Second, 0)
 	if err != nil {
 		return Ops{}, err
 	}
