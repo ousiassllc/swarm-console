@@ -21,7 +21,7 @@ type NativeAdapter struct {
 	mu        sync.Mutex
 	screens   map[int]string
 	delivered map[int][]delivery
-	questions int // 質問カードが出ているときのフォームの質問の数（0 なら 1）
+	form      []agent.FormQuestion // 質問カードが出ているときのフォーム全体の質問（空なら 1 問）
 }
 
 type delivery struct {
@@ -46,11 +46,16 @@ func (a *NativeAdapter) SetNativeScreen(pid int, screen string) {
 	a.screens[pid] = screen
 }
 
-// SetQuestions は質問カードが出ているときのフォーム全体の質問の数を決める（既定は 1）。
+// SetQuestions は質問カードが出ているときのフォーム全体の質問の数を決める（既定は 1。中身は空の質問）。
 func (a *NativeAdapter) SetQuestions(n int) {
+	a.SetForm(make([]agent.FormQuestion, n))
+}
+
+// SetForm は質問カードが出ているときのフォーム全体の質問を決める。
+func (a *NativeAdapter) SetForm(form []agent.FormQuestion) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.questions = n
+	a.form = form
 }
 
 // AddDelivered は pid の会話の記録に、at に text が指示として書かれたことにする。
@@ -74,7 +79,10 @@ func (a *NativeAdapter) NativeScreen(pid, _ int) (agent.NativeView, bool) {
 	lines := strings.Split(text, "\n")
 	v := agent.NativeView{Screen: agent.NewScreen(lines)}
 	if a.FakeAdapter.Detect(v.Screen).State == agent.StateAsking {
-		v.AskQuestions = max(a.questions, 1)
+		v.Form = a.form
+		if len(v.Form) == 0 {
+			v.Form = make([]agent.FormQuestion, 1)
+		}
 	}
 	return v, true
 }

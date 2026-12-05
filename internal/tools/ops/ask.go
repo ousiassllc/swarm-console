@@ -6,14 +6,22 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
+	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
 type askPickArgs struct {
-	Session *string `json:"session"`
-	Pane    *string `json:"pane"`
-	N       *int    `json:"n"`
-	Text    *string `json:"text"`
+	Session *string      `json:"session"`
+	Pane    *string      `json:"pane"`
+	N       *int         `json:"n"`
+	Text    *string      `json:"text"`
+	Answers []answerArgs `json:"answers"`
+}
+
+// answerArgs は answers の 1 つ（質問 1 つへの答え）。n か text のどちらか一方。
+type answerArgs struct {
+	N    *int    `json:"n"`
+	Text *string `json:"text"`
 }
 
 type pickedJSON struct {
@@ -21,11 +29,19 @@ type pickedJSON struct {
 	Label string `json:"label"`
 }
 
+// answerJSON は answers で送った 1 つの結果。question は質問の番号（1 始まり）。選択肢を選んだときは picked、「その他」に打ったときは custom（本文は返さない）。
+type answerJSON struct {
+	Question int         `json:"question"`
+	Picked   *pickedJSON `json:"picked,omitempty"`
+	Custom   bool        `json:"custom,omitempty"`
+}
+
 type askPickJSON struct {
-	OK         bool        `json:"ok"`
-	State      string      `json:"state"`
-	Picked     *pickedJSON `json:"picked,omitempty"`
-	CardClosed bool        `json:"card_closed"`
+	OK         bool         `json:"ok"`
+	State      string       `json:"state"`
+	Picked     *pickedJSON  `json:"picked,omitempty"`
+	CardClosed bool         `json:"card_closed"`
+	Answers    []answerJSON `json:"answers,omitempty"`
 }
 
 func (e *env) askPickTool() toolkit.Tool {
@@ -36,8 +52,17 @@ func (e *env) askPickTool() toolkit.Tool {
 		Schema: toolkit.Object([]string{"pane"}, toolkit.Props{
 			"pane":    toolkit.PaneProp(),
 			"session": toolkit.SessionProp(),
-			"n":       map[string]any{"type": "integer", "minimum": 1, "description": "選ぶ番号（1 始まり）。text と同時に指定しない"},
-			"text":    toolkit.StrProp("「その他」に打つ文字（8000 字まで）。n と同時に指定しない"),
+			"n":       map[string]any{"type": "integer", "minimum": 1, "description": "選ぶ番号（1 始まり）。text・answers と同時に指定しない"},
+			"text":    toolkit.StrProp("「その他」に打つ文字（8000 字まで）。n・answers と同時に指定しない"),
+			"answers": map[string]any{
+				"type":        "array",
+				"description": "質問が複数のフォームに、先頭の質問から順にまとめて答える（質問の数だけ）。n・text と同時に指定しない",
+				"minItems":    1,
+				"items": toolkit.Object(nil, toolkit.Props{
+					"n":    map[string]any{"type": "integer", "minimum": 1, "description": "選ぶ番号（1 始まり）。text と同時に指定しない"},
+					"text": toolkit.StrProp("「その他」に打つ文字（8000 字まで）。n と同時に指定しない"),
+				}),
+			},
 		}),
 		Handler: e.askPick,
 	}
@@ -47,6 +72,12 @@ func (e *env) askPick(ctx context.Context, c auth.Client, raw json.RawMessage) (
 	var a askPickArgs
 	if err := toolkit.DecodeArgs(raw, &a); err != nil {
 		return toolkit.Result{}, err
+	}
+	if a.Answers != nil {
+		if a.N != nil || a.Text != nil || len(a.Answers) == 0 {
+			return toolkit.Result{}, toolkit.InvalidArg("answers")
+		}
+		return e.askPickAnswers(ctx, c, a)
 	}
 	if (a.N == nil) == (a.Text == nil) {
 		return toolkit.Result{}, toolkit.InvalidArg("n")
@@ -75,6 +106,47 @@ func (e *env) askPick(ctx context.Context, c auth.Client, raw json.RawMessage) (
 	out := askPickJSON{OK: res.OK, State: string(res.State), CardClosed: res.CardClosed}
 	if res.Picked != nil {
 		out.Picked = &pickedJSON{N: res.Picked.N, Label: res.Picked.Label}
+	}
+	return toolkit.MarshalResult(out)
+}
+
+// askPickAnswers は answers（質問が複数のフォームへのまとめた答え）を検査してペインへ送る。
+func (e *env) askPickAnswers(ctx context.Context, c auth.Client, a askPickArgs) (toolkit.Result, error) {
+	answers := make([]pane.PickAnswer, len(a.Answers))
+	for i, in := range a.Answers {
+		if (in.N == nil) == (in.Text == nil) {
+			return toolkit.Result{}, toolkit.InvalidArg("answers")
+		}
+		if in.N != nil {
+			if *in.N < 1 {
+				return toolkit.Result{}, toolkit.InvalidArg("answers")
+			}
+			answers[i].N = *in.N
+			continue
+		}
+		if *in.Text == "" {
+			return toolkit.Result{}, toolkit.InvalidArg("answers")
+		}
+		if err := e.Safety.CheckText(*in.Text); err != nil {
+			return toolkit.Result{}, toolkit.WithField(err, "answers")
+		}
+		answers[i].Text = *in.Text
+	}
+	ref, err := e.ResolvePane(ctx, c, a.Session, a.Pane)
+	if err != nil {
+		return toolkit.Result{}, err
+	}
+	res, err := e.Ops.PickAnswers(ctx, ref, answers)
+	if err != nil {
+		return toolkit.Result{}, apperr.As(err)
+	}
+	out := askPickJSON{OK: res.OK, State: string(res.State), CardClosed: res.CardClosed}
+	for _, r := range res.Answers {
+		aj := answerJSON{Question: r.Question, Custom: r.Custom}
+		if r.Picked != nil {
+			aj.Picked = &pickedJSON{N: r.Picked.N, Label: r.Picked.Label}
+		}
+		out.Answers = append(out.Answers, aj)
 	}
 	return toolkit.MarshalResult(out)
 }

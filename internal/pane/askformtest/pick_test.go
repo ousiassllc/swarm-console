@@ -23,6 +23,7 @@ import (
 
 type fixture struct {
 	env  *panetest.Env
+	reg  *pane.SnapshotRegistry
 	op   *ops.Operator
 	logs *bytes.Buffer
 }
@@ -39,7 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{env: env, op: ops.New(reg), logs: logs}
+	return &fixture{env: env, reg: reg, op: ops.New(reg), logs: logs}
 }
 
 // single は 1 ペイン（%0・T1）だけを登録する。

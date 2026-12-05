@@ -16,7 +16,7 @@ const nativeSubmitSettle = 500 * time.Millisecond
 // pickNative は tern の画面（TSP）のペインの質問カードで n 番を選ぶ（Issue #121）。
 // 組み立てた画面にはカーソルも選んだ印も無い（カーソルは omp が最初に合わせる位置）ので、普通の画面のように、カーソルが合ったこと・
 // チェックが付いたこと・Submit に移ったことを画面で確かめられない。次の条件のときだけ、確かめずにキーを送る。
-//   - 質問が 1 つのフォーム（選んだあとに別の質問が開くと、Submit の Enter が次の質問の選択になってしまう）。
+//   - 質問が 1 つのフォーム（選んだあとに別の質問が開くと、Submit の Enter が次の質問の選択になってしまう。質問が複数のフォームは PickAnswers の answers でまとめて答える）。
 //   - 番号で選ぶ（「その他」への自由入力は、入力欄が開いたことを確かめられない）。
 //
 // 送るキーは、カーソルを n に動かす Up/Down → （複数選択なら Space）→ Enter → Submit の Enter。回答が記録されて質問でなくなったことで閉じたと見る。
@@ -25,8 +25,8 @@ func (o *Operator) pickNative(ctx context.Context, p pane.PaneState, ad agent.Ad
 	if text != "" {
 		return pane.PickResult{}, apperr.New(apperr.CustomNotAllowed, "reason", "native")
 	}
-	if rd.AskQuestions != 1 {
-		return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "target", n, "reason", "native_form", "questions", rd.AskQuestions)
+	if len(rd.Form) != 1 {
+		return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "target", n, "reason", "native_form", "questions", len(rd.Form))
 	}
 	target, picked, err := pickTarget(&card, n, "")
 	if err != nil {

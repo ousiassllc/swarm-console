@@ -122,8 +122,8 @@ func TestNativeAskCardMatchesClassicScreen(t *testing.T) {
 	a, nat := ompAdapter(t, 6)
 	classic := agent.NewScreen(agent.SampleLines(fixtureText(t, "classic-ask.txt")))
 	native := nativeView(t, nat)
-	if native.AskQuestions != 1 {
-		t.Errorf("AskQuestions = %d, want 1", native.AskQuestions)
+	if len(native.Form) != 1 {
+		t.Errorf("Form = %+v, want 1 問", native.Form)
 	}
 	if c, n := a.Detect(classic).State, a.Detect(native.Screen).State; c != agent.StateAsking || n != c {
 		t.Fatalf("State: classic=%s native=%s", c, n)

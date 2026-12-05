@@ -40,12 +40,12 @@ func (a *adapter) NativeScreen(pid int, maxLines int) (agent.NativeView, bool) {
 			return agent.NativeView{}, false
 		}
 	}
-	lines, questions := a.compose(msgs, maxLines)
-	return agent.NativeView{Screen: agent.NewScreen(lines), AskQuestions: questions}, true
+	lines, form := a.compose(msgs, maxLines)
+	return agent.NativeView{Screen: agent.NewScreen(lines), Form: form}, true
 }
 
-// compose は msgs（古い順）から、画面の最後 maxLines 行までと、質問カードが出ているときのフォームの質問の数を作る。
-func (a *adapter) compose(msgs []transcript.Message, maxLines int) (lines []string, questions int) {
+// compose は msgs（古い順）から、画面の最後 maxLines 行までと、質問カードが出ているときのフォームの全問を作る。
+func (a *adapter) compose(msgs []transcript.Message, maxLines int) (lines []string, form []agent.FormQuestion) {
 	body := renderMessages(msgs)
 	var chrome []string
 	working := transcript.InTurn(msgs)
@@ -54,7 +54,7 @@ func (a *adapter) compose(msgs []transcript.Message, maxLines int) (lines []stri
 		if qs := transcript.ParseAsk(call.Args); len(qs) > 0 {
 			chrome = append(chrome, askCard(qs[0])...)
 			chrome = append(chrome, "")
-			questions = len(qs)
+			form = formOf(qs)
 		}
 		activity = "Asking"
 		if call.Intent != "" {
@@ -78,7 +78,7 @@ func (a *adapter) compose(msgs []transcript.Message, maxLines int) (lines []stri
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}
-	return lines, questions
+	return lines, form
 }
 
 func (a *adapter) clock() time.Time {

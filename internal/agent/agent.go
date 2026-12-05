@@ -52,6 +52,18 @@ type Card struct {
 	AllowsCustom bool
 	// Truncated は pane が上限（選択肢 20・質問 1000 字・ラベル 300 字）で切ったとき true にする。アダプタは設定しない。
 	Truncated bool
+	// Form は質問が 2 つ以上のフォームのとき、フォーム全体の質問（開いている質問も含む）。pane が会話の記録から入れる。アダプタの ParseCard は設定しない。
+	Form []FormQuestion
+	// Current は Form のうち、いま画面に開いている質問の番号（1 始まり）。tern の画面など、画面から決められないときは 0。Form が無ければ 0。
+	Current int
+}
+
+// FormQuestion は質問フォーム（ask ツールの 1 回の呼び出し）の質問 1 つ。会話の記録から読むので、カーソルは持たない。
+type FormQuestion struct {
+	Question     string
+	Options      []Option // N は 1 始まり。Recommended は最初にカーソルが合う選択肢
+	Multi        bool     // 複数選択（チェックボックス）
+	AllowsCustom bool     // 「その他」への自由入力の行があるか
 }
 
 // Key は send-keys に渡す 1 キー。Name は tmux のキー名（"Up"・"Down"・"Enter"）か数字 "1".."9"。
@@ -250,9 +262,16 @@ func IsBuiltin(name string) bool { return slices.Contains(builtinNames[:], name)
 // NativeView は Native.NativeScreen が組み立てた画面と、画面からは読めない付帯情報。
 type NativeView struct {
 	Screen Screen
-	// AskQuestions は質問カードが出ているときの、フォーム全体の質問の数（出ていなければ 0）。
+	// Form は質問カードが出ているときの、フォーム全体の質問（出ていなければ nil。1 問だけのフォームも 1 つ入る）。
 	// 組み立てた画面には開いている 1 問目のカードだけが載り、選んだあとの遷移は見えない。
-	AskQuestions int
+	Form []FormQuestion
+}
+
+// AskForm は、答え待ちの質問フォームの全問を会話の記録から読めるアダプタが、Adapter に加えて実装する（omp。Issue #185）。
+// 画面は開いている 1 問しか映さない（tern の画面は最初の 1 問だけ）が、記録には ask の呼び出しの全問が残っている。
+type AskForm interface {
+	// AskForm は pid のプロセスの会話の記録の、答え待ちの ask の全問（1 問だけのフォームも 1 つ返す）。答え待ちでない・読めないときは ok=false。
+	AskForm(pid int) (qs []FormQuestion, ok bool)
 }
 
 // Native は、エージェントが tern の画面（TSP。Tern Surface Protocol）を出しているペインを読めるアダプタが、Adapter に加えて実装する（omp。Issue #121）。

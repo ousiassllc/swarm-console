@@ -250,36 +250,3 @@ func (o *Operator) landed(ad agent.Adapter, rd pane.Reading, text string, since 
 	}
 	return !onScreen(rd.Lines, text)
 }
-
-// Escape は Esc を送って状態の遷移を待つ。許可は working・stalled・asking・idle。confirm の検査は tools 層。
-func (o *Operator) Escape(ctx context.Context, ref pane.Ref) (pane.EscapeResult, error) {
-	unlock, p, err := o.begin(ctx, ref, true)
-	if err != nil {
-		return pane.EscapeResult{}, err
-	}
-	defer unlock()
-	if err := allow(p, agent.StateWorking, agent.StateStalled, agent.StateAsking, agent.StateIdle); err != nil {
-		return pane.EscapeResult{}, err
-	}
-	ad, err := o.adapterFor(p)
-	if err != nil {
-		return pane.EscapeResult{}, err
-	}
-	before, _ := o.look(ctx, p.ID, ad)
-	if err := o.sendKeys(ctx, p.ID, "Escape"); err != nil {
-		return pane.EscapeResult{}, err
-	}
-	changed, werr := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
-		st, _ := o.look(ctx, p.ID, ad)
-		return st != agent.StateUnknown && st != before
-	})
-	// Esc は送ったので、待ちが途中で打ち切られても記録は残す。
-	if _, err := o.deps.Notes.Log(context.WithoutCancel(ctx), p.ID, escapeLog); err != nil {
-		o.deps.Logger.Warn("Esc のログを残せませんでした", "pane", p.ID, "err", err)
-	}
-	if werr != nil {
-		return pane.EscapeResult{}, werr
-	}
-	active := before == agent.StateWorking || before == agent.StateAsking
-	return pane.EscapeResult{OK: changed, State: o.stateOf(ctx, p.ID), Interrupted: changed && active}, nil
-}

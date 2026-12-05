@@ -153,7 +153,8 @@ flowchart TD
 - `n`（選ぶ番号）と `text`（「その他」に打つ文字）は同時に指定できない。どちらも指定しなければ `invalid_args`。`text` を指定すると「その他」の選択肢を選んで `text` を入れる（P-10）。
 - 再試行は 2 回まで。カーソルが合わないままの Enter は送らない。
 - 複数選択の質問（omp v19）は、カーソルを合わせたあと Space でチェックを付け、付いたのを画面で確かめてから Enter を送る（付かなければ `cursor_mismatch`・`reason: not_checked`。Enter は送らない）。チェック済み・単一選択では Space を送らない（Issue #111）。
-- omp v19 の質問フォームは、選択肢を選ぶ Enter のあとカーソルが `Submit` の行に移り、もう 1 回 Enter を送るまで回答は確定しない（Issue #111）。`ask_pick` は `Submit` の行にカーソルが移ったのを画面で確かめてから Enter を 1 回だけ送る（画面の反映が遅れても重ねて送らない）。質問が複数のフォームは、選んだ Enter のあとに次の質問が開くので、待たずに `ok: false`・`state: asking`・`card_closed: false` を返す（選んだ分は済んでいる）。次の質問は `ask_card` で読み直して選ぶ。最後の質問を選ぶと `Submit` へ進み、上の手順で確定する。
+- omp v19 の質問フォームは、選択肢を選ぶ Enter のあとカーソルが `Submit` の行に移り、もう 1 回 Enter を送るまで回答は確定しない（Issue #111）。`ask_pick` は `Submit` の行にカーソルが移ったのを画面で確かめてから Enter を 1 回だけ送る（画面の反映が遅れても重ねて送らない）。質問が複数のフォームは、選んだ Enter のあとに次の質問が開くので、待たずに `ok: false`・`state: asking`・`card_closed: false` を返す（選んだ分は済んでいる）。次の質問は `ask_card` で読み直して選ぶか、最初から `answers` でまとめて答える。最後の質問を選ぶと `Submit` へ進み、上の手順で確定する。
+- `answers`（質問が複数のフォームへのまとめた答え。Issue #185）は、何も送る前に、答えの数が質問の数と同じか・各 `n` が範囲内か・`text` が「その他」のある質問かを検査し、合わなければ `invalid_args`・`option_out_of_range`・`custom_not_allowed` で断る。送り始めたら質問ごとに上の手順（カーソル確認 → 複数選択なら Space → Enter）を繰り返し、2 問目からは次の質問が開いたのを画面で確かめてから進む。画面の質問が答えようとしている質問と違う・次の質問が開かずに `Submit` やフォームの終わりになったときは、Enter を送らずに `cursor_mismatch`（`question_mismatch`・`form_ended`）で止める。
 
 ## 7. 指示の組み立て（FR-DISPATCH）
 
