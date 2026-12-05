@@ -211,7 +211,7 @@ sequenceDiagram
 
 - 質問が複数のフォームに `n`・`text` で 1 問だけ答えると、選んだ Enter のあとに次の質問が開くので `ok: false`・`card_closed: false` で返る（選んだ分は済んでいる）。`answers`（`PickAnswers`）は、上の「カーソル確認 → Space → Enter」を質問ごとに繰り返す：答えの数・範囲・「その他」の可否を何も送る前に検査し、2 問目からは前の Enter のあとに次の質問が開いたのを `ParseCard` で確かめてから進め（画面の質問がフォームの質問と違えば `question_mismatch`、開かずに `Submit` の行・フォームの終わりになれば `form_ended`、どちらも `cursor_mismatch`。Enter は送らない）、最後に `Submit` の Enter を 1 回だけ送って、`ok`・`state`・`card_closed`・質問ごとの `answers` を返す。全問は `ask_card` と同じく会話の記録から読む（`agent.AskForm`）。
 - `state` は固定ではなく、待ちのあとに取り直した値。
-- `text`（「その他」に文字を入れる）は、カーソルを「その他」に合わせたあと入力欄へ貼り付けて Enter を送る。tern の画面（`native`）は画面にカーソルもチェックも見えないので、質問が 1 つのフォームの番号指定と、`answers` の番号指定だけ、確かめずにキー列（Up/Down・Space・Enter・Submit の Enter）を送る（`text` は `custom_not_allowed`、複数の質問に `n` だけは `cursor_mismatch`）。手順の詳細は [機能要件（質問カード）](../requirements/functional-report.md) §6.1、限界は decisions.md P-113。
+- `text`（「その他」に文字を入れる）は、カーソルを「その他」に合わせたあと入力欄へ貼り付けて Enter を送る。tern の画面（`native`）は画面にカーソルもチェックも見えないので、質問が 1 つのフォームの番号指定と、`answers` の番号指定だけ、確かめずにキー列（Up/Down・Space・Enter・Submit の Enter）を送る（`text` は `custom_not_allowed`、複数の質問に `n` だけは `cursor_mismatch`）。`answers` は閉じたあと会話の記録の `details.answers` と照らし合わせ、違えば `ok: false` で記録の答えを返す。手順の詳細は [機能要件（質問カード）](../requirements/functional-report.md) §6.1、限界は decisions.md P-113。
 
 ## 6. 認証と窓口
 
@@ -296,3 +296,4 @@ flowchart TD
 | 1.53 | 2026-12-03 | decisions.md に P-131（自動クローズの条件を状態行・入力待ち 2 回・ジョブ行に置き換え、`dispatch` も対象・`autoclose`・`[autoclose]`、通知は `pane.idle_report` 1 件、`pane_close` の呼び直しの `note_archived`。Issue #180）。P-103・P-129 に置き換えの注記 |
 | 1.54 | 2026-12-04 | decisions.md に P-132（手で流した `dispatch` は自動クローズしない・`[ops] manual_dispatch_clients` で `dispatch` を呼べるクライアントを限る（既定は全員許可＋起動時 WARN）・受理の経路の印 `accepted_via`。P-131 の「`dispatch` の受理も対象」を置き換え）。deployment.md の設定表に `[ops]` | Issue #180 の追加 |
 | 1.55 | 2026-12-05 | §5.3 `ask_pick` のシーケンス：質問が複数のフォームの `answers`（質問ごとの繰り返し・`question_mismatch`・`form_ended`・`Submit` の Enter 1 回）と、全問を会話の記録から読むことを追記。decisions.md に P-134（`ask_card` の `questions`・`current`、`ask_pick` の `answers`、質問中の `send_escape` の 2 回送り） | Issue #185 |
+| 1.56 | 2026-12-06 | decisions.md P-113 に (7)：tern の画面の `ask_pick` の `answers` は、閉じたあと会話の記録（`ask` の結果の `details.answers`）と照らし合わせ、違えば `ok: false` と記録の答え（`picks`・`custom`）を返す。§5.3 の注記に追記 | Issue #185 |

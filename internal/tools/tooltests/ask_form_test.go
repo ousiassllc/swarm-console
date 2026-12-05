@@ -55,6 +55,25 @@ func TestAskPickAnswers(t *testing.T) {
 	}
 }
 
+// tern の画面で記録に確定した答えが送った答えと違うとき：ok: false で、記録の答えを返す。2 つ以上のチェックは picks、答えが無い質問は question だけ。
+func TestAskPickAnswersReturnsRecordedAnswersAsJSON(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.Pick = pane.PickResult{OK: false, State: agent.StateWorking, CardClosed: true, Answers: []pane.PickedAnswer{
+		{Question: 1, Picked: &agent.Option{N: 2, Label: "任意"}},
+		{Question: 2, Picks: []agent.Option{{N: 1, Label: "読み取り"}, {N: 3, Label: "管理"}}},
+		{Question: 3},
+	}}
+	text, err := call(t, f, "ask_pick", `{"pane":"T2","answers":[{"n":1},{"n":1},{"n":1}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"ok":false,"state":"working","card_closed":true,"answers":[{"question":1,"picked":{"n":2,"label":"任意"}},` +
+		`{"question":2,"picks":[{"n":1,"label":"読み取り"},{"n":3,"label":"管理"}]},{"question":3}]}`
+	if text != want {
+		t.Errorf("ask_pick = %s\nwant %s", text, want)
+	}
+}
+
 // answers は n・text と同時に指定できず、1 つの答えには n か text のどちらか一方。秘密・制御文字は text と同じく断る。何も送らない。
 func TestAskPickAnswersRules(t *testing.T) {
 	for _, tc := range []struct {

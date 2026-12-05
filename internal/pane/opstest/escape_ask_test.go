@@ -10,7 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane/panetest"
 )
 
-// Issue #185: 質問中の 1 回目の Esc は質問の枠から入力欄へフォーカスを移すだけで、質問が開いたままのことがある（omp v19）。
+// Issue #185: 質問の枠にフォーカスがある限り、質問中の 1 回目の Esc は入力欄へフォーカスを移すだけで、質問は開いたまま（omp v19）。
 // 質問のままなら Esc をもう 1 回だけ送り、取り消せたら中断できたと返す。
 func TestEscapeOnAskingPaneSendsSecondEscapeWhenQuestionStays(t *testing.T) {
 	f := newFixture(t)

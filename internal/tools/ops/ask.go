@@ -30,10 +30,12 @@ type pickedJSON struct {
 }
 
 // answerJSON は answers で送った 1 つの結果。question は質問の番号（1 始まり）。選択肢を選んだときは picked、「その他」に打ったときは custom（本文は返さない）。
+// tern の画面で、記録に確定した答えが複数選択で 2 つ以上の選択肢だったときは、picked ではなく picks に全部入れる。
 type answerJSON struct {
-	Question int         `json:"question"`
-	Picked   *pickedJSON `json:"picked,omitempty"`
-	Custom   bool        `json:"custom,omitempty"`
+	Question int          `json:"question"`
+	Picked   *pickedJSON  `json:"picked,omitempty"`
+	Picks    []pickedJSON `json:"picks,omitempty"`
+	Custom   bool         `json:"custom,omitempty"`
 }
 
 type askPickJSON struct {
@@ -145,6 +147,9 @@ func (e *env) askPickAnswers(ctx context.Context, c auth.Client, a askPickArgs) 
 		aj := answerJSON{Question: r.Question, Custom: r.Custom}
 		if r.Picked != nil {
 			aj.Picked = &pickedJSON{N: r.Picked.N, Label: r.Picked.Label}
+		}
+		for _, o := range r.Picks {
+			aj.Picks = append(aj.Picks, pickedJSON{N: o.N, Label: o.Label})
 		}
 		out.Answers = append(out.Answers, aj)
 	}

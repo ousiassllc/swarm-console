@@ -16,6 +16,8 @@ type Reading struct {
 	PID int
 	// Form は Native で質問カードが出ているときの、フォーム全体の質問（会話の記録から読んだもの。1 問だけのフォームも 1 つ入る）。
 	Form []agent.FormQuestion
+	// AskID は Native で質問カードが出ているときの、答え待ちの ask の呼び出しの ID（agent.NativeView.AskID）。
+	AskID string
 }
 
 // ReadScreen は id のペインの画面を取り直し、ad が読める形で返す。tmux の失敗は tmux_error。
@@ -27,7 +29,7 @@ func (r *SnapshotRegistry) ReadScreen(ctx context.Context, id string, lines int,
 		if meta, err := r.deps.Tmux.PaneMeta(ctx, id); err == nil && nat.NativeTitle(meta.Title) {
 			if pid := r.agentPID(meta.PID, ad); pid != 0 {
 				if v, ok := nat.NativeScreen(pid, lines); ok {
-					return Reading{Lines: v.Screen.Lines, Native: true, PID: pid, Form: v.Form}, nil
+					return Reading{Lines: v.Screen.Lines, Native: true, PID: pid, Form: v.Form, AskID: v.AskID}, nil
 				}
 			}
 		}

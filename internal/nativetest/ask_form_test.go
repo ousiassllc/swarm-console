@@ -2,6 +2,7 @@ package nativetest
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -58,12 +59,12 @@ func TestAskCardReturnsEveryQuestionOfFormOnTernScreen(t *testing.T) {
 }
 
 // answers でまとめて答える：質問ごとに、最初の位置（recommended、無ければ 1 番）からの Up/Down・（複数選択なら Space）・Enter を送り、最後に Submit の Enter。
-// Submit の Enter で回答が記録され、作業に戻ったことを返す。
+// Submit の Enter で回答が記録され、作業に戻ったことを返す。記録された答え（details.answers）が送った答えと同じなので ok: true。
 func TestAskPickAnswersSubmitsWholeFormOnTernScreen(t *testing.T) {
 	g := newFormRig(t)
 	g.onEnter(func(n int) {
 		if n == 5 { // 4 問の Enter のあとの Submit の Enter で、回答が記録される
-			g.write(`{"type":"message","id":"r","timestamp":"2026-12-05T14:02:00.000Z","message":{"role":"toolResult","toolName":"ask","content":[{"type":"text","text":"User answers: ..."}]}}`)
+			g.write(askResult("必須にする", "入れない", "管理", "文字列"))
 		}
 	})
 	res, err := run(t, g.env.Clock, func() (pane.PickResult, error) {
@@ -85,6 +86,96 @@ func TestAskPickAnswersSubmitsWholeFormOnTernScreen(t *testing.T) {
 	want := "keys %0 Up Enter | keys %0 Down Enter | keys %0 Down Down Space Enter | keys %0 Enter | keys %0 Enter"
 	if got != want {
 		t.Errorf("送ったキー\n got=%s\nwant=%s", got, want)
+	}
+}
+
+// askResult は ask-form-4.jsonl の ask の呼び出し（toolu_form4）に、answers が答えとして確定した記録の行（omp v19 の toolResult の形）。
+func askResult(answers ...string) string {
+	var b strings.Builder
+	for i, a := range answers {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"name":"q%d","question":"q","answer":%q}`, i+1, a)
+	}
+	return `{"type":"message","id":"r","timestamp":"2026-12-05T14:02:00.000Z","message":{"role":"toolResult","toolCallId":"toolu_form4","toolName":"ask",` +
+		`"content":[{"type":"text","text":"User answers: ..."}],"details":{"answers":[` + b.String() + `]}}}`
+}
+
+// 入力欄にフォーカスがある（Esc を 1 回だけ送ったあと）など、キーが答えのとおりに効かずに別の答えで確定したとき（実機で再現：1 問目が recommended のまま）。
+// 記録された答えが送った答えと違うので ok: false にし、answers には送るつもりだった答えではなく、記録された実際の答えを返す。
+func TestAskPickAnswersReturnsRecordedAnswersWhenTheyDiffer(t *testing.T) {
+	g := newFormRig(t)
+	g.onEnter(func(n int) {
+		if n == 4 { // 最後の質問の Enter で確定した（Submit の Enter は送らない）
+			g.write(askResult("任意にする（おすすめ）", "入れない", "読み取り", "数値"))
+		}
+	})
+	res, err := run(t, g.env.Clock, func() (pane.PickResult, error) {
+		return g.op.PickAnswers(context.Background(), g.nativeRef(), []pane.PickAnswer{{N: 1}, {N: 2}, {N: 1}, {N: 2}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK || !res.CardClosed || res.State != agent.StateWorking || len(res.Answers) != 4 {
+		t.Fatalf("res = %+v", res)
+	}
+	want := []agent.Option{{N: 2, Label: "任意にする（おすすめ）", Recommended: true}, {N: 2, Label: "入れない"}, {N: 1, Label: "読み取り"}, {N: 2, Label: "数値"}}
+	for i, a := range res.Answers {
+		if a.Question != i+1 || a.Custom || a.Picks != nil || a.Picked == nil || *a.Picked != want[i] {
+			t.Errorf("Answers[%d] = %+v, want picked %+v", i, a, want[i])
+		}
+	}
+}
+
+// 記録の答えの読み方：「その他」（Other: <文字>）は custom だけ、複数選択で 2 つ以上のチェックは picks に全部、空の答えは question だけ。どれも送った答えと違うので ok: false。
+func TestAskPickAnswersReadsCustomAndSeveralChecksFromRecord(t *testing.T) {
+	g := newFormRig(t)
+	g.onEnter(func(n int) {
+		if n == 5 {
+			g.write(askResult("必須にする", "Other: 自由な, 答え", "読み取り, 管理", ""))
+		}
+	})
+	res, err := run(t, g.env.Clock, func() (pane.PickResult, error) {
+		return g.op.PickAnswers(context.Background(), g.nativeRef(), []pane.PickAnswer{{N: 1}, {N: 2}, {N: 3}, {N: 1}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK || !res.CardClosed || len(res.Answers) != 4 {
+		t.Fatalf("res = %+v", res)
+	}
+	a := res.Answers
+	if a[0].Picked == nil || a[0].Picked.N != 1 || a[0].Custom || a[0].Picks != nil {
+		t.Errorf("1 問目 = %+v", a[0])
+	}
+	if !a[1].Custom || a[1].Picked != nil || a[1].Picks != nil {
+		t.Errorf("2 問目（その他）= %+v", a[1])
+	}
+	if a[2].Picked != nil || len(a[2].Picks) != 2 || a[2].Picks[0].Label != "読み取り" || a[2].Picks[1].Label != "管理" {
+		t.Errorf("3 問目（2 つのチェック）= %+v", a[2])
+	}
+	if a[3].Question != 4 || a[3].Picked != nil || a[3].Picks != nil || a[3].Custom {
+		t.Errorf("4 問目（答えなし）= %+v", a[3])
+	}
+}
+
+// 送ったキーで取り消しになった（記録の結果に答えが無い）ときは、閉じても ok: false で、answers は付けない。
+func TestAskPickAnswersNotOKWhenFormWasCancelled(t *testing.T) {
+	g := newFormRig(t)
+	g.onEnter(func(n int) {
+		if n == 1 {
+			g.appendFixture(6) // 取り消された ask の結果と中断
+		}
+	})
+	res, err := run(t, g.env.Clock, func() (pane.PickResult, error) {
+		return g.op.PickAnswers(context.Background(), g.nativeRef(), []pane.PickAnswer{{N: 1}, {N: 2}, {N: 3}, {N: 1}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK || !res.CardClosed || res.State != agent.StateIdle || len(res.Answers) != 0 {
+		t.Fatalf("res = %+v", res)
 	}
 }
 
@@ -129,7 +220,7 @@ func TestAskPickSingleAnswerStillRefusesFormOnTernScreen(t *testing.T) {
 	}
 }
 
-// send_escape：質問中の 1 回目の Esc は質問の枠から入力欄へフォーカスを移すだけで質問が開いたままのことがある（omp v19）。
+// send_escape：質問の枠にフォーカスがある限り、質問中の 1 回目の Esc は入力欄へフォーカスを移すだけで質問は開いたまま（omp v19）。
 // 質問のままなら Esc をもう 1 回送る。2 回目で取り消され（記録に取り消しの結果と中断）、中断できたと返す。
 func TestEscapeOnAskingTernScreenSendsSecondEscape(t *testing.T) {
 	g := newFormRig(t)

@@ -13,6 +13,7 @@ import (
 // 何も送る前に、答えが質問の選択肢の範囲・「その他」の可否に合うか確かめる。送ったあと画面が想定と合わなければ、次の Enter は送らずに止める。
 //   - 普通の画面：質問ごとに画面を読み直し、質問が合っているか・カーソルが合ったかを確かめて答える（PickAsk と同じ）。最後は Submit の Enter まで。
 //   - tern の画面（TSP）：画面にカーソルも質問の進みも映らないので、最初の位置（recommended、無ければ 1 番）からの差分のキーを質問ごとにまとめて送る。「その他」への自由入力は断る。
+//     確定したあと、会話の記録に書かれた答えと照らし合わせ、違えば ok=false で記録の答えを返す。
 func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane.PickAnswer) (pane.PickResult, error) {
 	if len(answers) == 0 {
 		return pane.PickResult{}, apperr.New(apperr.InvalidArgs, "field", "answers")
@@ -50,7 +51,7 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 		}
 	}
 	if rd.Native {
-		return o.answersNative(ctx, p, ad, form, answers)
+		return o.answersNative(ctx, p, ad, rd, form, answers)
 	}
 	return o.answersOnScreen(ctx, p, ad, *card, form, answers)
 }
@@ -76,7 +77,10 @@ func checkAnswers(form []agent.FormQuestion, answers []pane.PickAnswer) error {
 // 1 回の send-keys で送り、画面が描き直されるのを待って次の質問へ進む。最後の質問のあとはカーソルが Submit に移るので、まだ質問のままなら Enter を 1 回送って確定する。
 // 画面からは質問の進みもカーソルも読めない。そのため、フォームの全問を読めないとき・「その他」への自由入力・
 // recommended を持つ複数選択（最初からチェックが付いているか画面から分からない）は、キーを 1 つも送らずに断る。
-func (o *Operator) answersNative(ctx context.Context, p pane.PaneState, ad agent.Adapter, form []agent.FormQuestion, answers []pane.PickAnswer) (pane.PickResult, error) {
+// フォーカスが質問の枠に無い（人や 1 回だけの Esc で入力欄へ移った）・人がカーソルを動かしたあとは、キーが答えのとおりに効かない。
+// そのため確定したあとに、会話の記録に rd.AskID の結果として書かれた答えを読み、送った答えと 1 つでも違う（読めないときも）なら ok=false にする。
+// 確定したときに返す answers は、記録に書かれた答え（読めなければ無し）。
+func (o *Operator) answersNative(ctx context.Context, p pane.PaneState, ad agent.Adapter, rd pane.Reading, form []agent.FormQuestion, answers []pane.PickAnswer) (pane.PickResult, error) {
 	if len(form) == 0 {
 		return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "native_form", "questions", 0)
 	}
@@ -129,7 +133,58 @@ func (o *Operator) answersNative(ctx context.Context, p pane.PaneState, ad agent
 	if err != nil {
 		return pane.PickResult{}, err
 	}
-	return pane.PickResult{OK: closed, State: o.stateOf(ctx, p.ID), CardClosed: closed, Answers: got}, nil
+	if !closed {
+		return pane.PickResult{OK: false, State: o.stateOf(ctx, p.ID), Answers: got}, nil
+	}
+	actual, ok := o.recordedAnswers(ad, rd, form)
+	match := ok && sameAnswers(answers, actual)
+	if !match {
+		o.deps.Logger.Warn("tern の画面で送った答えと、会話の記録に確定した答えが違いました", "pane", p.ID, "recorded", ok)
+	}
+	return pane.PickResult{OK: match, State: o.stateOf(ctx, p.ID), CardClosed: true, Answers: actual}, nil
+}
+
+// recordedAnswers は会話の記録に rd.AskID の結果として書かれた答えを、質問ごとの PickedAnswer にする（選択肢は form のもの）。読めなければ ok=false。
+func (o *Operator) recordedAnswers(ad agent.Adapter, rd pane.Reading, form []agent.FormQuestion) ([]pane.PickedAnswer, bool) {
+	aa, ok := ad.(agent.AskAnswers)
+	if !ok || rd.AskID == "" {
+		return nil, false
+	}
+	rec, ok := aa.AskAnswers(rd.PID, rd.AskID, form)
+	if !ok {
+		return nil, false
+	}
+	out := make([]pane.PickedAnswer, len(rec))
+	for i, a := range rec {
+		out[i] = pane.PickedAnswer{Question: i + 1, Custom: a.Custom}
+		if len(a.Picks) == 0 {
+			continue
+		}
+		opts := make([]agent.Option, len(a.Picks))
+		for j, n := range a.Picks {
+			opts[j] = form[i].Options[n-1]
+		}
+		if len(opts) == 1 {
+			out[i].Picked = &opts[0]
+		} else {
+			out[i].Picks = opts
+		}
+	}
+	return out, true
+}
+
+// sameAnswers は記録の答え actual が、送った answers（番号だけ）と質問の数・各問の選択肢まで同じか。
+func sameAnswers(answers []pane.PickAnswer, actual []pane.PickedAnswer) bool {
+	if len(actual) != len(answers) {
+		return false
+	}
+	for i, a := range answers {
+		r := actual[i]
+		if r.Custom || len(r.Picks) > 0 || r.Picked == nil || r.Picked.N != a.N {
+			return false
+		}
+	}
+	return true
 }
 
 // answersOnScreen は普通の画面のペインで answers を順に答える。2 つ目からは、前の答えのあとに次の質問が開いたのを確かめてから答える。

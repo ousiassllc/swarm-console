@@ -30,8 +30,9 @@ func (o *Operator) Escape(ctx context.Context, ref pane.Ref) (pane.EscapeResult,
 		st, _ := o.look(ctx, p.ID, ad)
 		return st != agent.StateUnknown && st != before
 	}
-	// 質問中は、1 回目の Esc が質問の枠から入力欄へフォーカスを移すだけで、質問が開いたままのことがある（omp v19。
-	// testdata/screens/omp/ask-v19-unfocused.txt）。短く待って、まだ質問のままなら Esc をもう 1 回だけ送る（取り消しになる）。
+	// 質問中は、質問の枠にフォーカスがある限り（質問が出た直後の既定の状態）、1 回目の Esc は質問を取り消さず、入力欄へフォーカスを移すだけ
+	// （omp v19。tern の画面・普通の画面、1 問・複数問のどれでも同じ。testdata/screens/omp/ask-v19-unfocused.txt）。
+	// 短く待って、まだ質問のままなら Esc をもう 1 回だけ送る（取り消しになる）。すでに入力欄にフォーカスがあれば 1 回目で取り消され、2 回目は送らない。
 	// 作業中・idle は 1 回だけ（作業中のエージェントを 2 回目の Esc で続けて中断しない）。
 	wait := o.deps.Cfg.AcceptTimeout
 	if before == agent.StateAsking {

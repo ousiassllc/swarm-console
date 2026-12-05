@@ -158,7 +158,15 @@ omp が tern の画面（TSP。`capture-pane` が空）を出しているペイ�
 キーを送ったあとは、画面にカーソルの移動が映るまで（1 試行あたり最大 1 秒）画面を取り直して確かめる。映る前に次のキーを送らない。カーソルが 3 回の試行で合わなければ（最大 3 秒）`cursor_mismatch`（Enter は送らない）。カードが閉じず `working` にもならなければ `{"ok": false, "state": "asking", "card_closed": false}`。
 omp v19 の質問フォームは、選択肢を選ぶ Enter のあとカーソルが `Submit` の行に移り、もう 1 回 Enter を送るまで回答が確定しない。`ask_pick` は、カードが閉じるのを待つ間に `Submit` の行へカーソルが移ったのを見たら、Enter をもう 1 回だけ送る（`text` で「その他」を選んだときも同じ）。質問が複数のフォームで、選んだあとに別の質問が開いたときは、待たずに `{"ok": false, "state": "asking", "picked": {…}, "card_closed": false}` を返す。次の質問は `ask_card` で読み直すか、最初から `answers` でまとめて答える。複数選択（チェックボックス）の質問は、`n` 番にカーソルを合わせたあと、`n` 番がまだチェックされていなければ Space でチェックを付け、画面にチェックが映るのを確かめてから Enter を送る（すでにチェックされていれば Space は送らない＝外さない。ほかの選択肢のチェックは触らない）。チェックが映らなければ `cursor_mismatch`（Enter は送らない）。
 
-omp が tern の画面（TSP）のペインでは、カーソルが画面に映らないので、カーソルは最初の位置（`recommended`、無ければ 1 番）にあるとして Up/Down の差分・（複数選択なら Space）・Enter を送り、500 ms たっても質問のままなら Submit の Enter を送って、回答が記録されて質問でなくなったら閉じたと見る。**質問が 2 つ以上のフォーム**に `n` だけで答えるのは `cursor_mismatch`（`details.reason: native_form`、`details.questions`）、**`text`（その他への自由入力）**は `custom_not_allowed`（`details.reason: native`）で、キーを送らずに断る（[P-113](../architecture/decisions.md)）。質問が複数のフォームは `answers` でまとめて答える。会話の記録から読んだ全問について、質問ごとに最初の位置（`recommended`、無ければ 1 番）からの Up/Down の差分・（複数選択なら Space）・Enter を送り（質問のあと 500 ms 待つ）、最後に質問のままなら Submit の Enter を 1 回送る。`answers` に `text` を含むとき、`recommended` を持つ複数選択の質問（最初からチェックが付いているか画面から読めない。`details.reason: native_multi_recommended`）、全問を読めないときは、キーを送らずに断る（P-134）。人がカーソルを動かしたあとのカードには合わない。
+omp が tern の画面（TSP）のペインでは、カーソルが画面に映らないので、カーソルは最初の位置（`recommended`、無ければ 1 番）にあるとして Up/Down の差分・（複数選択なら Space）・Enter を送り、500 ms たっても質問のままなら Submit の Enter を送って、回答が記録されて質問でなくなったら閉じたと見る。**質問が 2 つ以上のフォーム**に `n` だけで答えるのは `cursor_mismatch`（`details.reason: native_form`、`details.questions`）、**`text`（その他への自由入力）**は `custom_not_allowed`（`details.reason: native`）で、キーを送らずに断る（[P-113](../architecture/decisions.md)）。質問が複数のフォームは `answers` でまとめて答える。会話の記録から読んだ全問について、質問ごとに最初の位置（`recommended`、無ければ 1 番）からの Up/Down の差分・（複数選択なら Space）・Enter を送り（質問のあと 500 ms 待つ）、最後に質問のままなら Submit の Enter を 1 回送る。`answers` に `text` を含むとき、`recommended` を持つ複数選択の質問（最初からチェックが付いているか画面から読めない。`details.reason: native_multi_recommended`）、全問を読めないときは、キーを送らずに断る（P-134）。
+
+tern の画面の `answers` は、送る前にフォーカスとカーソルを確かめられない。質問の枠ではなく入力欄にフォーカスがある（人が Esc を押した・`send_escape` の Esc が 1 回だけ効いた）・人がカーソルを動かした、のどれかだと、キーが答えのとおりに効かず、別の答えで確定することがある。そのため、フォームが閉じたら会話の記録（omp の `ask` の結果の `details.answers`）を読んで、送った答えと照らし合わせる。全問が送った番号どおりなら、これまでどおり `ok: true`。1 問でも違う（「その他」になった・チェックが 2 つ以上付いた・答えが無いを含む）か、記録を読めなければ `{"ok": false, "card_closed": true}` で、`answers` には**記録された実際の答え**を返す（送るつもりだった答えではない）。記録の答えが選択肢と結び付かない（答えが無い）質問は `question` だけ、複数選択で 2 つ以上にチェックが付いた質問は `picked` ではなく `picks`（`[{"n": 1, "label": "…"}, …]`）に全部入れる。記録を読めない（取り消された・答えが書かれていない）ときは `answers` を付けない。確定した答えは取り消せないので、違っていたら作業中のエージェントへ正しい答えを `send_text` で伝える。
+
+```json
+{"ok": false, "state": "working", "card_closed": true,
+ "answers": [{"question": 1, "picked": {"n": 2, "label": "任意にする（おすすめ）"}}, {"question": 2, "picked": {"n": 2, "label": "入れない"}},
+             {"question": 3, "picked": {"n": 1, "label": "読み取り"}}, {"question": 4, "picked": {"n": 2, "label": "数値"}}]}
+```
 
 #### `send_text` → [endpoints-send.md](endpoints-send.md#send_text)
 
@@ -177,7 +185,7 @@ omp が tern の画面（TSP）のペインでは、カーソルが画面に映�
 - ツールの説明に「**オーナーの OK があるときだけ使う**」と書く。
 - 実行は `note_log` に `Esc を送った（中断）` として自動で残る。
 - 送って状態が変わらなければ `{"ok": false, ...}`。
-- 質問中（`asking`）は、1 回目の Esc が質問の枠から入力欄へフォーカスを移すだけで、質問が開いたままのことがある（omp v19。`testdata/screens/omp/ask-v19-unfocused.txt`）。1 回送って 2 秒たっても質問のままなら、Esc をもう 1 回だけ送る（取り消されて `ask` は `Ask input was cancelled` で終わる）。2 回送っても質問のままなら `{"ok": false, "state": "asking", "interrupted": false}`。作業中・`idle` は 1 回だけ送る（作業中のエージェントを続けて中断しない）。メモのログは何回送っても 1 行（P-134）。
+- 質問中（`asking`）は、質問の枠にフォーカスがある限り（質問が出た直後の既定の状態）、1 回目の Esc は質問を取り消さず、入力欄へフォーカスを移すだけ（omp v19。tern の画面・普通の画面、1 問・複数問のどれでも同じ。`testdata/screens/omp/ask-v19-unfocused.txt`）。そのため、1 回送って 2 秒たっても質問のままなら、Esc をもう 1 回だけ送る（取り消されて `ask` は `Ask input was cancelled` で終わる）。すでに入力欄にフォーカスがあれば 1 回目で取り消され、2 回目は送らない。2 回送っても質問のままなら `{"ok": false, "state": "asking", "interrupted": false}`。作業中・`idle` は 1 回だけ送る（作業中のエージェントを続けて中断しない）。メモのログは何回送っても 1 行（P-134）。
 
 #### `pane_start`
 

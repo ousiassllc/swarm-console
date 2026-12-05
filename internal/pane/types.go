@@ -145,9 +145,11 @@ type PickAnswer struct {
 }
 
 // PickedAnswer は answers の 1 つを送った結果。Question は質問の番号（1 始まり）。選択肢を選んだときは Picked、「その他」に打ったときは Custom（本文は返さない）。
+// tern の画面で、会話の記録に確定した答えが複数選択で 2 つ以上の選択肢だったときは、Picked ではなく Picks に全部入れる（選択肢の順）。
 type PickedAnswer struct {
 	Question int
 	Picked   *agent.Option
+	Picks    []agent.Option
 	Custom   bool
 }
 

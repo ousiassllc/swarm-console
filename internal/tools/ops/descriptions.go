@@ -10,7 +10,7 @@ const (
 		"作業中（working・stalled）のペインに足す指示は、task・profile（・extra_rules）で渡すと dispatch と同じ形（追加の指示の見出し＋条件）に組み立てて送り、全文を sent に返す。" +
 		"作業中のペインへ送ったときは、エージェントの会話の記録から、指示が実行された（reaction: acted）・無視された（ignored）・確かめられなかった（unverified）かを reaction と reaction_basis に返す。ok・accepted は受理だけを指し、ignored でも ok: true になりうるので、ok だけで成功と判断せず reaction を見る。"
 	descSendEscape = "作業中・質問中のエージェントへ Esc を送って中断する（質問は取り消しになる）。オーナーの OK があるときだけ使う。" +
-		"質問中は 1 回目の Esc が入力欄へフォーカスを移すだけのことがあるので、質問が残っていればもう 1 回送る。" +
+		"質問中は、質問にフォーカスがある限り 1 回目の Esc は入力欄へフォーカスを移すだけなので、質問が残っていればもう 1 回送る。" +
 		"confirm: true が必須。実行したことはメモのログに自動で残る。"
 	descPaneStart = "shell のペインで cwd へ移動してエージェント（omp・claude・codex）を起動し、タイトルを設定する。" +
 		"cwd は許可されたフォルダの下の既存ディレクトリだけ。" +
