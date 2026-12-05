@@ -12,7 +12,8 @@ const (
 		"画面変化からの時間・メモ要約）。ホスト負荷・並びの警告・layout も返す。"
 	descPaneTail = "1 ペインの最後の n 行を、枠線・TODO 表示・ステータス行を取り除いた本文だけで返す。" +
 		"raw=true なら飾りも残す。unknown のペインは飾りの除去をしない。"
-	descAskCard    = "ペインの質問カード（質問・選択肢・カーソル・自由入力の可否）を返す。質問中でなければ {\"asking\":false}。"
+	descAskCard = "ペインの質問カード（質問・選択肢・カーソル・自由入力の可否）を返す。質問中でなければ {\"asking\":false}。" +
+		"質問が複数のフォームは、全問（questions: 質問ごとの文・選択肢・おすすめ・複数選択か・自由入力の可否）と、画面に開いている質問の番号（current）も返す。"
 	descReportRead = "ペインの最終報告ファイル（<位置>.md）を読む。ファイルがなければ {\"exists\":false}。" +
 		"あれば、先頭の「## 要点」ブロックを読んだ summary（ok・what_done・result・ask・next・truncated。読めなければ ok: false と error）も返す。"
 	descHostStatus = "サーバーの負荷・CPU 数・CPU 使用率・メモリ・スワップ・ディスク（使用率つき）・tmux セッションの有無・" +

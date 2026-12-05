@@ -106,7 +106,11 @@ func (r *SnapshotRegistry) Card(ctx context.Context, ref Ref) (*agent.Card, erro
 	if err != nil {
 		return nil, err
 	}
-	return ReadCard(ad, rd.Lines), nil
+	c := RawCard(ad, rd.Lines)
+	if c == nil {
+		return nil, nil
+	}
+	return limitCard(withForm(*c, ReadForm(ad, rd, p.AgentPID), rd.Native)), nil
 }
 
 // ReadCard は画面が質問カードなら上限で切ったカードを返す。そうでなければ nil。
@@ -136,6 +140,10 @@ func limitCard(c agent.Card) *agent.Card {
 	var t bool
 	c.Question, t = TruncateRunes(c.Question, cardQMax)
 	c.Truncated = c.Truncated || t
+	if c.Form != nil {
+		c.Form, t = limitForm(c.Form)
+		c.Truncated = c.Truncated || t
+	}
 	opts := c.Options
 	if len(opts) > cardOptMax {
 		opts, c.Truncated = opts[:cardOptMax], true

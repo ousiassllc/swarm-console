@@ -40,6 +40,12 @@ type rig struct {
 // newRig は fixture の先頭 n 行を会話の記録に書いた状態の rig を作る。omp のプロセスは、このテスト自身（pid）の /proc/<pid>/fd を使う。
 func newRig(t *testing.T, n int, observer pane.SnapshotObserver, fs pane.ReportFS, un *pane.Unaccepted) *rig {
 	t.Helper()
+	return newRigFrom(t, "session.jsonl", n, observer, fs, un)
+}
+
+// newRigFrom は newRig の、会話の記録を testdata/native/omp の file にしたもの。
+func newRigFrom(t *testing.T, file string, n int, observer pane.SnapshotObserver, fs pane.ReportFS, un *pane.Unaccepted) *rig {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".omp", "agent", "sessions", "--work--")
@@ -68,7 +74,7 @@ func newRig(t *testing.T, n int, observer pane.SnapshotObserver, fs pane.ReportF
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &rig{t: t, env: env, reg: reg, op: ops.New(reg), un: un, session: f, fixture: fixtureLines(t)}
+	g := &rig{t: t, env: env, reg: reg, op: ops.New(reg), un: un, session: f, fixture: fixtureLines(t, file)}
 	// %0 のシェルの pid は自分の pid - 1。FakeHost はプロセス木を shell, omp の順に pid, pid+1 で作る。
 	shell := os.Getpid() - 1
 	native := env.Pane(nativeID, shell, 0, 0, "", []string{"omp"})
@@ -80,9 +86,9 @@ func newRig(t *testing.T, n int, observer pane.SnapshotObserver, fs pane.ReportF
 	return g
 }
 
-func fixtureLines(t *testing.T) []string {
+func fixtureLines(t *testing.T, file string) []string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(agenttest.Root(t), "testdata", "native", "omp", "session.jsonl"))
+	b, err := os.ReadFile(filepath.Join(agenttest.Root(t), "testdata", "native", "omp", file)) //nolint:gosec // テストの固定の fixture
 	if err != nil {
 		t.Fatal(err)
 	}

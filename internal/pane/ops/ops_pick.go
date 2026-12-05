@@ -48,23 +48,8 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if rd.Native {
 		return o.pickNative(ctx, p, ad, *card, rd, n, text)
 	}
-	target, picked, err := pickTarget(card, n, text)
+	picked, err := o.answerCard(ctx, p.ID, ad, *card, pane.PickAnswer{N: n, Text: text})
 	if err != nil {
-		return pane.PickResult{}, err
-	}
-	if err := o.reachCursor(ctx, p.ID, ad, *card, target, text != ""); err != nil {
-		return pane.PickResult{}, err
-	}
-	if text == "" {
-		if err := o.checkOption(ctx, p.ID, ad, n); err != nil {
-			return pane.PickResult{}, err
-		}
-	}
-	if text != "" {
-		if err := o.submitCustom(ctx, p.ID, ad, text, card.Question); err != nil {
-			return pane.PickResult{}, err
-		}
-	} else if err := o.sendKeys(ctx, p.ID, "Enter"); err != nil {
 		return pane.PickResult{}, err
 	}
 	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
@@ -72,6 +57,25 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 		return pane.PickResult{}, err
 	}
 	return pane.PickResult{OK: closed, State: o.stateOf(ctx, p.ID), Picked: picked, CardClosed: closed}, nil
+}
+
+// answerCard は画面のカード card の質問に a で答える（カーソル合わせ → 複数選択ならチェック → Enter、または「その他」への貼り付けと Enter）。
+// カーソルが合わないまま Enter は送らない。選んだ選択肢（text のときは nil）を返す。次の画面（閉じた・次の質問・Submit）を待つのは呼び出し側。
+func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, card agent.Card, a pane.PickAnswer) (*agent.Option, error) {
+	target, picked, err := pickTarget(&card, a.N, a.Text)
+	if err != nil {
+		return nil, err
+	}
+	if err := o.reachCursor(ctx, id, ad, card, target, a.Text != ""); err != nil {
+		return nil, err
+	}
+	if a.Text == "" {
+		if err := o.checkOption(ctx, id, ad, a.N); err != nil {
+			return nil, err
+		}
+		return picked, o.sendKeys(ctx, id, "Enter")
+	}
+	return nil, o.submitCustom(ctx, id, ad, a.Text, card.Question)
 }
 
 // checkOption は複数選択の質問（agent.Toggler）で、カーソルがある n 番にチェックを付ける（Space）。付いたのを画面で確かめる。
