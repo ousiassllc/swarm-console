@@ -86,6 +86,45 @@ func TestCloseIdleOK(t *testing.T) {
 	}
 }
 
+// Issue #182: ref.ReportArchive があれば（自動クローズの控え）、最終報告はその控えの場所へ移して置き換え、archive/ に新しいファイルを足さない。
+// メモの履歴への移動（note_archived）は今までどおり。
+func TestCloseReplacesAutoCloseReportArchive(t *testing.T) {
+	f := newFixture(t)
+	ref := f.single(panetest.ScreenIdle("omp"), []string{"omp"})
+	f.env.Notes.SetSummary("%0", notes.Summary{From: "agent-b"})
+	const copyPath = "/reports/archive/T1-1700000000.md"
+	f.env.FS.Put("/reports/T1.md", "最終報告")
+	f.env.FS.Put(copyPath, "控え")
+	ref.ReportArchive = copyPath
+	f.closingAgent()
+	res, err := run(t, f.env.Clock, func() (pane.CloseResult, error) { return f.op.Close(context.Background(), ref) })
+	if err != nil || !res.OK || !res.NoteArchived {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if files := f.env.FS.Files(); len(files) != 1 || files[0] != copyPath {
+		t.Fatalf("archive/ に控えだけのはず: %v", files)
+	}
+	if mode := f.env.FS.Mode(copyPath); mode != pane.ReportArchiveMode {
+		t.Fatalf("控えの権限 = %v, want 0600", mode)
+	}
+}
+
+// 手での pane_close（ref.ReportArchive が空）は今までどおり、新しい archive/<位置>-<unix 秒>.md へ移す。
+func TestCloseWithoutReportArchiveAddsNewArchiveFile(t *testing.T) {
+	f := newFixture(t)
+	ref := f.single(panetest.ScreenIdle("omp"), []string{"omp"})
+	f.env.FS.Put("/reports/T1.md", "最終報告")
+	f.env.FS.Put("/reports/archive/other.md", "前の最終報告")
+	f.closingAgent()
+	if res, err := run(t, f.env.Clock, func() (pane.CloseResult, error) { return f.op.Close(context.Background(), ref) }); err != nil || !res.OK {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	files := f.env.FS.Files()
+	if len(files) != 2 || !strings.HasPrefix(files[0], "/reports/archive/T1-") || files[1] != "/reports/archive/other.md" {
+		t.Fatalf("files = %v", files)
+	}
+}
+
 func TestCloseShellSkipsExit(t *testing.T) {
 	f := newFixture(t)
 	ref := f.single(panetest.ScreenShell(), nil)

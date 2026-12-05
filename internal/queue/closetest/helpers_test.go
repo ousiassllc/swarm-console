@@ -205,6 +205,8 @@ type fakeClose struct {
 	closed []string
 	err    error
 	hook   func(ref pane.Ref)
+	// noteKept は true のとき、閉じたがメモを履歴へ移せなかった結果（note_archived: false）を返す。
+	noteKept bool
 }
 
 func (c *fakeClose) close(_ context.Context, ref pane.Ref) (pane.CloseResult, error) {
@@ -219,7 +221,7 @@ func (c *fakeClose) close(_ context.Context, ref pane.Ref) (pane.CloseResult, er
 		return pane.CloseResult{}, err
 	}
 	c.rig.Reg.set(c.rig.Clk.Now(), map[string]agent.State{ref.Pos: agent.StateShell})
-	return pane.CloseResult{OK: true, State: agent.StateShell, NoteArchived: true}, nil
+	return pane.CloseResult{OK: true, State: agent.StateShell, NoteArchived: !c.noteKept}, nil
 }
 
 func (c *fakeClose) count() int {

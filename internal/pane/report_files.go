@@ -22,6 +22,8 @@ type ReportFS interface {
 	ReadHead(path string, limit int) ([]byte, error)
 	MkdirAll(path string, perm os.FileMode) error
 	Rename(oldPath, newPath string) error
+	// Chmod は path の権限を mode にする（リンクは辿らない。通常のファイルだけ）。
+	Chmod(path string, mode os.FileMode) error
 }
 
 // OSReportFS は os パッケージによる ReportFS。
@@ -73,6 +75,23 @@ func (OSReportFS) MkdirAll(path string, perm os.FileMode) error { return os.Mkdi
 // Rename は os.Rename。
 func (OSReportFS) Rename(oldPath, newPath string) error { return os.Rename(oldPath, newPath) }
 
+// Chmod は O_NOFOLLOW で開いたファイルの権限を変える（リンクを辿って別のファイルの権限を変えない。P-30）。
+func (OSReportFS) Chmod(path string, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // report_dir 配下の固定形式のパス
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return errors.New("pane: 通常のファイルではありません")
+	}
+	return f.Chmod(mode)
+}
+
 // reportBase は位置をファイル名にしたもの。位置の `:` は `_`（P-11）。パスを抜け出せる `/` も `_` にする。
 func reportBase(pos string) string {
 	return strings.NewReplacer(":", "_", "/", "_", `\`, "_").Replace(pos)
@@ -114,6 +133,29 @@ func ArchiveReport(f ReportFS, dir, pos string, now time.Time) (moved bool, err 
 	}
 	if err := f.Rename(ReportPath(dir, pos), dst); err != nil {
 		return false, fmt.Errorf("pane: 最終報告を移せません: %w", err)
+	}
+	return true, nil
+}
+
+// ReportArchiveMode は ArchiveReportTo が控えに付ける権限。自動クローズの控え（.md・.note.json）と同じ 0600。
+const ReportArchiveMode os.FileMode = 0o600
+
+// ArchiveReportTo は最終報告を、自動クローズがすでに置いた控え dst の場所へ移して置き換える（Issue #182）。
+// 自動クローズは閉じる前に控え（<dir>/archive/*.md。0600）を置くので、pane_close が別の名前の archive/ ファイルを足すと同じ報告が 2 つになる。
+// dst は <dir>/archive/ の直下の .md だけ（それ以外は移さない）。移したあと、権限を ReportArchiveMode にそろえる。
+// 最終報告が無ければ moved=false（控えはそのまま）。権限を変えられなかったときは moved=true のまま err を返す。
+func ArchiveReportTo(f ReportFS, dir, pos, dst string) (moved bool, err error) {
+	if filepath.Dir(dst) != filepath.Join(dir, "archive") || filepath.Ext(dst) != ".md" {
+		return false, errors.New("pane: 控えの場所が archive/ の下の .md ではありません")
+	}
+	if !ReportExists(f, dir, pos) {
+		return false, nil
+	}
+	if err := f.Rename(ReportPath(dir, pos), dst); err != nil {
+		return false, fmt.Errorf("pane: 最終報告を移せません: %w", err)
+	}
+	if err := f.Chmod(dst, ReportArchiveMode); err != nil {
+		return true, fmt.Errorf("pane: 控えの権限を変えられません: %w", err)
 	}
 	return true, nil
 }

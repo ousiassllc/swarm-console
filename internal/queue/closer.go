@@ -200,7 +200,7 @@ func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t Target) {
 		pr.judgeAfter = now.Add(judgeInterval)
 		c.log.Info("自動クローズの条件を満たしていません", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", v.wait)
 	case v.keep != "":
-		c.settle(t, p, pr, v, archive.Result{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false, false)
 	default:
 		c.closeOne(ctx, t, pr)
 	}

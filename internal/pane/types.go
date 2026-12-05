@@ -101,10 +101,13 @@ func (p *PaneState) LocalPos() string {
 func (s *Snapshot) Find(arg string) (*PaneState, bool) { return findPane(s, arg) }
 
 // Ref は解決済みのペイン参照。Pos は接頭辞つきの位置（最終報告のファイル名に使う）、Local はセッション内の位置。
+// ReportArchive は Close のときだけ使う。自動クローズが閉じる前に最終報告の控えを置いたパスで、空でなければ pane_close は
+// 最終報告を新しい archive/ ファイルへ移さず、この控えの場所へ移して置き換える（最終報告の archive/ を 1 つにする。Issue #182）。
 type Ref struct {
-	ID    string
-	Pos   string
-	Local string
+	ID            string
+	Pos           string
+	Local         string
+	ReportArchive string
 }
 
 // Tail は pane_tail の結果。

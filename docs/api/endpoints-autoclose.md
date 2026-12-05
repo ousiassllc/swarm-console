@@ -26,7 +26,7 @@
 1. 最終報告を `<report_dir>/archive/<位置>-<unix 秒>.md` へコピーする（[ER §7](../architecture/er-config.md#7-最終報告ファイル)。0600・`archive/` は 0700・リンクを辿らない・同名は `-1`… の別名）。
 2. メモ（現行メモ）を同じ名前の `.note.json` に書き出す（メモが無ければ作らない）。
 3. 両方そろったのを確かめる。メモがあるのに `.note.json` が無ければ失敗（`archive_note_failed`）。
-4. `pane_close` と同じ経路で閉じる。失敗したら 1・2 の控えを消す（元の最終報告は残る）。取り直したら作業中だった（`invalid_state`）ときは失敗にせず、入力待ちを数え直す。
+4. `pane_close` と同じ経路で閉じる。このとき 1 の控えのパスを `pane_close` に渡し、`pane_close` は最終報告を新しい `archive/` ファイルへ移さず、**その控えの場所へ移して置き換える**（`archive/` に同じ最終報告が 2 つできない。Issue #182）。置き換えた控えの権限は 0600（メモの控えと同じ。エージェントが書いた最終報告の権限は引き継がない）。控えのパスは `pane.idle_report` の `report_archive` と同じ。手での `pane_close` は渡さないので、今までどおり新しい `archive/` ファイルへ移す。失敗したら 1・2 の控えを消す（元の最終報告は残る）。取り直したら作業中だった（`invalid_state`）ときは失敗にせず、入力待ちを数え直す。
 
 閉じている間のペインは予約中で、`dispatch`（ペイン指定）は `invalid_state`（`details.state: "closing"`）、順番待ちは流れ込まない。閉じたペインは空き（`shell`）になり、順番待ちが自動で流れる。閉じるかどうかを決めたペインは対象から外れ、次に受理されるまで対象に戻らない。対象のペインが `working`・`asking`・`stalled` になった（利用者が続きを始めた）ときも外れる（ただし、`pane.idle_report` を置いている対象は、動き出しただけでは外れない。§5.9）。対象のペインは予約しないので、順番待ちの次の依頼は閉じるのを待たずにそのペイン（空きの `idle`）へ流れ、受理で対象から外れる（閉じない）。
 
@@ -50,10 +50,10 @@
  "state_changed_at": "2026-12-03T10:00:00Z",
  "queue_id": "q_0123456789abcdef0123456789abcdef", "status": "完了", "closed": true, "close_reason": "done",
  "report_archive": "/tmp/swarm-console/reports/archive/T2-1780000000.md",
- "note_archive": "/tmp/swarm-console/reports/archive/T2-1780000000.note.json"}
+ "note_archive": "/tmp/swarm-console/reports/archive/T2-1780000000.note.json", "note_archived": true}
 ```
 
-今までの項目（`event`〜`state_changed_at`。FR-STATE-3）に次を足す。対象でないペインの件にも同じ項目が付く（`closed: false`・`close_reason: "not_target"`・`queue_id`・控えのパスは `""`）。
+今までの項目（`event`〜`state_changed_at`。FR-STATE-3）に次を足す。対象でないペインの件にも同じ項目が付く（`closed: false`・`close_reason: "not_target"`・`queue_id`・控えのパスは `""`・`note_archived: false`）。
 
 | 項目 | 内容 |
 |------|------|
@@ -64,5 +64,6 @@
 | `closed` | 閉じたか |
 | `close_reason` | `done`（閉じた）・`status_pending`・`status_failed`・`status_missing`・`status_unknown`・`unobservable`（ジョブ行を読めないエージェント）・`archive_report_failed`・`archive_note_failed`・`close_failed`・`superseded`（決める前に対象から外れた）・`wait_timeout`（置いてから 5 分たっても決まらない。閉じずに通知だけ出す）・`not_target` |
 | `report_archive`・`note_archive` | 閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは `""` |
+| `note_archived` | `pane_close` の `note_archived`（endpoints-pane.md）と同じ意味で、閉じたときの `pane_close` がメモを履歴へ移したか（Issue #183）。`true` は、閉じて（`closed: true`）、履歴へ移せたときだけ。`false` は、閉じなかったとき（`closed: false`）・メモが無いペイン（`note_archive` も `""`）・閉じたが履歴へ移せなかったとき（`note_archive` の控えは `archive/` にあり、ログに WARN「自動クローズで閉じたペインのメモを履歴へ移せませんでした」）。形は固定で、常に出す |
 
 `state_changed_at` は入力待ちを見始めた時刻、`event_id` は同じペイン・同じ受理で変わらない値（`wait_timeout` のあとに決めた通知だけは別の値）。最終報告の本文は載せない（要点の `summary` だけ。各値 1,000 字まで）。足りないときは受け手が `report_read` で読む。`comment`・`task`・`head`・`cwd`・トークン・`url`・署名の鍵も載せない（NFR-SEC-18）。形は固定で、再送・再起動後も 1 バイトも変わらない。

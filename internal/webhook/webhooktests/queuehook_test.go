@@ -180,6 +180,7 @@ func queueReport(id string) queue.Report {
 		Note:          &notes.Summary{From: "kana", Repo: "o/r", Items: []string{"#172"}},
 		ReportArchive: "/tmp/swarm-console/reports/archive/T2-1780000000.md",
 		NoteArchive:   "/tmp/swarm-console/reports/archive/T2-1780000000.note.json",
+		NoteArchived:  true,
 	}
 }
 
@@ -206,11 +207,11 @@ func TestAutoCloseIdleReportCarriesDecision(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if got := strings.Join(keys, ","); got != "close_reason,closed,event,event_id,note,note_archive,pane,pane_id,queue_id,report_archive,report_path,session,state_changed_at,status,summary" {
+	if got := strings.Join(keys, ","); got != "close_reason,closed,event,event_id,note,note_archive,note_archived,pane,pane_id,queue_id,report_archive,report_path,session,state_changed_at,status,summary" {
 		t.Errorf("本文の項目 = %s", got)
 	}
 	if m["event"] != "pane.idle_report" || m["closed"] != true || m["close_reason"] != "done" || m["status"] != "完了" ||
-		m["report_archive"] != rep.ReportArchive || m["note_archive"] != rep.NoteArchive || m["queue_id"] != rep.QueueID ||
+		m["report_archive"] != rep.ReportArchive || m["note_archive"] != rep.NoteArchive || m["note_archived"] != true || m["queue_id"] != rep.QueueID ||
 		m["pane"] != "T2" || m["pane_id"] != "%3" || m["state_changed_at"] != "2026-11-29T09:50:00Z" || m["report_path"] != rep.ReportPath {
 		t.Errorf("pane.idle_report = %v", m)
 	}
@@ -243,7 +244,7 @@ func TestAutoCloseIdleReportRetryKeepsSameBytes(t *testing.T) {
 	g.build(cfg)
 	sink := queuehook.New(g.n, nil)
 	rep := queueReport(queueID("f"))
-	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive = false, queue.CloseStatusPending, "", ""
+	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive, rep.NoteArchived = false, queue.CloseStatusPending, "", "", false
 	rep.Summary.Status = reportsummary.StatusPending
 	sink.IdleReport(rep)
 	testutil.Recv(t, sleeping, "再送の待ち")
@@ -255,7 +256,7 @@ func TestAutoCloseIdleReportRetryKeepsSameBytes(t *testing.T) {
 	g.build(cfg) // 再起動
 	hits := waitHits(t, r, 2)
 	g.drain()
-	if !bytes.Equal(hits[0].body, hits[1].body) || !bytes.Contains(hits[0].body, []byte(`"closed":false,"close_reason":"status_pending","report_archive":"","note_archive":""`)) {
+	if !bytes.Equal(hits[0].body, hits[1].body) || !bytes.Contains(hits[0].body, []byte(`"closed":false,"close_reason":"status_pending","report_archive":"","note_archive":"","note_archived":false`)) {
 		t.Fatalf("本文が変わっています・形が違います:\n%s\n%s", hits[0].body, hits[1].body)
 	}
 	if hits[0].header.Get("X-Swarm-Console-Signature") != hits[1].header.Get("X-Swarm-Console-Signature") {
