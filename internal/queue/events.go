@@ -68,8 +68,11 @@ type Report struct {
 	// ReportArchive・NoteArchive は閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは ""。
 	ReportArchive string
 	NoteArchive   string
-	HeldSummary   *reportsummary.Summary // superseded のときだけ、置いたときの要点（そのとき Summary は状態 superseded の空の要点。完了と読めない）
-	AfterTimeout  bool                   // wait_timeout の通知を出したあとの通知（event_id を変える）
+	// NoteArchived は pane_close の note_archived と同じ意味（閉じたときの pane_close が、メモを履歴へ移したか）。
+	// 閉じなかったとき・メモが無いとき・履歴へ移せなかったときは false（Issue #183）。
+	NoteArchived bool
+	HeldSummary  *reportsummary.Summary // superseded のときだけ、置いたときの要点（そのとき Summary は状態 superseded の空の要点。完了と読めない）
+	AfterTimeout bool                   // wait_timeout の通知を出したあとの通知（event_id を変える）
 }
 
 // HeldReport は webhook が置いた pane.idle_report の中身。決める前に外れたら、これで出す（最終報告は次の dispatch で移るので、置いた時点の要点を持つ）。
@@ -141,5 +144,5 @@ func (l LogSink) Failed(e Event) {
 // IdleReport は自動クローズの判定をログに出す（パスと固定の語だけ。最終報告・メモの中身・状態行の文は出さない）。
 func (l LogSink) IdleReport(r Report) {
 	l.Logger.Info("自動クローズの判定", "queue_id", r.QueueID, "pane", r.Pane, "closed", r.Closed, "reason", r.CloseReason,
-		"report_archive", r.ReportArchive, "note_archive", r.NoteArchive)
+		"report_archive", r.ReportArchive, "note_archive", r.NoteArchive, "note_archived", r.NoteArchived)
 }

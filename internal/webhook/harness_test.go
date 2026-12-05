@@ -72,6 +72,7 @@ func (f *fakeFS) Lstat(p string) (fs.FileInfo, error) {
 func (*fakeFS) ReadHead(string, int) ([]byte, error) { return nil, nil } // 要点ブロックの無い報告（要点の検証は webhooktests の実ファイル）
 func (*fakeFS) MkdirAll(string, os.FileMode) error   { return nil }
 func (*fakeFS) Rename(string, string) error          { return nil }
+func (*fakeFS) Chmod(string, os.FileMode) error      { return nil }
 
 // hit は受け手が受けた POST 1 回分。
 type hit struct {

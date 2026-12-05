@@ -78,7 +78,7 @@ func newIdleReport(r queue.Report) webhook.Payload {
 		Note: webhook.NoteOf(r.Note), ReportPath: r.ReportPath, Summary: r.Summary,
 		StateChangedAt: r.IdleSince.UTC().Format(time.RFC3339),
 		QueueID:        r.QueueID, Status: r.Summary.Status, Closed: r.Closed, CloseReason: r.CloseReason,
-		ReportArchive: r.ReportArchive, NoteArchive: r.NoteArchive, HeldSummary: r.HeldSummary,
+		ReportArchive: r.ReportArchive, NoteArchive: r.NoteArchive, NoteArchived: r.NoteArchived, HeldSummary: r.HeldSummary,
 	}
 }
 

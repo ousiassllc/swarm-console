@@ -42,7 +42,7 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 		c.log.Info("自動クローズの条件を満たしていません（取り直し）", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", v.wait)
 		return
 	case v.keep != "":
-		c.settle(t, p, pr, v, archive.Result{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false, false)
 		return
 	}
 
@@ -58,10 +58,11 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 			v.keep = CloseArchiveNote
 		}
 		c.fail(ctx, t, v.keep, err)
-		c.settle(t, p, pr, v, archive.Result{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false, false)
 		return
 	}
-	cres, err := c.close(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()})
+	// 控えを置いたので、pane_close は最終報告をその控えの場所へ移して置き換える（archive/ に同じ最終報告が 2 つできない。Issue #182）。
+	cres, err := c.close(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos(), ReportArchive: res.Report})
 	if err != nil {
 		c.discard(t, res)
 		if workingLate(err) { // 取り直したあとに動き出した。失敗ではない（作業中になったので、対象からも外れる）
@@ -71,7 +72,7 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 		}
 		v.keep = CloseFailed
 		c.fail(ctx, t, v.keep, err)
-		c.settle(t, p, pr, v, archive.Result{}, false)
+		c.settle(t, p, pr, v, archive.Result{}, false, false)
 		return
 	}
 	if note != nil && !cres.NoteArchived {
@@ -79,7 +80,7 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 		c.log.Warn("自動クローズで閉じたペインのメモを履歴へ移せませんでした（控えは archive/ にあります）", "queue_id", t.QueueID, "pane", p.LocalPos(), "note_archive", res.Note)
 	}
 	v.keep = CloseDone
-	c.settle(t, p, pr, v, res, true)
+	c.settle(t, p, pr, v, res, true, cres.NoteArchived)
 }
 
 // discard は閉じなかったときに、作った控えを消す（元の最終報告とメモは残っているので、控えを溜めない）。
@@ -91,7 +92,7 @@ func (c *Closer) discard(t Target, res archive.Result) {
 
 // settle は閉じるかどうかを決めた t を自動クローズの対象から外し、pane.idle_report を 1 回だけ出す。
 // 決める前に対象から外れていた（置いていた通知は FlushHeldReports が出す）ときは出さない。
-func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res archive.Result, closed bool) {
+func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res archive.Result, closed, noteArchived bool) {
 	delete(c.progress, t.Pane)
 	afterTimeout, ok := c.s.Settle(t)
 	if !ok {
@@ -103,7 +104,7 @@ func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, re
 			Repo: t.Repo, Skill: t.Skill, Issues: slices.Clone(t.Issues), PR: t.PR, Title: t.Title, At: c.s.clk.Now(),
 		},
 		AcceptedAt: t.AcceptedAt, IdleSince: pr.idleSince, Closed: closed, CloseReason: v.keep,
-		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note, AfterTimeout: afterTimeout,
+		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note, NoteArchived: noteArchived, AfterTimeout: afterTimeout,
 	}
 	c.s.events.IdleReport(r)
 }

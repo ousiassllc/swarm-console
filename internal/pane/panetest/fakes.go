@@ -177,10 +177,13 @@ type MemFS struct {
 	mu    sync.Mutex
 	files map[string][]byte
 	dirs  map[string]os.FileMode
+	modes map[string]os.FileMode
 }
 
 // NewMemFS は空のファイルシステムを作る。
-func NewMemFS() *MemFS { return &MemFS{files: map[string][]byte{}, dirs: map[string]os.FileMode{}} }
+func NewMemFS() *MemFS {
+	return &MemFS{files: map[string][]byte{}, dirs: map[string]os.FileMode{}, modes: map[string]os.FileMode{}}
+}
 
 // Put はファイルを置く（空でもよい）。
 func (m *MemFS) Put(p string, data string) {
@@ -269,5 +272,30 @@ func (m *MemFS) Rename(from, to string) error {
 	}
 	delete(m.files, from)
 	m.files[to] = d
+	if md, ok := m.modes[from]; ok {
+		delete(m.modes, from)
+		m.modes[to] = md
+	}
 	return nil
+}
+
+// Chmod はファイルの権限を記録する（ファイルが無ければ ErrNotExist）。
+func (m *MemFS) Chmod(p string, mode os.FileMode) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.files[p]; !ok {
+		return &fs.PathError{Op: "chmod", Path: p, Err: fs.ErrNotExist}
+	}
+	m.modes[p] = mode
+	return nil
+}
+
+// Mode は Chmod で付けたファイルの権限。付けていなければ Put で置いたままの 0644 を返す。
+func (m *MemFS) Mode(p string) os.FileMode {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if md, ok := m.modes[p]; ok {
+		return md
+	}
+	return 0o644
 }

@@ -109,3 +109,82 @@ func TestOSReportFSReadHead(t *testing.T) {
 		}
 	}
 }
+
+// Issue #182: 自動クローズが置いた控えの場所へ最終報告を移して置き換え、新しい archive/ ファイルは足さない。権限は 0600。
+func TestArchiveReportToReplacesCopy(t *testing.T) {
+	fsys := panetest.NewMemFS()
+	dst := "/r/archive/T1-1700000000.md"
+	if moved, err := pane.ArchiveReportTo(fsys, "/r", "T1", dst); err != nil || moved {
+		t.Fatalf("最終報告が無いのに moved=%v err=%v", moved, err)
+	}
+	fsys.Put(dst, "控え")
+	if moved, err := pane.ArchiveReportTo(fsys, "/r", "T1", dst); err != nil || moved || !fsys.Has(dst) {
+		t.Fatalf("最終報告が無いとき控えはそのまま: moved=%v err=%v", moved, err)
+	}
+	fsys.Put("/r/T1.md", "報告")
+	moved, err := pane.ArchiveReportTo(fsys, "/r", "T1", dst)
+	if err != nil || !moved {
+		t.Fatalf("moved=%v err=%v", moved, err)
+	}
+	if got := fsys.Files(); len(got) != 1 || got[0] != dst {
+		t.Fatalf("files = %v, want %s だけ", got, dst)
+	}
+	if mode := fsys.Mode(dst); mode != pane.ReportArchiveMode {
+		t.Fatalf("mode = %v, want 0600", mode)
+	}
+}
+
+// 控えの場所が archive/ の直下の .md でなければ、何も移さない（サーバーが組み立てたパス以外を受けない）。
+func TestArchiveReportToRejectsOtherPlaces(t *testing.T) {
+	for _, dst := range []string{"/r/T1.md", "/r/archive/sub/T1.md", "/r/archive/T1.note.json", "/etc/archive/T1.md", "/r/archive/../T1-1.md"} {
+		fsys := panetest.NewMemFS()
+		fsys.Put("/r/T1.md", "報告")
+		if moved, err := pane.ArchiveReportTo(fsys, "/r", "T1", dst); err == nil || moved || !fsys.Has("/r/T1.md") {
+			t.Errorf("%s: moved=%v err=%v files=%v", dst, moved, err, fsys.Files())
+		}
+	}
+}
+
+// 実ファイル：0644 の最終報告を 0600 の控えの上へ移すと、中身は最終報告、権限は 0600、元は消える。控えがリンクでもリンクを辿らず置き換える。
+func TestOSReportFSArchiveReportToMode(t *testing.T) {
+	dir := t.TempDir()
+	archiveDir := filepath.Join(dir, "archive")
+	if err := os.Mkdir(archiveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(archiveDir, "T1-1700000000.md")
+	if err := os.WriteFile(dst, []byte("控え"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pane.ReportPath(dir, "T1"), []byte("報告"), 0o644); err != nil { //nolint:gosec // エージェントが書く最終報告の権限（0644）を再現する
+		t.Fatal(err)
+	}
+	moved, err := pane.ArchiveReportTo(pane.OSReportFS{}, dir, "T1", dst)
+	if err != nil || !moved {
+		t.Fatalf("moved=%v err=%v", moved, err)
+	}
+	body, err := os.ReadFile(dst) //nolint:gosec // t.TempDir() の下のテスト用パス
+	st, serr := os.Stat(dst)
+	if err != nil || serr != nil || string(body) != "報告" || st.Mode().Perm() != 0o600 {
+		t.Fatalf("body=%q mode=%v err=%v %v", body, st, err, serr)
+	}
+	if _, err := os.Lstat(pane.ReportPath(dir, "T1")); !os.IsNotExist(err) {
+		t.Fatalf("元の最終報告が残っている: %v", err)
+	}
+
+	// Chmod は通常ファイルだけ（リンクを辿って別のファイルの権限を変えない）。
+	target := filepath.Join(dir, "other")
+	link := filepath.Join(dir, "link")
+	if err := os.WriteFile(target, nil, 0o644); err != nil { //nolint:gosec // 権限が変わらないことを見るための 0644
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := (pane.OSReportFS{}).Chmod(link, 0o600); err == nil {
+		t.Error("リンクの Chmod が通った")
+	}
+	if st, err := os.Stat(target); err != nil || st.Mode().Perm() != 0o644 {
+		t.Errorf("リンク先の権限が変わった: %v %v", st, err)
+	}
+}
