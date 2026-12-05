@@ -93,7 +93,8 @@ func (c *Closer) discard(t Target, res archive.Result) {
 // 決める前に対象から外れていた（置いていた通知は FlushHeldReports が出す）ときは出さない。
 func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res archive.Result, closed bool) {
 	delete(c.progress, t.Pane)
-	if !c.s.Settle(t) {
+	afterTimeout, ok := c.s.Settle(t)
+	if !ok {
 		return
 	}
 	r := Report{
@@ -102,7 +103,7 @@ func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, re
 			Repo: t.Repo, Skill: t.Skill, Issues: slices.Clone(t.Issues), PR: t.PR, Title: t.Title, At: c.s.clk.Now(),
 		},
 		AcceptedAt: t.AcceptedAt, IdleSince: pr.idleSince, Closed: closed, CloseReason: v.keep,
-		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note, AfterTimeout: t.TimedOut,
+		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note, AfterTimeout: afterTimeout,
 	}
 	c.s.events.IdleReport(r)
 }

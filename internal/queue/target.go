@@ -94,14 +94,21 @@ func (s *Scheduler) hasClosableLocked(t Target) bool {
 }
 
 // Settle は t のペインについて閉じるかどうかを決め終えた（閉じた・閉じないと決めた）ので、自動クローズの対象から外す。
-// 閉じないと決めたペインは、次に受理されるまで対象に戻らない。すでに外れていた（通知は FlushHeldReports が出す）なら false。
-func (s *Scheduler) Settle(t Target) bool {
+// 閉じないと決めたペインは、次に受理されるまで対象に戻らない。すでに外れていた（通知は FlushHeldReports が出す）なら ok は false。
+// afterTimeout は外した時点の対象の TimedOut（Targets の写しは古いことがあるので、ロックの中の今の値）。
+func (s *Scheduler) Settle(t Target) (afterTimeout, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.hasClosableLocked(t) {
-		return false
+	for _, c := range s.closable {
+		if c.Pane == t.Pane && c.QueueID == t.QueueID && c.AcceptedAt.Equal(t.AcceptedAt) {
+			afterTimeout, ok = c.TimedOut, true
+			break
+		}
+	}
+	if !ok {
+		return false, false
 	}
 	s.closable = slices.DeleteFunc(s.closable, func(c closable) bool { return c.Pane == t.Pane })
 	s.saveBestEffortLocked()
-	return true
+	return afterTimeout, true
 }

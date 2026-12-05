@@ -30,7 +30,7 @@ const (
 	archiveNameTries = 100
 )
 
-// ArchiveStage は Error.Stage。どちらも、閉じる前の控えが取れなかったこと。
+// Stage* は Error.Stage。どちらも、閉じる前の控えが取れなかったこと。
 const (
 	StageReport = "report" // 最終報告を archive/ へコピーできなかった
 	StageNote   = "note"   // メモを archive/ へ書き出せなかった

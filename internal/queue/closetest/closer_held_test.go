@@ -156,6 +156,40 @@ func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 	}
 }
 
+// Targets の写しを取ったあと、決める前に別の観測（webhook の snapshotFan など）が保留の上限を過ぎて TimedOut にしても、
+// 決めた通知は今の TimedOut で出す（写しの false のままだと、wait_timeout と同じ event_id で AfterTimeout=false の通知が出る）。
+func TestSettleReportUsesCurrentTimedOut(t *testing.T) {
+	g := newCloseRig(t)
+	armed := false
+	g.closer = g.newCloser(func(o *queue.CloserOptions) {
+		o.ReadReport = func(path string, limit int) ([]byte, time.Time, bool, error) {
+			if armed {
+				armed = false
+				// Pass が Targets の写し（TimedOut=false）を取ったあと、判定の最中に別の観測が上限を過ぎさせる。
+				g.setState(finishedAt+queue.DefaultHoldLimit, agent.StateIdle)
+				g.Targets(g.Reg.get())
+			}
+			return pane.ReadReportHead(path, limit)
+		}
+	})
+	g.finish(t)
+	g.setState(finishedAt, agent.StateIdle)
+	g.hold(t)
+	g.pass(t)
+	g.setState(finishedAt+queue.IdleConfirm, agent.StateIdle)
+	armed = true
+	g.pass(t)
+	var closed []queue.Report
+	for _, r := range g.Sink.idleReports() {
+		if r.Closed {
+			closed = append(closed, r)
+		}
+	}
+	if len(closed) != 1 || closed[0].CloseReason != queue.CloseDone || !closed[0].AfterTimeout {
+		t.Fatalf("閉じた通知 = %+v（wait_timeout のあとなので AfterTimeout: true のはず）", closed)
+	}
+}
+
 // 置いた通知と、外れて出す待ちは queue.json に残る。再起動をまたいでも出ないまま消えない。
 func TestHeldIdleReportSurvivesRestart(t *testing.T) {
 	g := newCloseRig(t)
