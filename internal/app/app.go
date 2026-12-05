@@ -21,6 +21,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/reportvalues"
 	"github.com/ousiassllc/swarm-console/internal/safety"
@@ -74,6 +75,8 @@ type App struct {
 	update   *updateRuntime
 	values   *reportvalues.Collector
 	webhook  *webhook.Notifier // [webhook] の url が無ければ nil
+	runner   *queue.Runner     // 順番待ちの自動消化（Issue #177）
+	closer   *queue.Closer     // 完了したペインの自動クローズ（Issue #177 決定事項 7）
 }
 
 // New は設定を読み、テンプレート・プロファイル・アダプタ・tokens.toml を検証して一式を組み立てる。
@@ -86,6 +89,9 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Ops.ManualDispatchClients == nil { // 既定は今の動きを壊さないよう全員に許す。限っていないことを起動時に 1 回だけ知らせる
+		logger.Warn("[ops] manual_dispatch_clients が無いので、どのクライアントも dispatch（手動の投入）を呼べます。ボットの作業は dispatch_task で流し、dispatch を呼べるクライアントを config.toml で限ってください")
 	}
 	tpl, err := render.LoadTemplates(cfg.TemplatesDir)
 	if err != nil {
@@ -126,7 +132,13 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		return nil, err
 	}
 	un := pane.NewUnaccepted() // Registry・Ops（受理の記録）と Notifier（件を送ったペインの見張り）が共有する
-	wh, err := newWebhook(cfg, version, logger, un)
+	// 自動クローズの対象のペインの pane.idle_report は、閉じるかどうかを決めた Closer が出す（Issue #180）。Scheduler は Registry のあとに作るので、
+	// webhook には後から入る参照を渡す（最初のスナップショットは Run の後なので、それまでに入る）。
+	var sched *queue.Scheduler
+	hold := func(snap *pane.Snapshot, p *pane.PaneState, r webhook.HeldRound) bool {
+		return sched != nil && sched.HoldsIdleReport(snap, p, queue.HeldReport{IdleSince: r.IdleSince, ReportPath: r.ReportPath, Summary: r.Summary})
+	}
+	wh, err := newWebhook(cfg, version, logger, un, hold)
 	if err != nil {
 		return nil, err
 	}
@@ -135,20 +147,36 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		Values: valuesSource{col, up},
 		Clock:  clk, Logger: logger, VersionWarn: tmux.CheckVersion, CheckText: policy.CheckText, Unaccepted: un,
 	}
-	if wh != nil { // nil の *Notifier をインターフェースに入れない
-		deps.Observer = wh
+	fan := &snapshotFan{} // webhook と順番待ちのランナーが、同じスナップショットの観測を受ける
+	if wh != nil {        // nil の *Notifier をインターフェースに入れない
+		fan.add(wh)
 	}
+	deps.Observer = fan
 	reg, err := pane.NewRegistry(deps)
 	if err != nil {
 		return nil, err
 	}
+	sched, err = queue.New(queue.Options{
+		Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh), Exclude: cfg.AutoClose.Excluded, HoldLimit: cfg.Ops.HoldLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("queue.json を開けません: %w", err)
+	}
+	paneOps := ops.New(reg)
 	registry, err := tools.New(toolkit.Deps{
-		Cfg: cfg, Registry: reg, Ops: ops.New(reg), Notes: store, Safety: policy, Host: hostReader,
-		Profiles: profiles, Templates: tpl, Clock: clk, Logger: logger,
+		Cfg: cfg, Registry: reg, Ops: paneOps, Notes: store, Safety: policy, Host: hostReader,
+		Profiles: profiles, Templates: tpl, Queue: sched, Clock: clk, Logger: logger,
 	})
 	if err != nil {
 		return nil, err
 	}
+	closePane := queue.ClosePane(paneOps)
+	runner := queue.NewRunner(sched, reg, registry.TaskSender(), closePane, logger)
+	closer := queue.NewCloser(queue.CloserOptions{
+		Scheduler: sched, Panes: reg, Adapters: adapters, ReportDir: cfg.ReportDir, Notes: store, Close: closePane, Logger: logger,
+	})
+	fan.add(runner) // 最初のスナップショットの前（Run のサンプラーより前）に入れる
+	fan.add(closer)
 	o := mcpapi.Options{Tools: registry, Version: version, Audit: server.AuditFunc(logger)}
 	srv, err := server.New(server.Options{
 		ListenAddr: cfg.ListenAddr, Auth: authn, Logger: logger,
@@ -158,7 +186,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
-	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh}, nil
+	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh, runner: runner, closer: closer}, nil
 }
 
 // prepareReportDir は report_dir を作り、持ち主（uid）・権限（0700）・シンボリックリンクでないことと、
@@ -238,6 +266,8 @@ func (a *App) Run(parent context.Context) error {
 	defer exit()
 	a.update.setExit(exit)
 	waitWebhook := a.startWebhook(ctx) // 最初のスナップショットの前に始める
+	waitRunner := a.runner.Start(ctx)  // 前回から残った starting の整理と、永続化された待ちの消化
+	waitCloser := a.closer.Start(ctx)  // 完了したペインの自動クローズ
 	samplerCtx, stopSampler := context.WithCancel(context.WithoutCancel(ctx))
 	samplerDone := make(chan struct{})
 	go func() {
@@ -252,6 +282,8 @@ func (a *App) Run(parent context.Context) error {
 	exit() // 待ち受けの失敗でも、確認と自己更新の通信・omp の実行を止める
 	waitUpdate()
 	waitValues()
+	waitRunner() // 送信中の依頼の終了を待つ（webhook の通知はそのあとに閉じる）
+	waitCloser() // 閉じている最中のペインの終了を待つ（自動クローズの pane.idle_report を出し終えてから webhook を閉じる）
 	waitWebhook()
 	stopSampler()
 	<-samplerDone

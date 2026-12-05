@@ -35,46 +35,46 @@ type logLine struct {
 }
 
 // LastWork は ~/.omp/logs の omp.<日付>.<pid>.log のうち、since 以降にある作業の行の最後の時刻を返す。
-// 日付をまたいで同じ pid のログが複数あれば、更新が新しいほうを読む。
+// 日付をまたいで同じ pid のログが複数あれば、since 以降に更新されたものをすべて読み、いちばん新しい作業の行を返す
+// （更新が新しいログに起動時の行しか無くても、前の日のログにある作業の行を見落とさない）。
 func (a *adapter) LastWork(pid int, since time.Time) (time.Time, bool) {
-	path, mtime := a.logFile(pid)
-	if path == "" || mtime.Before(since) {
-		return time.Time{}, false
+	var last time.Time
+	for _, path := range a.logFiles(pid, since) {
+		if at, ok := lastWorkIn(path, since); ok && at.After(last) {
+			last = at
+		}
 	}
-	return lastWorkIn(path, since)
+	return last, !last.IsZero()
 }
 
-// logFile は pid のログファイルと、その更新時刻。無ければ ""。
-func (a *adapter) logFile(pid int) (string, time.Time) {
+// logFiles は pid のログファイルのうち、since 以降に更新されたもの（日付ごとに別のファイルになる）。無ければ nil。
+func (a *adapter) logFiles(pid int, since time.Time) []string {
 	dir := a.logDir
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", time.Time{}
+			return nil
 		}
 		dir = filepath.Join(home, ".omp", "logs")
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", time.Time{}
+		return nil
 	}
 	suffix := "." + strconv.Itoa(pid) + ".log"
-	var best string
-	var bestTime time.Time
+	var paths []string
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasPrefix(name, "omp.") || !strings.HasSuffix(name, suffix) || !e.Type().IsRegular() {
 			continue
 		}
 		info, err := e.Info()
-		if err != nil {
+		if err != nil || info.ModTime().Before(since) {
 			continue
 		}
-		if best == "" || info.ModTime().After(bestTime) {
-			best, bestTime = filepath.Join(dir, name), info.ModTime()
-		}
+		paths = append(paths, filepath.Join(dir, name))
 	}
-	return best, bestTime
+	return paths
 }
 
 // lastWorkIn は path の末尾を読み、since 以降の作業の行の最後の時刻を返す。

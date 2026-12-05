@@ -1,5 +1,5 @@
-// Package view は読み取り系の MCP ツール 10 個（report・sessions_list・panes_status・pane_tail・ask_card・
-// report_read・host_status・agent_auth_status・note_get・note_history）のハンドラと、
+// Package view は読み取り系の MCP ツール 12 個（report・sessions_list・panes_status・pane_tail・ask_card・
+// report_read・host_status・agent_auth_status・note_get・note_history・queue_list・queue_get）のハンドラと、
 // resources/list・resources/read が使う同じ本文の組み立てを持つ。/report と /ops の両方に出る（API 仕様 §1.1）。
 package view
 
@@ -24,5 +24,7 @@ func Tools(e *toolkit.Env) []toolkit.Tool {
 		h.agentAuthStatusTool(),
 		h.noteGetTool(),
 		h.noteHistoryTool(),
+		h.queueListTool(),
+		h.queueGetTool(),
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/host"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/safety"
 )
@@ -24,7 +25,8 @@ type Deps struct {
 	Host      host.Host
 	Profiles  *config.Profiles
 	Templates *render.Templates
-	Clock     clock.Clock // nil なら clock.Real
+	Queue     *queue.Scheduler // dispatch_task の順番待ち・ペインの予約（dispatch と共通のロック。Issue #177）
+	Clock     clock.Clock      // nil なら clock.Real
 	Logger    *slog.Logger
 	FileGet   *FileGetHooks // テスト専用。本番は nil
 }

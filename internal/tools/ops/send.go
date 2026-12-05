@@ -44,7 +44,7 @@ func (e *env) sendTextTool() toolkit.Tool {
 			"text":        toolkit.StrProp("貼り付ける本文（8000 字まで。制御文字は改行とタブだけ）。file・task と同時に指定しない"),
 			"file":        toolkit.StrProp("サーバー上のファイルの絶対パス（許可された根の下、UTF-8、8000 字まで）。text・task と同時に指定しない"),
 			"task":        toolkit.StrProp("作業中に足す追加の指示の本文。dispatch と同じ形（追加の指示の見出し＋条件）に組み立てて送る。text・file と同時に指定しない。profile が必須"),
-			"profile":     toolkit.StrProp("task のときの profiles.toml のプロファイル名"),
+			"profile":     toolkit.StrProp("task のときの profiles.toml のプロファイル名（merge は dispatch だけ。ここでは invalid_args）"),
 			"extra_rules": toolkit.StrArrayProp("task のときの追加の条件（各 1 行）"),
 		}),
 		Handler: e.sendText,
@@ -126,8 +126,8 @@ func (e *env) checkFollowUpArgs(a *sendTextArgs) (render.DispatchInput, error) {
 	if in.Profile, err = toolkit.RequireStr(a.Profile, "profile"); err != nil {
 		return in, err
 	}
-	if _, ok := e.Profiles.Profiles[in.Profile]; !ok {
-		return in, toolkit.InvalidArg("profile")
+	if _, ok := e.Profiles.Profiles[in.Profile]; !ok || in.Profile == config.MergeProfile {
+		return in, toolkit.InvalidArg("profile") // merge は dispatch・dispatch_task だけ（FR-DIS-9。Issue #175）
 	}
 	for _, r := range a.ExtraRules {
 		if err := e.Safety.CheckLine(r, config.MaxTextRunes); err != nil {

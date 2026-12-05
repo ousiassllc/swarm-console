@@ -15,6 +15,9 @@ type ProbeAdapter struct {
 	work map[int][]time.Time
 	turn map[int]turnState
 
+	outcome map[int]outcomeState
+	jobs    bool
+
 	reaction      map[int]agent.ReactionReading
 	reactionCalls []ReactionCall
 	reactionAfter map[int]reactionStep
@@ -26,6 +29,11 @@ type reactionStep struct {
 	r     agent.ReactionReading
 }
 
+type outcomeState struct {
+	at  time.Time
+	out agent.Outcome
+}
+
 type turnState struct {
 	at     time.Time
 	inTurn bool
@@ -35,11 +43,14 @@ var (
 	_ agent.Adapter   = (*ProbeAdapter)(nil)
 	_ agent.WorkProbe = (*ProbeAdapter)(nil)
 	_ agent.TurnProbe = (*ProbeAdapter)(nil)
+
+	_ agent.OutcomeProbe = (*ProbeAdapter)(nil)
+	_ agent.JobProbe     = (*ProbeAdapter)(nil)
 )
 
 // NewProbeAdapter は作業の行がまだ無い ProbeAdapter を作る。
 func NewProbeAdapter(name string) *ProbeAdapter {
-	return &ProbeAdapter{FakeAdapter: FakeAdapter{name}, work: map[int][]time.Time{}, turn: map[int]turnState{}}
+	return &ProbeAdapter{FakeAdapter: FakeAdapter{name}, work: map[int][]time.Time{}, turn: map[int]turnState{}, outcome: map[int]outcomeState{}}
 }
 
 // AddWork は pid のログに、at の時刻の作業の行が書かれたことにする。
@@ -78,6 +89,38 @@ func (a *ProbeAdapter) Turn(pid int, since time.Time) (time.Time, bool, bool) {
 		return time.Time{}, false, false
 	}
 	return t.at, t.inTurn, true
+}
+
+// SetOutcome は pid の会話の記録の最後のやり取りが at で、結末が out であることにする（自動クローズ。Issue #177）。
+func (a *ProbeAdapter) SetOutcome(pid int, at time.Time, out agent.Outcome) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.outcome[pid] = outcomeState{at: at, out: out}
+}
+
+// Outcome は SetOutcome した最後のやり取りと結末。していない・since より前なら ok=false。
+func (a *ProbeAdapter) Outcome(pid int, since time.Time) (time.Time, agent.Outcome, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	o, ok := a.outcome[pid]
+	if !ok || o.at.Before(since) {
+		return time.Time{}, "", false
+	}
+	return o.at, o.out, true
+}
+
+// SetJobs は画面にバックグラウンドのジョブの実行中が出ていることにする（on）か、消す。
+func (a *ProbeAdapter) SetJobs(on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.jobs = on
+}
+
+// BackgroundJobs は SetJobs した値。
+func (a *ProbeAdapter) BackgroundJobs(agent.Screen) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.jobs
 }
 
 // ReactionCall は ProbeAdapter.Reaction が呼ばれた記録。

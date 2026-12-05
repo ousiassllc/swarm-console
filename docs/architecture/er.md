@@ -5,6 +5,7 @@
 | 区分 | 実体 | 置き場 | 権限 |
 |------|------|--------|------|
 | 永続（書き込み） | メモと履歴 `notes.json` | `~/.local/share/swarm-console/notes.json` | 600 |
+| 永続（書き込み） | `dispatch_task` の順番待ち `queue.json`（待ち中・予約中・失敗した依頼と、作業中の重複判定の記録） | `~/.local/share/swarm-console/queue.json` | 600 |
 | 永続（書き込み: CLI のみ） | トークン `tokens.toml` | `~/.config/swarm-console/tokens.toml` | 600（違えば起動拒否） |
 | 永続（書き込み: CLI のみ。ロック専用で中身なし） | `tokens.toml` のロックファイル `tokens.toml.lock`（`token add`・`token revoke`・`pair`・`setup` が書く前に `flock` する。`token list` は作らない・開かない） | `~/.config/swarm-console/tokens.toml.lock` | 600 |
 | 永続（人が編集。`setup` も書く） | 設定 `config.toml` | `~/.config/swarm-console/config.toml` | 644 以下（`setup` が新規に作るときは 600） |
@@ -18,7 +19,7 @@
 この文書は 1 ファイル 300 行の上限（Linterly）のため、次のファイルに分けている。節番号は分割前の通し番号のまま、どのファイルでも同じ番号で引く。
 
 - [ER / データモデル（本書）](er.md)：ファイル一覧、§1 全体 ER 図、§2 notes.json
-- [ER：tokens.toml・実行時のペイン状態](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）
+- [ER：tokens.toml・実行時のペイン状態・順番待ち](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）、§10 順番待ち（queue.json）
 - [ER：config.toml・profiles.toml ほか](er-config.md)：§5 config.toml、§6 profiles.toml、§7 最終報告ファイル、§8 自己更新のファイル、§9 webhook の台帳
 
 ## 1. 全体ER図
@@ -44,8 +45,8 @@ erDiagram
     PANE_NOTE ||--o| HISTORY_ENTRY : "pane_close で移る"
     HISTORY_ENTRY ||--o{ NOTE_LOG : "log を持ち越す"
 
-    PROFILE ||--o{ RULE : "rules"
-    DISPATCH ||--|| PROFILE : "profile を選ぶ"
+    PROFILE ||--o{ RULE : "rules（inherit_common = false なら共通を付けずこれだけ）"
+    DISPATCH ||--|| PROFILE : "profile を選ぶ（merge は組み込み）"
     DISPATCH ||--o| PANE_NOTE : "note を保存"
 ```
 
@@ -142,6 +143,7 @@ erDiagram
         string next "次にやること"
         string resume_id "エージェントのセッション ID"
         string memo "自由メモ"
+        string accepted_via "受理の経路（task | manual。サーバーが書く）"
         string updated_at "RFC 3339（サーバーが付ける）"
         array log "NOTE_LOG（直近 50）"
     }
@@ -166,11 +168,12 @@ erDiagram
 | `next` | string | 任意 | 2000 字 | 次にやること |
 | `resume_id` | string | 任意 | 2000 字 | 再開 ID（エージェントのセッション ID） |
 | `memo` | string | 任意 | 4000 字 | 自由メモ |
+| `accepted_via` | string | サーバー | `task`・`manual` | 受理の経路（Issue #180。P-132）。`dispatch_task` が受理したら `task`、`dispatch` が受理したら `manual`。受理したとき（`accepted: true`）にサーバーが書き（メモが無ければ作る。メモの保存に失敗しても送信は済んでいるのでエラーにせず WARN ログだけ）、同じペインで次に受理されたら上書きする。`note_set` では書けず・消せない（`invalid_args`・`details.reason: "read_only"`） |
 | `updated_at` | string | サーバー | — | RFC 3339。`note_set`・`note_log` の書き込みで更新。クライアントは書けない |
 | `log` | NOTE_LOG[] | サーバー | 50 行 | `note_log` と `send_escape` の自動記録 |
 
 - キーの値が `null`／未設定は「空」。`note_set` で `null` を渡すと、その項目を消す（JSON から落とす）。
-- `from`・`origin`・`started_by`・`repo`・`items`・`next`・`model`・`thinking` が `panes_status`・`report` に要約として出る（`model`・`thinking` は `panes[]` のトップレベルにも同じ値で出る）。
+- `from`・`origin`・`started_by`・`repo`・`items`・`next`・`model`・`thinking`・`accepted_via`（値があるときだけ）が `panes_status`・`report` に要約として出る（`model`・`thinking` は `panes[]` のトップレベルにも同じ値で出る）。
 
 ### 2.3 REPORT_TO・APPROVAL・NOTE_LOG
 
@@ -217,6 +220,7 @@ erDiagram
         string started_by "同上"
         string repo "同上"
         array items "同上"
+        string accepted_via "同上"
         array log "NOTE_LOG（持ち越し）"
     }
 ```
@@ -230,7 +234,7 @@ erDiagram
 | 書き込み方式 | 同一ディレクトリの一時ファイルに書く → `fsync` → `rename`。ファイル権限 600、ディレクトリ 700。プロセス内の排他ロックで直列化 |
 | 壊れたファイル | 読み込めなければ `notes.json.corrupt-<時刻>` に退避し、空で開始して警告ログ |
 | 秘密の拒否 | 文字列項目（キー名を除く全ての値、`log.text` も）が P-14 のパターンに当たれば書き込み全体を拒否（`secret_detected`、値は出さない）。部分的に書かない |
-| 型の検証 | 未知のキー・型違いは `invalid_args`。`updated_at`・`log` はクライアントから書けない |
+| 型の検証 | 未知のキー・型違いは `invalid_args`。`updated_at`・`log`・`accepted_via` はクライアントから書けない（`accepted_via` は `details.reason: "read_only"`） |
 | ペインの消滅 | スナップショットで 2 回連続で存在しないペインのメモは `closed_by: "vanished"` で履歴へ移す。`tmux_server_start` が変わっていたら、現行メモを全部 `closed_by: "tmux_restart"` で履歴へ移す（ID の再利用による取り違え防止） |
 | 履歴の検索 | `note_history` は線形検索（500 件）。`repo` は完全一致、`from` は完全一致、`origin` は完全一致、`started_by` は完全一致、`items` は指定要素をすべて含むもの。指定したものは AND で絞る。インデックスは持たない |
 
@@ -268,3 +272,13 @@ erDiagram
 | 1.27 | 2026-11-22 | ファイル一覧の最終報告の権限欄、§5 `config.toml` の検証表に `report_dir` の検査の行、§7 の書き手に、`report_dir` の起動時検査（自分の uid 所有・フォルダ・リンクでない・親フォルダの持ち主／書き込み権／リンクも根へ向かって検査。違えば起動拒否、権限だけなら 0700 に直す）を追加（#128 で入った実装を #137 で親フォルダへ広げた。P-122） | Issue #128・#137・#140 |
 | 1.28 | 2026-11-22 | §5 `config.toml`（er-config.md）：`report_dir` は `/tmp/swarm-console` の下だけ（P-123）、親フォルダの検査はグループ書き込みを gid == uid のときだけ許す（gid != uid の 0775 は拒否。P-122）。NFR-SEC-20 を参照に足す | Issue #136・#143・#144 |
 | 1.29 | 2026-11-28 | §5 `config.toml`（er-config.md）：`update_check_interval` の既定を `24h` から `6h` にした変更（1f45e3a）を改訂履歴に補う。本文は変えない | Issue #79（記録の補完は Issue #163） |
+| 1.30 | 2026-11-29 | §6 `profiles.toml`（er-config.md）：ER 図の PROFILE に `inherit_common`、初期値の toml に `[profile.merge]`（`inherit_common = false`）と共通の条件 8（`## 要点` ブロックの指定）、検証表に `merge` は必須にせず無ければ組み込みを使うこと・`inherit_common` の検証・`inherit_common = false` の必須条件の判定基準を追加。§7 最終報告ファイル：書き手の条件（先頭に `## 要点`）と、件を作るとき・`report_read` での要点のパース、§9 の `payload` に `summary` が入ること | Issue #175・#176 |
+| 1.31 | 2026-11-29 | §10 順番待ち `queue.json`（er-runtime.md。`dispatch_task` の待ち・予約中・失敗した依頼と、作業中の重複判定の記録）を追加し、ファイル一覧に足す。書き込みは `notes.json` と同じ方式で、`~/.local/share/swarm-console` の下（NFR-SEC-14 の範囲内） | Issue #177 |
+| 1.32 | 2026-11-29 | §10 `queue.json`（er-runtime.md）：`entries[]` に `pane_local`・`sending_at`・`resends`、`reason` の値（`close_failed`・`interrupted`）を追加し、再起動時の `starting` の整理と再送の規則を足す（FR-DIS-17・18）。§9（er-config.md）：outbox の件に `queue.started`・`queue.failed`（`payload` は `queue_id`・位置・`repo`・`skill`・`issues` か `pr`・`title`・`reason`・`at` だけ）も入ることを足す（FR-STATE-14・15） | Issue #177 |
+| 1.33 | 2026-11-29 | §10 `queue.json`（er-runtime.md）：`closable[]`（自動クローズの対象。ペインごとに 1 件。idle に戻った時点の tmux サーバーの起動時刻とエージェントの pid を持つ）と、`active[]` に依頼の識別（`repo`・`skill`・`issues`・`pr`・`title`）を追加（FR-DIS-20）。§7（er-config.md）：`archive/` に、自動クローズが閉じる前に最終報告のコピーとメモの書き出し（`.note.json`）を置く。§9（er-config.md）：outbox に `queue.closed`（`payload` は `report_archive`・`note_archive` のパスを含む）も入る（FR-STATE-16） | Issue #177 |
+| 1.34 | 2026-12-03 | §10 `queue.json`（er-runtime.md）：`active[].no_autoclose`、`dispatch` の受理も `active` に入る（`queue_id` 空）、`closable` は決めたら外す。§5 `config.toml`（er-config.md）：`[autoclose]`。outbox の自動クローズの件は `pane.idle_report`（Issue #180） |
+| 1.35 | 2026-12-04 | §2.2 PANE_NOTE（notes.json）：`accepted_via`（`task`・`manual`。サーバーが受理したときに書く。`note_set` では書けない）。§10 `queue.json`（er-runtime.md）：`dispatch` の受理は `active`・`closable` に入れない（前の `closable` を外すだけ。`queue_id` 空の記録は作らない）。§5 `config.toml`（er-config.md）：`[ops] manual_dispatch_clients`（手書き専用） | Issue #180（P-132） |
+| 1.36 | 2026-12-04 | §10 `queue.json`（er-runtime.md）：`closable[].held`・`pending_reports`（置いた `pane.idle_report` を、決める前に外れたら出す）。`active` は一覧が空のスナップショットでは外さない。§6（er-config.md）：`profiles.toml` の初期値の見本を `profiles.default.toml` に合わせた | PR #181 の独立レビューの指摘（Issue #180） |
+| 1.37 | 2026-12-05 | §5 `config.toml`（er-config.md）：`[ops] autoclose_hold_limit`（置いた `pane.idle_report` を自動クローズが決めるまで待つ上限。既定 5m。下限 30s。30s より短い値・書式の間違いは起動拒否）。§10 `queue.json`（er-runtime.md）：`held_at` の上限が設定になった | PR #181（Issue #180） |
+| 1.38 | 2026-12-05 | §10 `queue.json`（er-runtime.md）：`closable` に `resumed`・`timed_out`。置いた通知は動き出しただけでは外さない。`wait_timeout` は対象に残す。§5 `autoclose_hold_limit`・config.toml.example の説明を合わせた | PR #181（Issue #180） |
+| 1.39 | 2026-12-05 | §5 `config.toml`（er-config.md）：`[ops] autoclose_hold_limit` の下限 `30s`（`30s` ちょうどは通し、より短い値は起動拒否）。deployment.md §8・config.toml.example も合わせた | PR #181（Issue #180） |

@@ -39,6 +39,8 @@ erDiagram
         duration usage_interval "5m（1m 以上）"
         bool update_auto "true"
         table webhook "[webhook] と [webhook.sessions.名前]（FR-STATE-4・8）。送り先が無ければオフ（既定）"
+        table autoclose "[autoclose] exclude_sessions・exclude_panes（Issue #180）。自動クローズの対象から外す。既定は空"
+        table ops "[ops] manual_dispatch_clients（Issue #180）。dispatch（手動の投入）を呼べるクライアントの name の配列。キーが無ければ全員に許す。autoclose_hold_limit：置いた通知を決めるまで待つ上限（既定 5m）"
     }
     SESSION {
         string name
@@ -83,6 +85,8 @@ erDiagram
 | `file_get_max_bytes` | 整数（バイト）。省略は `20971520`（20 MiB）。1 以上 `104857600`（100 MiB）以下。範囲外・整数でない値は起動拒否。`file_get` が返す 1 ファイルの上限（超えたら `too_large`） |
 | `agents.<name>` | `<name>` は `omp`・`claude`・`codex` だけ。書かれたキーだけ組み込みの既定を上書きする。正規表現（`working_re`・`ask_re`・`idle_re`・`status_line_re`・`border_re`・`process_match` の各要素）は起動時にコンパイルできること。`command`・`exit_command` は空文字不可で、改行・制御文字を含まない 1 行。`auth_file` は空文字不可（設定エラー）で、絶対パス（`~` 展開） |
 | `webhook` | 表 `[webhook]`（FR-STATE-1〜8。既定オフ）。`url`：文字列、省略か空文字ならオフ（何も作らず何も送らない）。`https://` だけ（`http://` はループバックのアドレス（127.0.0.0/8・::1）と `localhost` だけ）で、ユーザー名・パスワードを含まない。`https` はどのホストでも受け付ける（ループバック・リンクローカル・プライベートのアドレスを指す URL は利用者の責任。NFR-SEC-18）。`secret`・`token`：文字列、省略か空ならそのヘッダー（`X-Swarm-Console-Signature`・`Authorization: Bearer`）を付けない。改行・制御文字を含まない 1 行。`max_attempts`：整数、既定 `5`、1〜10（最初の 1 回を含む）。`retry_interval`：期間、既定 `30s`、1s〜1h（最初の再送までの間隔。以後は倍々で 1h まで）。`timeout`：期間、既定 `10s`、1s〜1m（1 回の送信の上限）。違反は起動拒否で、エラー文に `url`・`secret`・`token` の値は入れない（NFR-SEC-18）。台帳は `~/.local/share/swarm-console/webhook-state.json`（600。形は §9。秘密の値は入らない） **セッションごとの送り先**（FR-STATE-8）：`[webhook.sessions."<セッション名>"]`（表の表。キーは `url`・`secret`・`token`・`max_attempts`・`retry_interval`・`timeout` で、検証も `[webhook]` と同じ）。名前は `sessions` にあるものだけ（無ければ起動拒否。エラー文は名前だけで値を出さない）。件を作る・送るときに、ペインのセッションの表があればそれ（`url` が空ならそのセッションは送らない）、無ければ `[webhook]`（`url` が空なら送らない）を使う。`max_attempts`・`retry_interval`・`timeout` は書かなければ `[webhook]` の値を受け継ぎ、`url`・`secret`・`token` は受け継がない。台帳は 1 つで、形は変わらない（`event_id` にセッション名が入るのでセッションをまたいで衝突しない） |
+| `autoclose` | 表 `[autoclose]`（Issue #180 仕様 6）。`exclude_sessions`：文字列の配列（`sessions` にある名前だけ。無い名前は起動拒否）。そのセッションのペインは自動クローズしない。`exclude_panes`：`"<セッション名>:<セッション内の位置>"`（例 `"0:B3"`。固定名ならその名前。大文字小文字を区別しない）の配列。形が違う・`sessions` に無いセッション・位置に空白や制御文字があれば起動拒否。どちらも省略は空（外さない）。ペインの名前はコードに書かず、ここで外す |
+| `ops` | 表 `[ops]`（Issue #180。P-132）。`manual_dispatch_clients`：文字列の配列。各要素は `tokens.toml` の `name` と同じ形（`^[a-z0-9][a-z0-9_-]{0,31}$`）で、形が違えば起動拒否（`tokens.toml` にあるかは見ない）。ここにないクライアントの `dispatch` は `manual_dispatch_forbidden` で断る。キーを書かない（既定）と全員に許し、`serve` の起動時に WARN を 1 回出す。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる。`autoclose_hold_limit`：文字列の期間（`5m`・`90s` の形）。省略は `5m`。下限は `30s`（`30s` ちょうどは通す）で、`30s` より短い値（`0`・負の値を含む）・書式の間違いは起動拒否（エラーにキー名と値を入れる）。webhook が置いた `pane.idle_report` を自動クローズが決めるのを待つ上限で、過ぎたら置いた通知を `wait_timeout` で出す（対象には残し、閉じてよくなれば閉じる） |
 | 未知のキー | 起動拒否（打ち間違いを検知する） |
 
 ### 5.1 `setup` による書き戻し
@@ -105,7 +109,7 @@ erDiagram
 | 競合 | 読み込み時の内容のハッシュを持ち、書く直前にファイルを読み直して違えば中止する（`serve` や手書きとの競合。上書きしない） |
 | 書き込み | `store.WriteFileAtomic`（一時ファイル → fsync → rename）。既存ファイルの権限は変えない。新規は 600（「644 以下」を満たす） |
 | シンボリックリンク | `config.toml` がシンボリックリンクなら書かずに中止する（rename でリンクが普通のファイルに変わる、リンク先が設定の置き場の外・`~/dotfiles` のことがあるため。NFR-SEC-14）。手で編集してもらう |
-| 手書き専用のキー | 下記が手で書かれていても、`setup` は何も変えずに残す：`tmux_socket`・`default_lang`・期間のキー全部（`poll_interval`・`snapshot_ttl`・`stalled_after`・`layout_warning_ttl`・`accept_timeout`・`start_timeout`・`lock_timeout`・`update_check_interval`・`usage_interval`）・`update_check`・`update_auto`・`usage_check`・`title_prefix`・`file_roots`・`file_get_roots`・`file_get_max_bytes`・`disk_mounts`・`report_dir`・`[webhook]`・`[pane_names]`・`[agents.<name>]` の `command`・`exit_command`・`auth_file` 以外のキー |
+| 手書き専用のキー | 下記が手で書かれていても、`setup` は何も変えずに残す：`tmux_socket`・`default_lang`・期間のキー全部（`poll_interval`・`snapshot_ttl`・`stalled_after`・`layout_warning_ttl`・`accept_timeout`・`start_timeout`・`lock_timeout`・`update_check_interval`・`usage_interval`）・`update_check`・`update_auto`・`usage_check`・`title_prefix`・`file_roots`・`file_get_roots`・`file_get_max_bytes`・`disk_mounts`・`report_dir`・`[webhook]`・`[autoclose]`・`[ops]`・`[pane_names]`・`[agents.<name>]` の `command`・`exit_command`・`auth_file` 以外のキー |
 
 ## 6. profiles.toml
 
@@ -117,15 +121,16 @@ erDiagram
     PROFILE ||--o{ RULE : "rules"
 
     PROFILE {
-        string name PK "sweep | fix | investigate（追加可）"
-        array rules "共通の条件に足す条件"
+        string name PK "sweep | fix | investigate | merge（追加可）"
+        bool inherit_common "既定 true。false なら共通の条件を付けない"
+        array rules "共通の条件に足す条件（inherit_common = false ならこれだけ）"
     }
     RULE {
         string text "1 行。{report_path} が使える"
     }
 ```
 
-初期値（元の omp-dispatch の条件そのまま）：
+初期値（正本 `internal/config/profiles.default.toml` と同じ。共通の条件の最後の 2 つは Issue #180 の状態行とジョブの条件）：
 
 ```toml
 [common]
@@ -137,7 +142,8 @@ rules = [
   "トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
   "オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
   "CI が緑になったら止める。",
-  "最終報告（PR・head・CI・Issue 番号・残りの判断）を {report_path} にも書く。",
+  "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
+  "「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。",
 ]
 
 [profile.sweep]
@@ -151,22 +157,56 @@ rules = [
   "調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。",
   "分かったこと・根拠・残りの判断を報告する。",
 ]
+
+# マージだけを頼む profile（Issue #175）。共通の条件を付けず（inherit_common = false）、この条件だけを付ける。
+# 必須ではない: profiles.toml に [profile.merge] が無ければ、この定義を使う。
+# inherit_common = false の profile は、秘密を書かない条件と、最終報告（{report_path} と「## 要点」ブロック）の条件が必要（無ければ起動しない）。
+[profile.merge]
+inherit_common = false
+rules = [
+  "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。",
+  "`pr` と `head`（40 桁の完全 SHA）は必須。短い SHA は受け付けない。",
+  "マージする前に、PR の head が指定された SHA と一致し、CI が緑で、マージ可能（CLEAN）なことを確かめる。1 つでも違えばマージせず、理由を報告して止まる。",
+  "`--delete-branch` は付けない。リモートブランチは消さない。",
+  "close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない。それ以外を閉じようとしたら、何も続けず止まって報告する。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
+  "リリース・タグ・デプロイを手で起こさない。",
+  "マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
+  "トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
+  "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
+  "「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。",
+]
 ```
+
+組み込みの初期値の正本は `internal/config/profiles.default.toml` の 1 つだけ（`[profile.merge]` もここ。コード側に文面を重複して持たない）。
 
 | 検証 | 内容 |
 |------|------|
-| 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可） |
+| 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可）。`merge` は必須にしない（Issue #175） |
+| `merge` | `profiles.toml` に `[profile.merge]` が無ければ、組み込みの `merge`（上記の初期値）を使う。書いてあればそれを使う（組み込みで上書きしない） |
 | 規則 | 各 `rules` は空でない 1 行の文字列（改行不可）。プレースホルダーは `{report_path}` だけ。他の `{...}` は起動時エラー |
+| `inherit_common` | 任意の bool（既定 `true`）。`true` を省略した今までの `profiles.toml` はそのまま動く。bool 以外（文字列・数値）・綴り違いなどの未知のキーは起動時エラー。`common` には書けない（未知のキー） |
+| 必須条件 | `inherit_common = false` の profile（`merge` を含む）は、`rules` に次の 2 つの条件が無ければ起動時エラー（警告ではない。FR-DIS-3） |
 | 不在 | ファイルが無ければ、上記の初期値を組み込みで使う |
+
+`inherit_common = false` の必須条件の判定基準（固定の部分一致。組み込みの `merge` の文面と同じ語を使う。`internal/config/profiles.go`）：
+
+| 条件 | 判定（`rules` のうち 1 つの rule が、次の語をすべて含む） |
+|------|------------------------------------------------------|
+| 秘密を書かない | 「秘密」と「書かない」 |
+| 最終報告（`## 要点` ブロックの指定） | `{report_path}`・「## 要点」・要点の 4 つのキー（「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）の全部 |
+
+根拠：言い回しの違いを解釈する判定（自然言語の理解）はサーバーに持たせず、組み込み文面の語を固定の基準にして、テストで固定する（`profiles_test.go`）。語は 1 つの rule の中でそろえるので、別々の rule に散らした語の寄せ集めでは通らず、関係の無い rule に偶然現れた語で通ることもない。共通の条件を付ける profile（既定）には適用しないので、通常のカスタム profile は誤検出で壊れない。
 
 ## 7. 最終報告ファイル
 
 | 項目 | 内容 |
 |------|------|
 | パス | `<report_dir>/<位置>.md`（`<位置>` はセッション内の位置ではなく全体の位置。既定セッションは `T1`、それ以外は `1:T1`。位置の `:`・`/`・`\` はすべて `_`。`/`・`\` はパスの外へ出さないため。例 `work:B2` → `work_B2.md`、`1:T1` → `1_T1.md`、`a/b:T1` → `a_b_T1.md`）。別のセッションの `T1` と衝突しない（FR-SESS-7・P-82） |
-| 書き手 | エージェント（指示文の最後の条件で書かせる）。サーバーは読むだけ（`report_read`）。置き場は起動時に検査する（`report_dir` が自分の uid 所有の 0700 のフォルダ（リンクでない）で、親フォルダも他人が差し替えられないこと。違えば起動拒否。§5・P-122） |
+| 書き手 | エージェント（指示文の最後の条件で、先頭に `## 要点` ブロックを置いて書かせる。Issue #176）。サーバーは読むだけ（`report_read`、と `pane.idle_report` の件を作るときの要点のパース。どちらも `O_NOFOLLOW`）。置き場は起動時に検査する（`report_dir` が自分の uid 所有の 0700 のフォルダ（リンクでない）で、親フォルダも他人が差し替えられないこと。違えば起動拒否。§5・P-122） |
 | 移動 | `dispatch`・`pane_close` が古いファイルを `<report_dir>/archive/<位置>-<unix 秒>.md` へ移す（サーバーが書く唯一の操作）。アーカイブ名の `<位置>` も上のパスと同じ規則（`:`・`/`・`\` → `_`。例 `a_b_T1-1730000000.md`） |
+| 自動クローズの控え | 完了とみなした `dispatch_task` のペインを自動で閉じる前に（FR-DIS-20〜22。P-129・P-131・P-132）、サーバーが `<report_dir>/archive/<位置>-<unix 秒>.md`（最終報告の**コピー**。元は残る）と、同じ名前の `.note.json`（そのペインの現行メモ。`pane_id`・`pos`・`queue_id`・`archived_at`・`note`。メモが無ければ作らない）を書く。名前の規則は上の「移動」と同じ（`pane.ArchiveStem`）。`archive/` は 0700、ファイルは 0600。コピー元は `O_NOFOLLOW` で開いた通常ファイルだけ、コピー先は `O_EXCL` で新しく作り、同名があれば上書きせず `-1`・`-2`… の別名。`archive/` がリンク・通常ファイルなら使わない。最終報告は 16 MiB まで。閉じたあと `pane_close` が元のファイルを同じ `archive/` へ移すので、控えと移動先（別名）の 2 つができる（中身は同じ）。どちらも NFR-SEC-14 の範囲（`report_dir` の下） |
 | 読み取り上限 | 20,000 字。超えたら先頭から切って `truncated: true` |
+| 要点（`## 要点`） | 先頭の 20,000 字の窓の中にあるブロックだけをパースする（FR-R4）。`report_read` は読むたびに、`pane.idle_report` は件を作るとき（enqueue）に 1 回だけパースして `summary` を作る（本文は台帳にバイト列で固定。FR-STATE-2）。全文は返さない・送らない。GitHub には問い合わせない |
 | 存在判定 | 通常ファイルがあれば `report_exists: true`。空ファイルは存在扱い。シンボリックリンクは辿らず「無し」（P-30） |
 
 ## 8. 自己更新のファイル
@@ -221,7 +261,7 @@ rules = [
   "outbox": {
     "evt_0123456789abcdef0123456789abcdef": {
       "event_id": "evt_0123456789abcdef0123456789abcdef",
-      "payload": {"event": "pane.idle_report", "event_id": "evt_0123456789abcdef0123456789abcdef", "…": "FR-STATE-3 の本文そのもの"},
+      "payload": {"event": "pane.idle_report", "event_id": "evt_0123456789abcdef0123456789abcdef", "…": "FR-STATE-3 の本文そのもの（summary を含む）"},
       "attempts": 1
     },
     "evt_fedcba9876543210fedcba9876543210": {
@@ -241,6 +281,6 @@ rules = [
 | `panes` の `report_sent`（省略可） | `done` にした（件を作った）ときの最終報告ファイルの様子（`report_base` と同じ形）。次に `working` を見て回を始めるとき、同じパス（`report_path` が現在のパスと同じ）なら、新しい回の `report_base` にする。件を送ったあとに最終報告が書き直され、`working` を最初に見る前にもう書き直し済みでも、その回の `idle` で「書けた」と読むため（FR-STATE-1。Issue #115）。無い（Issue #115 より前の台帳の `done` の行）・パスが違うときは、次の `working` を見たときの最終報告を基準にする（今までどおり）。版は上げない。`working`・`waiting` の行には持たない |
 | `asked`（キーは tmux のペイン ID。省略可） | いまの `asking` の回で `pane.asking` の件を作った（送り先が無くて作らなかった回も含む）印。値はその回の `event_id`（セッション・ペイン ID・`asking` を見た時刻から。`pane.idle_report` の `event_id` とは重ならない）。`asking`・`unknown` 以外（`working`・`idle`・`stalled`・`shell`）を見たら消し、次の `asking` は新しい回になる（FR-STATE-9）。`server_start` が変わったとき・ペインが続けて 2 回のスナップショットに無いときも消す。再起動しても同じ質問のまま二度目を作らない |
 | `watch`（キーは tmux のペイン ID。省略可） | 受理を確かめられなかった指示（`send_text`・`dispatch`。FR-STATE-12）の見張り。`pane.Unaccepted`（メモリ）の写しで、サーバーの再起動のあとも見張りを続けるために持つ。`enter`：受理を確かめられなかった Enter の時刻（RFC3339。必須。無い行は読むときに捨てる）。`retained`：0 より大きければ、`pane.idle_report` の件を作ったあとも見続ける対象（印を付けた順。大きいほど新しい。省略は 0）。`pid`：見張った omp の pid（省略か 0 は未確認。今のペインの omp の pid と違えば、別のプロセスなので捨てる）。ログ・会話の記録を読んだ結果は持たない（起動後の最初のスナップショットで読み直す）。`serve` の起動で台帳を読むとき `pane.Unaccepted` に引き継ぐ（すでに記録のあるペインは上書きしない）。スナップショットごと（5 秒おき）に `pane.Unaccepted` の今の内容と比べ、変わっていれば台帳を書く（受理を確かめられた・shell に戻った・ペインが消えた・上限を超えたものは消える）。`server_start` が変わったとき・ペインが続けて 2 回のスナップショットに無いときも消す（`pane.Unaccepted` のうち、台帳と同じ `enter` の記録だけを消し、そのあとに受けた新しい指示の記録は残す） |
-| `outbox`（キーは `event_id`） | `payload`：送る本文そのもの（件を作るときに 1 度だけ作る。再送・再起動後も 1 バイトも変えない）。`attempts`：送った回数（POST の前に 1 増やして書く。再起動をまたいで `max_attempts` を共有する）。成功（2xx）か諦めた（`error` のログを出した）ら件を消す。終了による中断では残し、中断した通信の分は `attempts` に数えない（戻して書く）。引き継いだ件は、`attempts` に応じた再送の間隔をあけてから続ける |
+| `outbox`（キーは `event_id`） | `payload`：送る本文そのもの（件を作るときに 1 度だけ作る。再送・再起動後も 1 バイトも変えない）。`pane.idle_report`・`pane.asking` に加えて `queue.started`・`queue.failed`（FR-STATE-14・15）と、自動クローズの判定の `pane.idle_report`（FR-STATE-16。回は持たず、`event_id` は `event` と `queue_id` から決まる。その `payload` は `closed`・`close_reason`・`status`・控えのパス 2 つ（`report_archive`・`note_archive`）を含み、最終報告の全文・メモの全文は含まない）の件も同じ outbox に入る。`attempts`：送った回数（POST の前に 1 増やして書く。再起動をまたいで `max_attempts` を共有する）。成功（2xx）か諦めた（`error` のログを出した）ら件を消す。終了による中断では残し、中断した通信の分は `attempts` に数えない（戻して書く）。引き継いだ件は、`attempts` に応じた再送の間隔をあけてから続ける |
 | 書き込みの順 | 回が「書けた」になったとき（`pane.idle_report`）、または `asking` の回を始めたとき（`pane.asking`）、`panes`（`done`）・`asked`・`watch`・`outbox`・`server_start` を 1 度に書いてから、最初の POST を始める |
 | 書けないとき | 台帳を書けない（読み取り専用・ディスクいっぱい）ときは、警告のログ（パスと OS のエラー文）を出して送る。その間の再起動では、同じ回に別の `event_id` が付くことがある（重複排除の保証は、台帳が書けている間だけ） |

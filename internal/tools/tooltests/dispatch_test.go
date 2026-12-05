@@ -1,6 +1,7 @@
 package tooltests_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,5 +159,53 @@ func TestDispatchStaleShellSnapshotButSent(t *testing.T) {
 	}
 	if n, ok := f.Notes.Get("%3"); !ok || n.From != "x" {
 		t.Errorf("メモが保存されていません: %+v", n)
+	}
+}
+
+// Issue #175: profile=merge は共通の条件を付けず、merge の条件 → extra_rules の順で組み立てる。command は呼び出し側が書いたまま（サーバーは足さない）。
+func TestDispatchMergeProfileOmitsCommonRules(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.DispatchRes = pane.DispatchResult{OK: true, State: agent.StateWorking, Accepted: true, Sent: true}
+	m := mustCall(t, f, "dispatch", `{"pane":"T1","agent":"omp","task":"PR #5 をマージする","profile":"merge",`+
+		`"command":"/merge-closeout 5 --head 0123456789abcdef0123456789abcdef01234567","extra_rules":["追加"]}`)
+	want := "/merge-closeout 5 --head 0123456789abcdef0123456789abcdef01234567\n\n## やること\nPR #5 をマージする\n\n## 条件\n" +
+		"- マージだけする。報告は " + filepath.Join(f.Cfg.ReportDir, "T1.md") + " に書く\n- 追加\n"
+	if m["sent"] != want || f.Ops.LastDispatch.Text != want {
+		t.Errorf("merge の指示文\n got=%q\nwant=%q", m["sent"], want)
+	}
+}
+
+// Issue #175: merge 以外の profile で command のトークンのどれかが /merge-closeout なら、何も送らず merge_profile_required。自動では profile を切り替えない。
+func TestDispatchMergeCommandNeedsMergeProfile(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.DispatchRes = pane.DispatchResult{OK: true}
+	for _, command := range []string{"/merge-closeout 5 --head abc", "/merge-closeout", "  /merge-closeout\t5", "/issue-sweep /merge-closeout", "/issue-sweep #1  /merge-closeout 5 --head abc"} {
+		args, _ := json.Marshal(map[string]any{"pane": "T1", "agent": "omp", "task": "x", "profile": "fix", "command": command, "note": map[string]any{"from": "x"}})
+		_, err := call(t, f, "dispatch", string(args))
+		d := wantCode(t, err, apperr.MergeProfileRequired)
+		if d["field"] != "command" {
+			t.Errorf("%q: details = %v", command, d)
+		}
+		if got := apperr.As(err).Message(); got != "マージは profile=merge で頼んでね" {
+			t.Errorf("message = %q", got)
+		}
+	}
+	if f.Ops.Called() {
+		t.Errorf("送信が行われました: %v", f.Ops.Calls)
+	}
+	if ids := f.Notes.ActiveIDs(); len(ids) != 0 {
+		t.Errorf("メモが保存されました: %v", ids)
+	}
+	// 別のスラッシュコマンド・語の途中は、このガードの対象ではない。task・extra_rules の本文は見ない。
+	for _, command := range []string{"/issue-sweep #1", "/merge-closeout2 1", "/issue-sweep x/merge-closeout"} {
+		args, _ := json.Marshal(map[string]any{"pane": "T1", "agent": "omp", "task": "x", "profile": "fix", "command": command})
+		if _, err := call(t, f, "dispatch", string(args)); err != nil {
+			t.Errorf("%q: %v", command, err)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"pane": "T1", "agent": "omp", "task": "/merge-closeout 5 を参考にする", "profile": "fix",
+		"command": "/issue-sweep #1", "extra_rules": []string{"/merge-closeout は使わない"}})
+	if _, err := call(t, f, "dispatch", string(body)); err != nil {
+		t.Errorf("task・extra_rules の /merge-closeout でエラーになった: %v", err)
 	}
 }

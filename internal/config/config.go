@@ -35,6 +35,11 @@ type Config struct {
 	UsageCheck    bool
 	UsageInterval time.Duration
 
+	// AutoClose は [autoclose]（Issue #180）。自動クローズの対象から外すセッション・ペイン。既定は空。
+	AutoClose AutoClose
+	// Ops は [ops]。dispatch（手動の投入）を呼べるクライアント。既定（キーなし）は全員。
+	Ops Ops
+
 	// Webhook は [webhook] と [webhook.sessions."<名前>"]（FR-STATE-1〜8）。送り先が 1 つも無ければオフ（既定）。
 	Webhook Webhook
 
@@ -62,12 +67,16 @@ type Config struct {
 	NotesPath        string // ~/.local/share/swarm-console/notes.json
 	ProfilesPath     string // ConfigDir/profiles.toml
 	WebhookStatePath string // ~/.local/share/swarm-console/webhook-state.json（webhook の送信済みの台帳）
+	QueuePath        string // ~/.local/share/swarm-console/queue.json（dispatch_task の順番待ち。Issue #177）
 }
 
 // Profile は dispatch の条件のひな形 1 つ。
 type Profile struct {
 	Name  string
 	Rules []string
+	// NoCommon が true のとき（profiles.toml の inherit_common = false）、共通の条件（[common]）を付けず、この Rules だけを条件にする。
+	// 省略（false）は共通の条件を付ける（今までどおり）。ゼロ値が既存の挙動になるよう、既定 true の inherit_common を反転して持つ。
+	NoCommon bool
 }
 
 // Profiles は profiles.toml（または組み込みの初期値）。

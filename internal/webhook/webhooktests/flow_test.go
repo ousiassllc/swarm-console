@@ -20,7 +20,7 @@ import (
 func paneIn(session string, state agent.State) pane.PaneState {
 	return pane.PaneState{
 		ID: "%3", Session: session, Pos: "T2", Local: "T2", GlobalPos: session + ":T2", State: state,
-		Note: &notes.Summary{From: "そら", Repo: "ousiassllc/swarm-console", Items: []string{"#93"}, Next: "PR を出す"},
+		Note: &notes.Summary{From: "そら", Repo: "ousiassllc/swarm-console", Items: []string{"#93"}, Next: "PR を出す", AcceptedVia: notes.AcceptedViaManual},
 	}
 }
 

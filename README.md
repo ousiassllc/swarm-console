@@ -8,7 +8,7 @@
 
 Nefos Hub（ネフォス ハブ）は、tmux の中で動く AI コーディングエージェント（omp・Claude Code・Codex）を、MCP 経由で見る・操作する常駐サーバーです。リポジトリ名・バイナリ名・コマンド名・設定フォルダ名は、これまでどおり `swarm-console` のままです（表示名だけが変わりました）。
 
-- ペインの状態・質問カード・最終報告を、画面をまるごと読まずに短い JSON で取れます
+- ペインの状態・質問カード・最終報告（先頭の「## 要点」の `summary` つき）を、画面をまるごと読まずに短い JSON で取れます
 - 質問カードへの回答・貼り付け・ペインの起動と終了などを、1 回の呼び出しで行えます
 - ペインごとの引き継ぎメモと、閉じたペインの履歴を残せます
 - 窓口は 2 つです。`/report`（見るだけ）と `/ops`（見る＋操作）。ポートは 48120 で、tailnet（Tailscale のネットワーク）の中だけで待ち受けます。インターネットには出しません
@@ -157,12 +157,42 @@ timeout = "10s"           # 1 回の送信の上限（1s〜1m）
 
   `[webhook]`（どのセッションにも表が無いときの既定の送り先）と併せて書くこともできます。
 - **質問で止まったときにも送ります**（Issue #111）。ペインが選択肢の質問（`asking`）になった回ごとに 1 件、`pane.asking` を同じ送り先へ送ります。`event`（`pane.asking`）・`event_id`・`session`・`pane`・`pane_id`・`title`（ペインのタイトル）・`question`（質問の要約。`panes_status` の `activity` と同じ 1 行、120 字まで）・`state_changed_at`（RFC3339・UTC）。例：`{"event":"pane.asking","event_id":"evt_…","session":"0","pane":"B1","pane_id":"%1","title":"FUNID: Implement five P2 features","question":"受け入れ条件「SDK を配布できる」の扱い","state_changed_at":"2026-11-19T12:30:05Z"}`。`asking` を見始めてから `asking` でない状態（`working`・`idle` など）を見るまでが 1 つの回で、同じ質問のまま何度も送りません（次に `asking` になれば、また 1 件）。署名・再送・台帳・秘密の値は下の `pane.idle_report` と同じです。選択肢・レポートの中身は送りません
-- 送る JSON（`pane.idle_report`）：`event`（`pane.idle_report`）・`event_id`（同じ回で同じ値。受け手が重複を捨てるのに使います）・`session`・`pane`（`T1` など）・`pane_id`（`%12`）・`note`（`from`・`repo`・`items`・`next`）・`report_path`・`state_changed_at`（RFC3339・UTC）。レポートの中身・画面は送りません。`X-Swarm-Console-Event-Id` ヘッダーにも `event_id` が入ります
+- **順番待ちの流れ始め・失敗も送ります**（Issue #177）。`dispatch_task` の依頼が流れ始めたとき（`queue.started`）と `failed` になったとき（`queue.failed`）に、依頼ごと・イベントごとに 1 件、同じ送り先（依頼のセッションの送り先）へ、同じ台帳・署名・再送で送ります。`event`・`event_id`・`session`・`pane`・`pane_id`・`queue_id`・`repo`・`skill`・`issues`（`merge-closeout` は `[]`）・`pr`（それ以外は `0`）・`title`・`reason`（`queue.failed` の固定の理由コード。`not_accepted`・`close_failed`・`interrupted`・送信のエラーコード。`queue.started` は `""`）・`at`（RFC3339・UTC）だけで、`comment`・`task`・最終報告・`head`・`cwd` は載せません。webhook を設定していなくても、順番待ちは動きます（ログには出ます）。
+- **終わったペインは自動で閉じます**（Issue #180）。`dispatch_task` が受理したペインは、最終報告の「## 要点」の状態行が `- 状態: 完了` で、入力待ちを 15 秒あけて 2 回見て、画面にバックグラウンドのジョブの行が無いときに、最終報告とメモを `archive/` に控えてから `pane_close` と同じ経路で閉じます。`判断待ち`・`失敗`・状態行が無いときは開けたままです。手で流した `dispatch` が受理したペインは閉じません（同じペインへ手で `dispatch` が受理されたら、前の `dispatch_task` の対象も外れます）。同じペインで続きを流すときは `dispatch_task` に `autoclose: false` を付けます。利用者が自分で使うペインは `config.toml` の `[autoclose]`（`exclude_sessions = ["1"]`・`exclude_panes = ["0:B3"]` など）で外します。そのペインの `pane.idle_report` は、閉じるかどうかを決めたあとに 1 件だけ送り、`closed`（true/false）・`close_reason`・`status`・`queue_id`・控えのパス（`report_archive`・`note_archive`）が付きます（自動クローズの対象でないペインは `closed: false`・`close_reason: "not_target"`。決める前に次の依頼・手の `dispatch`・ペインが閉じられたなどで対象から外れたら、`superseded`（`status`・`summary.status` も `superseded`。置いたときの要点は `held_summary`）で 1 件送ります。ペインがまた動き出しただけ（omp の再開）では送らず、次の入力待ちの 1 件にします。5 分（`config.toml` の `[ops]` `autoclose_hold_limit` で変えられます）たっても決まらなければ `wait_timeout` で送りますが、対象からは外さず、閉じてよくなれば閉じて、その通知を続けて送ります）。閉じたペインは空きになり、順番待ちが流れます。`dispatch` を呼べるクライアントは `config.toml` の `[ops] manual_dispatch_clients`（`name` の配列。書かないと全員に許し、起動時に警告を出す。ないクライアントは `manual_dispatch_forbidden`）で限れます。受理したペインのメモには、経路の印 `accepted_via`（`task`・`manual`）がサーバーから付きます。詳しくは [API 仕様 §5.8・§5.9](docs/api/endpoints-autoclose.md)
+- 送る JSON（`pane.idle_report`）：`event`（`pane.idle_report`）・`event_id`（同じ回で同じ値。受け手が重複を捨てるのに使います）・`session`・`pane`（`T1` など）・`pane_id`（`%12`）・`note`（`from`・`repo`・`items`・`next`・`accepted_via`）・`report_path`・`state_changed_at`（RFC3339・UTC）。`summary`（最終報告の先頭の `## 要点` ブロックだけを読んだ要点。`ok`・`status`（状態行）・`what_done`・`result`・`ask`・`next`・`truncated`。読めなければ `{"ok":false,"error":"missing_block"}` などの固定の語だけ。通知は送ります）も付きます。**レポートの全文は送りません。許可した要点オブジェクト（各値 1,000 字まで）だけ送ります**。画面も送りません。要点は件を作るときに 1 回だけ読み、台帳に固定します（再送・再起動後も同じバイト列。GitHub には問い合わせません）。`X-Swarm-Console-Event-Id` ヘッダーにも `event_id` が入ります
 - 同じペイン・同じ回（1 回の `idle`）につき 1 件です。最終報告が書かれたとき、本文を決めて台帳（`~/.local/share/swarm-console/webhook-state.json`、600）に書いてから、送り始めます。成功（2xx）するか諦めたら件を消し、二度と送りません（`working` に戻って次の `idle` になれば、新しい回で別の `event_id`）。`idle` になったあとにレポートが書かれる順でも、書かれたときに送ります。前の回の残りのレポートだけでは送りません（レポートがシンボリックリンクなど通常のファイルでないときは「無し」として扱います）。ペインが消えた（続けて 2 回見えない。tmux に接続できない・一覧が空のスナップショットは数えません）・`shell` に戻った・tmux が再起動した回は捨てますが、すでに送ると決めた件は残って届きます
 - **配信は at-least-once です**。送信の途中や再送の待ちの間に `serve` が止まった・落ちたときは、再起動後に**同じ件（同じ `event_id`・1 バイトも同じ本文・同じ署名）をもう一度送ります**（成功の応答の直後に落ちた場合も同じです）。受け手は **`event_id` で重複を捨ててください**。署名は本文だけにかかり（時刻は含みません）、リプレイの対策も `event_id` の重複排除で行います。送った回数は再起動をまたいで数えるので、`max_attempts` を超えては送りません（終了で中断した通信は数えません）。**台帳を書けないとき**（読み取り専用・ディスクいっぱい）は、警告のログを出して送りますが、その間の再起動では同じ回に別の `event_id` が付くことがあります（重複排除の保証は、台帳が書けている間だけです）
 - 失敗（通信の失敗（応答なしで切れた場合を含む）・タイムアウト・408・425・429・5xx）は `max_attempts` 回まで、`retry_interval` から倍々の間隔で再送します。それでも送れなければ `error` のログ（`webhook を送れませんでした`。`event_id`・回数・理由・応答コード）を残し、件を捨てます（その回は送り直しません。手動の再送はありません）。404 など設定の誤りに見える応答は再送しません。リダイレクトは追いません
 - `url`（トークンが入る受け手があります）・`secret`・`token` の値は（セッションごとの値も）、ログ・`report`・エラー文に出ません。`config.toml` の権限は 600 を勧めます。ただし TOML の構文エラーは、行・桁と go-toml が示す 1 文字までを出すことがあります（値の全体は出しません）。**tailnet の外へ送ることになる**ので、送り先は自分で決めたものだけを書いてください。`https` の URL はどのホストでも受け付けるので、ループバック・リンクローカル・プライベートのアドレスを指す URL を書かないのは利用者の責任です
 - 設定は `serve` の再起動で反映します。`setup` は `[webhook]` に触れません
+
+## dispatch の profile（条件のひな形）と最終報告の「## 要点」
+
+`dispatch`（と `send_text` の `task`）は、指示文の「## 条件」を `profiles.toml` の `profile` から組み立てます。`profiles.toml` が無ければ組み込みの初期値（`internal/config/profiles.default.toml`）を使います。
+
+| profile | 付く条件 | 用途 |
+|---------|---------|------|
+| `sweep` | 共通の条件 9 行 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す（PR は 1 本まで。CI が緑になったら止まる） |
+| `fix` | 共通の条件 9 行 → `fix` の条件 → `extra_rules` | バグを直して PR を出す（再現確認と回帰テストを含める） |
+| `investigate` | 共通の条件 9 行 → `investigate` の条件 → `extra_rules` | 調査だけ（ファイルの変更・コミット・push・PR 作成はしない） |
+| `merge` | `merge` の条件 10 行 → `extra_rules`（**共通の条件は付かない**） | 指定した 1 本の PR を `/merge-closeout` で通常マージする。マージを頼めるのはこの profile だけ |
+
+- 共通の条件の 4 行目は「マージ・Issue の close・デプロイはしない」です。マージを頼むときは、これが付かない `merge` を使います。自由文の `dispatch` で `merge` 以外の profile に `command` の先頭が `/merge-closeout` を書くと、何も送らず `merge_profile_required`（「マージは profile=merge で頼んでね」）になります。`send_text` の `task` は `profile: merge` を受け付けません。
+- `dispatch_task`（`/ops`）は、`repo`・`skill`（`issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個→`investigate`。それ以外はエラー）・`issues`（`merge-closeout` は `pr` と 40 桁の `head`）・`comment` から `command`・`task`・`note` を組み、T1→B4 の順でいちばん若い空きペイン（`shell`・`idle` を区別しない）へ `dispatch` と同じ形で送ります。空きが無ければ順番待ち（`wait` 既定 `true`。`queue.json` に保存）で、`queue_list`・`queue_get` で見て `queue_cancel` で取り消せます（取り消せるのは待ち中（`waiting`）と `failed` だけ。`failed` を消すと、その重複の鍵もすぐ外れます。流れ始めた `starting` と作業中のものは消さず、何も送りません）。ペインが空いたら待ちは自動で流れ（サンプラーの観測と待ちの変化で。起動時にも 1 回）、受理されなかった（`accepted: false`）依頼はそのペインを `pane_close` と同じ経路で閉じて 1 回だけ再送します（それも失敗したら `failed`）。再起動のとき `starting` だった依頼は、送り始めていなければ `waiting` に戻し、作業中なら受理済み、それ以外は再送せず `failed`（`interrupted`）にします。流れ始め（`queue.started`）と `failed`（`queue.failed`）はログに出て、webhook を設定していれば同じ送り先へも届きます（`queue_id`・`pane`・`repo`・`skill`・`issues` か `pr`・`title`・理由コードだけ。`comment` は載りません）。同じ `repo`＋`skill`＋（`pr` または `issues`）は `duplicate_request` です。仕様は [API 仕様 §5.7](docs/api/endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にあります。
+- 各 profile が付ける条件の全文は [機能要件 §7.1](docs/requirements/functional-report.md#71-条件の初期値)、設定の形と検証は [ER §6](docs/architecture/er-config.md#6-profilestoml) にあります。
+- `profiles.toml` の `[profile.<name>]` に `inherit_common`（bool、既定 `true`）を書けます。`false` にした profile（`merge` を含む）は共通の条件を付けず、その `rules` だけが条件になります。`false` の profile は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と「## 要点」ブロックの指定。キー「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無いと、`serve` は起動しません。`inherit_common` が bool でない・未知のキーがあるときも起動しません。`merge` は必須ではなく、`profiles.toml` に無ければ組み込みを使います。
+- 最終報告（`{report_path}`）の先頭には「## 要点」ブロックを書かせます（最初の項目は状態行 `- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」。「結果」には PR・head・CI、マージしたならマージ SHA と親）。共通の条件の 9 行目は「状態: 完了と書く前にバックグラウンドのジョブを終わらせる」です。`report_read` はこれを読んだ `summary`（`ok`・`status`・`what_done`・`result`・`ask`・`next`・`truncated`）を `text` に加えて返します。ブロックが無い・キーが壊れている・読み取りの窓（先頭 20,000 字）の外にあるときは `{"ok":false,"error":"missing_block"}` のように固定の語だけを返します（値は作りません）。
+
+```markdown
+# 完了報告: swarm-console #172
+
+## 要点
+- 状態: 完了
+- やったこと: #172 の修正を入れ、PR #174 を出した
+- 結果: PR #174、head 4eda7cda6d65b8032c3951b2a6c9505108f0a711、CI pass
+- 悠太さんに聞きたいこと: なし
+- 次の一手: レビュー待ち
+```
 
 ## 更新
 
@@ -196,8 +226,8 @@ MCP（Streamable HTTP）の URL とトークンをクライアントに設定し
 
 | 窓口 | URL | できること | 使えるトークン |
 |------|-----|-----------|---------------|
-| `/report` | `http://<tailnet-ip>:48120/report` | 見るだけ（10 ツール：`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`） | `report` と `ops` のどちらでも |
-| `/ops` | `http://<tailnet-ip>:48120/ops` | 見る＋操作（上の 10 に、`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`note_set`・`note_log`・`file_get`・`dir_list` の 10 を足した 20 ツール） | `ops` だけ |
+| `/report` | `http://<tailnet-ip>:48120/report` | 見るだけ（12 ツール：`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`） | `report` と `ops` のどちらでも |
+| `/ops` | `http://<tailnet-ip>:48120/ops` | 見る＋操作（上の 12 に、`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`note_set`・`note_log`・`file_get`・`dir_list` の 12 を足した 24 ツール） | `ops` だけ |
 
 - 定期レポートのように見るだけでよいクライアントは、`report` のトークンで `/report` につなぎます。`report` のトークンで `/ops` を呼ぶと 403（`forbidden_scope`）です
 - `POST` のみ受け付けます（ステートレス運用）。トークンなし・不一致は 401 です
@@ -229,7 +259,7 @@ claude mcp list                                               # swarm-console �
 
 - `${SWARM_CONSOLE_TOKEN}` は展開されないまま `~/.claude.json` に保存されます（`claude mcp get swarm-console` でも `Bearer ${SWARM_CONSOLE_TOKEN}` と出ます）。トークンの実値を `--header` に直接書かないでください
 - 見るだけなら URL を `/report` にし、`report` か `ops` のトークンを使います。`ops` の窓口（`/ops`）には `ops` のトークンが要ります。`report` のトークンで `/ops` につなぐと `Failed to connect — Server rejected the configured Authorization header (HTTP 403) … forbidden_scope` になります
-- つながると、`/report` は 10 ツール、`/ops` は 20 ツールが見えます。`--header` を付けたときは、Claude Code は `GET`・`DELETE`・`/.well-known/*` を送らず（サーバーのログに 405・404 が出ない）、警告も出ません
+- つながると、`/report` は 12 ツール、`/ops` は 24 ツールが見えます。`--header` を付けたときは、Claude Code は `GET`・`DELETE`・`/.well-known/*` を送らず（サーバーのログに 405・404 が出ない）、警告も出ません
 - 確かめた版：Claude Code 2.1.330・2.1.332（`claude mcp add`・`claude mcp list`・`claude -p` からの `report`・`panes_status` の呼び出し）
 
 ### Codex
@@ -242,7 +272,7 @@ url = "http://<tailnet-ip>:48120/ops"          # 見るだけなら /report
 bearer_token_env_var = "SWARM_CONSOLE_TOKEN"   # codex を起動するシェルで export しておく
 ```
 
-- つながると、`/report` は 10 ツール、`/ops` は 20 ツールが見えます。`report` のトークンで `/ops` につなぐと 403 になり、ツールは 0 件のままです。Codex も `GET`・`DELETE` を送りません（405 がログに出ない）
+- つながると、`/report` は 12 ツール、`/ops` は 24 ツールが見えます。`report` のトークンで `/ops` につなぐと 403 になり、ツールは 0 件のままです。Codex も `GET`・`DELETE` を送りません（405 がログに出ない）
 - **`codex exec`（承認ポリシーが `never`）からツールを呼ぶと、そのままでは `MCP tool call requires approval, but approval policy is never` で失敗します。** 呼ぶサーバーの表に `default_tools_approval_mode = "approve"` を足すと通ります。**承認なしでそのサーバーの全ツールを呼べる**ので、`/ops`（ペインへの送信・起動・終了ができる）に付けるのは、そうしてよい自動実行のときだけにしてください。対話の `codex` での承認の出方は確かめていません
 - 固定のヘッダーでも通ります（`http_headers = { Authorization = "Bearer <トークン>" }`）が、トークンの平文が設定ファイルに残るので勧めません。環境変数から渡すなら `env_http_headers = { Authorization = "<環境変数名>" }`（その環境変数の値を `Bearer <トークン>` の形にする）で通ります
 - 確かめた版：codex-cli 0.172.0（`codex exec` からの `report`・`panes_status` の呼び出し、`codex app-server` の `mcpServerStatus/list` でのツール数）

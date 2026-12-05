@@ -92,7 +92,9 @@ type rig struct {
 	at     time.Time
 	cancel context.CancelFunc
 	wait   func()
-	un     *pane.Unaccepted // Notifier に渡す受理の記録（nil なら渡さない）
+	un     *pane.Unaccepted                                              // Notifier に渡す受理の記録（nil なら渡さない）
+	sleep  func(ctx context.Context, d time.Duration) error              // 再送の待ち。nil なら noSleep
+	hold   func(*pane.Snapshot, *pane.PaneState, webhook.HeldRound) bool // Notifier の Hold（自動クローズの対象）。nil なら渡さない
 }
 
 var noSleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
@@ -115,10 +117,14 @@ func newRig(t *testing.T, cfg config.Webhook) *rig {
 // build は台帳から Notifier を作って Start する（再起動の再現にも使う）。
 func (g *rig) build(cfg config.Webhook) {
 	g.t.Helper()
+	sleep := noSleep
+	if g.sleep != nil {
+		sleep = g.sleep
+	}
 	n, err := webhook.New(webhook.Options{
 		Config: cfg, ReportDir: filepath.Join(g.dir, "reports"), StatePath: g.state, Version: "test",
 		Logger: slog.New(slog.NewJSONHandler(g.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Sleep:  noSleep, Unaccepted: g.un,
+		Sleep:  sleep, Unaccepted: g.un, Hold: g.hold,
 	})
 	if err != nil {
 		g.t.Fatal(err)

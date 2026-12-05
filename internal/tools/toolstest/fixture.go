@@ -14,6 +14,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/host"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/reportvalues"
 	"github.com/ousiassllc/swarm-console/internal/safety"
@@ -25,16 +26,18 @@ import (
 //
 //	T1: %1 omp idle / T2: %2 omp asking / B1: %3 エージェントなし shell / B2: %4 claude working / B3: %5 エージェントなし unknown
 type Fixture struct {
-	Cfg      *config.Config
-	Registry *Registry
-	Ops      *Ops
-	Notes    notes.Store
-	Host     *Host
-	Clock    *clock.Fake
-	Root     string // allowed_roots・file_roots の根（一時ディレクトリ）
-	Tools    *tools.Registry
-	Deps     toolkit.Deps
-	Logger   *slog.Logger
+	Cfg       *config.Config
+	Registry  *Registry
+	Ops       *Ops
+	Notes     notes.Store
+	Queue     *queue.Scheduler
+	QueuePath string // queue.json（一時ディレクトリ）
+	Host      *Host
+	Clock     *clock.Fake
+	Root      string // allowed_roots・file_roots の根（一時ディレクトリ）
+	Tools     *tools.Registry
+	Deps      toolkit.Deps
+	Logger    *slog.Logger
 }
 
 // At はスナップショットの時刻。
@@ -64,13 +67,18 @@ func New(t *testing.T) *Fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	queuePath := filepath.Join(t.TempDir(), "queue.json")
 	f := &Fixture{
-		Cfg: cfg, Registry: &Registry{Snap: DefaultSnapshot(), DefaultTail: pane.Tail{Text: "line1\nline2"}},
+		QueuePath: queuePath,
+		Cfg:       cfg, Registry: &Registry{Snap: DefaultSnapshot(), DefaultTail: pane.Tail{Text: "line1\nline2"}},
 		Ops: &Ops{}, Notes: store, Host: &Host{St: DefaultHostStatus()}, Clock: clk, Root: root,
+	}
+	if f.Queue, err = queue.New(queue.Options{Path: queuePath, Clock: clk, Panes: f.Registry}); err != nil {
+		t.Fatal(err)
 	}
 	f.Deps = toolkit.Deps{
 		Cfg: cfg, Registry: f.Registry, Ops: f.Ops, Notes: store, Safety: safety.NewPolicy(cfg), Host: f.Host,
-		Profiles: DefaultProfiles(), Templates: tpl, Clock: clk, Logger: slog.New(slog.DiscardHandler),
+		Profiles: DefaultProfiles(), Templates: tpl, Queue: f.Queue, Clock: clk, Logger: slog.New(slog.DiscardHandler),
 	}
 	if f.Tools, err = tools.New(f.Deps); err != nil {
 		t.Fatal(err)
@@ -78,11 +86,14 @@ func New(t *testing.T) *Fixture {
 	return f
 }
 
-// DefaultProfiles は fix プロファイルを持つ profiles。
+// DefaultProfiles は fix と merge（共通の条件を付けない）のプロファイルを持つ profiles。
 func DefaultProfiles() *config.Profiles {
 	return &config.Profiles{
-		Common:   []string{"報告は {report_path} に書く"},
-		Profiles: map[string]config.Profile{"fix": {Name: "fix", Rules: []string{"小さく直す"}}},
+		Common: []string{"報告は {report_path} に書く"},
+		Profiles: map[string]config.Profile{
+			"fix":   {Name: "fix", Rules: []string{"小さく直す"}},
+			"merge": {Name: "merge", Rules: []string{"マージだけする。報告は {report_path} に書く"}, NoCommon: true},
+		},
 	}
 }
 

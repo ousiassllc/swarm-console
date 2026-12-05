@@ -83,13 +83,13 @@ func TestDirListInvalidArgs(t *testing.T) {
 }
 
 // dir_list は /ops だけ。/report の tools/list に出ず、Lookup できない（呼ぶと mcpapi が unknown_tool にする）。
-// 個数は /ops 20・/report 10。
+// 個数は /ops 24・/report 12。
 func TestDirListIsOpsOnly(t *testing.T) {
 	e := newEnv(t, nil)
 	for endpoint, want := range map[string]struct {
 		count  int
 		listed bool
-	}{toolkit.EndpointReport: {10, false}, toolkit.EndpointOps: {20, true}} {
+	}{toolkit.EndpointReport: {12, false}, toolkit.EndpointOps: {24, true}} {
 		var found bool
 		ts := e.Tools.ForEndpoint(endpoint)
 		for _, tl := range ts {

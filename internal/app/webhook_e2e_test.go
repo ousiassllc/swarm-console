@@ -94,6 +94,11 @@ func startRigSessions(t *testing.T, webhookCfg string, sessions ...string) *rig 
 }
 
 func startRigScenario(t *testing.T, webhookCfg, scenario string, sessions ...string) *rig {
+	return startRigPrepared(t, webhookCfg, scenario, nil, sessions...)
+}
+
+// startRigPrepared は App を作る前に prepare(home) を呼ぶ（再起動の前から残るファイル、たとえば queue.json を置くため）。
+func startRigPrepared(t *testing.T, webhookCfg, scenario string, prepare func(home string), sessions ...string) *rig {
 	t.Helper()
 	bin := fakeagenttest.Install(t, t.TempDir()) // HOME を替える前に go build する
 	tm := tmuxtest.New(t)
@@ -129,6 +134,9 @@ func startRigScenario(t *testing.T, webhookCfg, scenario string, sessions ...str
 	}
 	pane := panes[sessions[0]]
 
+	if prepare != nil {
+		prepare(home)
+	}
 	logs := &testutil.LockedBuffer{}
 	a, err := New(cfgPath, "test", slog.New(slog.NewJSONHandler(logs, nil)))
 	if err != nil {

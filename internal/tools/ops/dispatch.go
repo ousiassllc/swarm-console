@@ -3,6 +3,8 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -56,11 +58,12 @@ func (e *env) dispatchTool() toolkit.Tool {
 			"title":       toolkit.StrProp("タイトル（shell のとき必須。80 字まで、制御文字なし）"),
 			"command":     toolkit.StrProp("1 行目のスラッシュコマンド（改行・制御文字不可）"),
 			"task":        toolkit.StrProp("やることの本文"),
-			"profile":     toolkit.StrProp("profiles.toml のプロファイル名"),
+			"profile":     toolkit.StrProp("profiles.toml のプロファイル名。マージを頼むときだけ merge（共通の条件を付けない）。merge 以外で command が /merge-closeout だと merge_profile_required"),
 			"extra_rules": toolkit.StrArrayProp("追加の条件（各 1 行）"),
 			"note":        toolkit.ObjectProp("一緒に保存するメモ（note_set の set と同じ項目）"),
 			"model":       toolkit.StrProp(modelPropDesc + "。shell のペインを起動するときだけ。idle などの起動済みペインに付けると start_options_not_applicable"),
 			"thinking":    toolkit.StrProp(thinkingPropDesc + "。shell のペインを起動するときだけ"),
+			// autoclose は持たない（手で流した dispatch のペインは自動クローズしない。渡されたら invalid_args。Issue #180 追加の決定 A）。
 		}),
 		Handler: e.dispatch,
 	}
@@ -69,6 +72,10 @@ func (e *env) dispatchTool() toolkit.Tool {
 // dispatch は API 仕様 §5.6。何かを送る前に引数・指示文・メモ・cwd をすべて検証し、
 // 1 つでも落ちたら何も送らず何も保存しない。メモは送信後（受理の成否によらず）に保存する（P-23）。
 func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) (toolkit.Result, error) {
+	// 手動の dispatch を呼べるクライアントは [ops] manual_dispatch_clients で限る（Issue #180 追加の決定 B。ボットは dispatch_task）。
+	if !e.Cfg.Ops.ManualDispatchAllowed(c.Name) {
+		return toolkit.Result{}, apperr.New(apperr.ManualDispatchForbidden, "use", "dispatch_task")
+	}
 	var a dispatchArgs
 	if err := toolkit.DecodeArgs(raw, &a); err != nil {
 		return toolkit.Result{}, err
@@ -97,11 +104,25 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	if args.Cwd, args.Title, err = e.dispatchTarget(ctx, ref, &a); err != nil {
 		return toolkit.Result{}, err
 	}
+	// 予約中（dispatch_task の starting）・作業中のペインは、dispatch_task と共通のロックで断る（Issue #177）。
+	release, err := e.Queue.Guard(ctx, ref)
+	if err != nil {
+		return toolkit.Result{}, err
+	}
 	res, err := e.Ops.Dispatch(ctx, ref, args)
+	if err == nil && res.Accepted {
+		// 受理されたら、そのペインの前の依頼の自動クローズの対象を外す（手で流した作業は対象にしない）。
+		// 予約を解く前に記録し、そのあいだに dispatch_task が同じペインを取る隙間を作らない。
+		e.Queue.AcceptDispatch(ref)
+	}
+	release()
 	if err != nil {
 		return toolkit.Result{}, apperr.As(err)
 	}
 	out := dispatchJSON{OK: res.OK, State: string(res.State), Accepted: res.Accepted, Started: res.Started}
+	if res.Accepted {
+		e.markAccepted(ctx, ref.ID, notes.AcceptedViaManual)
+	}
 	// 送信が行われたのは、指示文を実際に貼ったとき（Ops が事実で埋める）。
 	// shell で起動に失敗したときは何も送っていない（指示文もメモも残さない）。
 	if res.Sent {
@@ -139,6 +160,9 @@ func (e *env) checkDispatchArgs(a *dispatchArgs) (render.DispatchInput, error) {
 		if err := e.Safety.CheckLine(*a.Command, config.MaxTextRunes); err != nil {
 			return in, toolkit.WithField(err, "command")
 		}
+		if in.Profile != config.MergeProfile && isMergeCommand(*a.Command) {
+			return in, apperr.New(apperr.MergeProfileRequired, "field", "command")
+		}
 		in.Command = *a.Command
 	}
 	for _, r := range a.ExtraRules {
@@ -154,6 +178,15 @@ func (e *env) checkDispatchArgs(a *dispatchArgs) (render.DispatchInput, error) {
 	return in, nil
 }
 
+// mergeCommand はマージを頼むスラッシュコマンド（dotfiles 側の定義。Issue #175）。
+const mergeCommand = "/merge-closeout"
+
+// isMergeCommand は command を空白で区切ったトークンのどれかが /merge-closeout か。マージは profile=merge だけが頼める（自動では profile を切り替えない）。
+// task・extra_rules の本文は見ない。
+func isMergeCommand(command string) bool {
+	return slices.Contains(strings.Fields(command), mergeCommand)
+}
+
 // dispatchTarget はペインの状態が shell のときだけ必要な cwd・title を検証して返す。
 // idle のペインでは無視する。ほかの状態は Ops.Dispatch が invalid_state にする。
 func (e *env) dispatchTarget(ctx context.Context, ref pane.Ref, a *dispatchArgs) (cwd, title string, err error) {
@@ -166,6 +199,13 @@ func (e *env) dispatchTarget(ctx context.Context, ref pane.Ref, a *dispatchArgs)
 		return "", "", nil
 	}
 	return e.checkStartTarget(a.Cwd, a.Title)
+}
+
+// markAccepted は受理したペインのメモに、投入の経路（accepted_via）を書く。失敗しても送信は済んでいるのでエラーにしない。
+func (e *env) markAccepted(ctx context.Context, id, via string) {
+	if err := e.Notes.MarkAccepted(ctx, id, via); err != nil {
+		e.Logger.Warn("受理の経路（accepted_via）をメモに書けませんでした", "pane", id, "via", via, "code", toolkit.ErrorCode(err))
+	}
 }
 
 // saveNote は送信後にメモを保存する。失敗しても送信は済んでいるのでエラーにせず false を返す。

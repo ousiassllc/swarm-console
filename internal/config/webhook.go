@@ -165,27 +165,13 @@ func buildWebhookTarget(key string, r rawWebhookTarget, def Webhook) (Webhook, e
 		w.MaxAttempts = *r.MaxAttempts
 	}
 	var err error
-	if w.RetryInterval, err = webhookDuration(key+".retry_interval", r.RetryInterval, w.RetryInterval, minWebhookRetryInterval, MaxWebhookRetryInterval); err != nil {
+	if w.RetryInterval, err = parseDuration(key+".retry_interval", r.RetryInterval, w.RetryInterval, minWebhookRetryInterval, MaxWebhookRetryInterval); err != nil {
 		return Webhook{}, err
 	}
-	if w.Timeout, err = webhookDuration(key+".timeout", r.Timeout, w.Timeout, minWebhookTimeout, maxWebhookTimeout); err != nil {
+	if w.Timeout, err = parseDuration(key+".timeout", r.Timeout, w.Timeout, minWebhookTimeout, maxWebhookTimeout); err != nil {
 		return Webhook{}, err
 	}
 	return w, nil
-}
-
-func webhookDuration(key string, src *string, def, lo, hi time.Duration) (time.Duration, error) {
-	if src == nil {
-		return def, nil
-	}
-	d, err := time.ParseDuration(*src)
-	if err != nil {
-		return 0, fmt.Errorf("%s は 5s・2m のような期間で書いてください", key)
-	}
-	if d < lo || d > hi {
-		return 0, fmt.Errorf("%s は %s 以上 %s 以下にしてください", key, lo, hi)
-	}
-	return d, nil
 }
 
 // checkWebhookURL は key（webhook.url など）の URL が https（http はループバックのアドレス 127.0.0.0/8・::1 と localhost だけ）で、

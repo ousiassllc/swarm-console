@@ -23,6 +23,7 @@ const (
 	defaultStalledAfter     = 15 * time.Minute
 	defaultLayoutWarningTTL = 10 * time.Minute
 	defaultAcceptTimeout    = 10 * time.Second
+	defaultHoldLimit        = 5 * time.Minute // [ops] autoclose_hold_limit（queue.DefaultHoldLimit と同じ）
 	defaultStartTimeout     = 30 * time.Second
 	defaultLockTimeout      = 60 * time.Second
 	defaultTitlePrefix      = "agent: "
@@ -70,7 +71,9 @@ type rawConfig struct {
 	UsageCheck    *bool   `toml:"usage_check"`
 	UsageInterval *string `toml:"usage_interval"`
 
-	Webhook rawWebhook `toml:"webhook"`
+	Webhook   rawWebhook   `toml:"webhook"`
+	AutoClose rawAutoClose `toml:"autoclose"`
+	Ops       rawOps       `toml:"ops"`
 }
 
 // Load は config.toml を読み、未知キーの拒否・検証・既定値の適用・`~` 展開・パスの Clean を行う。
@@ -173,6 +176,12 @@ func build(r *rawConfig, home string) (*Config, error) {
 	c.UpdateAuto = boolOr(r.UpdateAuto, true)
 	c.UsageCheck = boolOr(r.UsageCheck, true)
 	if c.Webhook, err = buildWebhook(r.Webhook, c.Sessions); err != nil {
+		return nil, err
+	}
+	if c.AutoClose, err = buildAutoClose(r.AutoClose, c.Sessions); err != nil {
+		return nil, err
+	}
+	if c.Ops, err = buildOps(r.Ops); err != nil {
 		return nil, err
 	}
 	return c, nil

@@ -79,9 +79,9 @@ func TestPaneClose(t *testing.T) {
 		t.Errorf("archive の中身: %q %v", data, err)
 	}
 
-	// shell のペインは終了コマンドを飛ばす。
+	// shell のペインは終了コマンドを飛ばす。前の呼び出しがメモを移したペインへの呼び直しは note_archived: true（Issue #180 仕様 8）。
 	res = h.Ops().Map("pane_close", map[string]any{"pane": id})
-	if res["ok"] != true || res["note_archived"] != false || !reflect.DeepEqual(res["steps"], []any{"cd ~", "clear", "title"}) {
+	if res["ok"] != true || res["note_archived"] != true || !reflect.DeepEqual(res["steps"], []any{"cd ~", "clear", "title"}) {
 		t.Errorf("shell への pane_close = %v", res)
 	}
 }

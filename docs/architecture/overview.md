@@ -20,7 +20,7 @@ graph TD
         AUTH["認証ミドルウェア（Bearer・窓口スコープ・監査ログ）"]
         MCPR["MCP サーバー /report"]
         MCPO["MCP サーバー /ops"]
-        TOOLS["ツール層（20 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
+        TOOLS["ツール層（24 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
         DOM["ドメイン層（ペイン台帳・状態判定・メモ・指示組み立て・レンダラ・安全ポリシー）"]
         AD["アダプタ層（omp / claude / codex）"]
         INF["インフラ層（tmux クライアント・/proc リーダー・ファイルストア・クロック）"]
@@ -289,3 +289,9 @@ flowchart TD
 | 1.46 | 2026-11-22 | decisions.md P-122（`report_dir` の起動時検査：自分の uid 所有・リンクでない・0700、親フォルダも根へ向かって検査。検査する理由と見ない範囲）。deployment.md の設定表と config.toml.example の `report_dir` にも検査を追記 | Issue #128・#137・#140 |
 | 1.47 | 2026-11-22 | decisions.md P-122：親フォルダのグループ書き込みは gid == uid（自分専用グループ）のときだけ許し、gid != uid の 0775 は拒否のまま・エラーに直し方を出す（Issue #143）。P-123（`report_dir` は `/tmp/swarm-console` の下だけ。NFR-SEC-14。Issue #136）を追加。NFR-SEC-20・NFR-AVL-11・NFR-TEST-20 を要件に追加したので、P-122 に要件 ID を足す（Issue #144）。deployment.md の `report_dir` の行も合わせる | Issue #136・#143・#144 |
 | 1.48 | 2026-11-27 | decisions.md P-22・P-116・P-120 と agent-patterns.md を実機の結果に更新：Claude Code（2.1.332）の作業中（ステータス行の `esc to interrupt`。スピナー行は考え中だけ）・許可確認（4 択）・質問（数字キー `2` だけで確定）、Codex（0.172.0）のファイル編集の承認カード（3 択）・`/quit`・`--model=` を、推定・未確認から確認済みにした。確認していないこと（bypass・auto・plan でのステータス行、Claude の許可確認と `Type something.` の行での数字キー）は未確認のまま | Issue #154・#155 |
+| 1.49 | 2026-11-29 | decisions.md：P-18 に補足（`inherit_common = false` の profile は共通を付けない）、P-30 に `## 要点` のパースも `O_NOFOLLOW` と追記、P-124（`merge` profile・`inherit_common`・必須条件の判定基準・自由文 `dispatch` のガード）、P-125（最終報告の `## 要点` と `summary`）を追加 | Issue #175・#176 |
+| 1.50 | 2026-11-29 | decisions.md に P-126（`dispatch_task` と順番待ち。`skill`→`profile`、`command` の組み立て、空きペインの選び方、重複、`failed` の保持。NFR-SEC-7 は変えない）・P-127（空き→予約中→作業中の 1 つのロック、`dispatch` との共通化、受理後の重複キーの保持の解釈）を追加。ツール層は 24 ツール。deployment.md のデータに `queue.json` | Issue #177 |
+| 1.51 | 2026-11-29 | decisions.md に P-128（順番待ちの自動消化・`accepted: false` の再送・再起動時の `starting`・`queue.started`／`queue.failed` を `pane.idle_report`・`pane.asking` と同じ送信の道に載せる決定と、載せる項目）を追加。ツール数・ツール層の構成は変えない | Issue #177 |
+| 1.52 | 2026-11-29 | decisions.md に P-129（完了したペインの自動クローズ。対象は `dispatch_task` が受理したペインだけ。4 条件の判定の信号、`closable` の持ち方、控え（`archive/`）・失敗の扱い・`queue.closed`（別イベント）の理由）を追加。ツール数・ツール層の構成は変えない。NFR-SEC-7・NFR-SEC-14 の範囲は変えない | Issue #177 |
+| 1.53 | 2026-12-03 | decisions.md に P-131（自動クローズの条件を状態行・入力待ち 2 回・ジョブ行に置き換え、`dispatch` も対象・`autoclose`・`[autoclose]`、通知は `pane.idle_report` 1 件、`pane_close` の呼び直しの `note_archived`。Issue #180）。P-103・P-129 に置き換えの注記 |
+| 1.54 | 2026-12-04 | decisions.md に P-132（手で流した `dispatch` は自動クローズしない・`[ops] manual_dispatch_clients` で `dispatch` を呼べるクライアントを限る（既定は全員許可＋起動時 WARN）・受理の経路の印 `accepted_via`。P-131 の「`dispatch` の受理も対象」を置き換え）。deployment.md の設定表に `[ops]` | Issue #180 の追加 |

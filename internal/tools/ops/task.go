@@ -1,0 +1,186 @@
+package ops
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/auth"
+	"github.com/ousiassllc/swarm-console/internal/notes"
+	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/render"
+	"github.com/ousiassllc/swarm-console/internal/session"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
+)
+
+// taskJSON は dispatch_task の応答。順番待ちに入れたときは queue_id・state: waiting・position だけ。
+// 空きペインへ流したときは、dispatch と同じ項目（state はペインの状態）に queue_id と pane を足す。
+// 受理されなかった・送れなかったときは state: failed（queue_id は failed として残る）。
+type taskJSON struct {
+	OK        bool   `json:"ok"`
+	QueueID   string `json:"queue_id"`
+	State     string `json:"state"`
+	Position  int    `json:"position,omitempty"`
+	Pane      string `json:"pane,omitempty"`
+	Accepted  *bool  `json:"accepted,omitempty"`
+	Started   *bool  `json:"started,omitempty"`
+	Sent      string `json:"sent,omitempty"`
+	NoteSaved *bool  `json:"note_saved,omitempty"`
+	// 以下は shell から model・thinking を指定して起動したときだけ出す（dispatch と同じ）。
+	Model        string `json:"model,omitempty"`
+	Thinking     string `json:"thinking,omitempty"`
+	StartCommand string `json:"start_command,omitempty"`
+}
+
+func (e *env) dispatchTaskTool() toolkit.Tool {
+	return toolkit.Tool{
+		Name:        "dispatch_task",
+		Description: descDispatchTask,
+		Scope:       toolkit.ScopeOps,
+		Schema: toolkit.Object([]string{"repo", "skill", "agent", "cwd"}, toolkit.Props{
+			"session":   toolkit.SessionProp(),
+			"repo":      toolkit.StrProp("リポジトリ（owner/name）"),
+			"base":      toolkit.StrProp("ベースブランチ（任意。command に --base <base> として付く。merge-closeout には付けない）"),
+			"skill":     toolkit.StrProp("使うスキル。issue-sweep・bug-fix-wt・merge-closeout・調査系 16 個（code-review・doc-drift・spec-audit・atomic-review・halt-review・design-review の系列）だけ。pr-merge・merge-chain・未知はエラー"),
+			"issues":    map[string]any{"type": "array", "description": "対応する Issue 番号の配列（merge-closeout 以外。issue-sweep・bug-fix-wt は 1 件以上）", "items": map[string]any{"type": "integer", "minimum": 1}},
+			"comment":   toolkit.StrProp("そのほかのコメント。そのまま末尾の追加条件（1 行ごとに 1 条件）になる。先頭に並べた値なしのフラグ（--single-pr など。8 個まで）は command にも付く。--base（--base=）はどこに書いても invalid_args（base 引数を使う）。wait の判定には使わない"),
+			"agent":     toolkit.EnumProp("エージェント", agent.Builtin()...),
+			"cwd":       toolkit.StrProp("作業フォルダの絶対パス（必須。リポジトリ直下。許可されたフォルダの下の既存ディレクトリ。worktree はサーバーでは作らない。idle のペインは、いまの作業フォルダがこれと同じときだけ使う）"),
+			"title":     toolkit.StrProp("タイトル（80 字まで、制御文字なし）。省略すると {リポ名} {skill} {PR #n または #issues}"),
+			"model":     toolkit.StrProp(modelPropDesc + "。omp のとき省略すると anthropic/claude-sonnet-5-5"),
+			"thinking":  toolkit.StrProp(thinkingPropDesc + "。omp のとき省略すると high"),
+			"wait":      toolkit.BoolProp("空きペインが無いとき、true（既定）なら順番待ちに入れる。false ならすぐ no_free_pane（キューに残さない）"),
+			"pr":        map[string]any{"type": "integer", "description": "PR 番号（merge-closeout のとき必須）", "minimum": 1},
+			"head":      toolkit.StrProp("PR の head の 40 桁の完全 SHA（小文字。merge-closeout のとき必須。短い SHA はエラー）"),
+			"close":     toolkit.StrProp("close する Issue 番号（文字列だけ。例 \"#120 #121\"。merge-closeout のとき任意。省略・空文字は 1 件も close しない）"),
+			"yes":       toolkit.BoolProp("true なら command に --yes を付ける（merge-closeout のとき任意）"),
+			"autoclose": toolkit.BoolProp(autoclosePropDesc),
+		}),
+		Handler: e.dispatchTask,
+	}
+}
+
+// dispatchTask は Issue #177 の dispatch_task。引数・指示文・cwd をすべて検証してから Scheduler に渡す（送れない依頼を乗せない）。
+// 空きがあれば予約して送り（送信はロックの外）、無ければ順番待ちに入れる。
+func (e *env) dispatchTask(ctx context.Context, c auth.Client, raw json.RawMessage) (toolkit.Result, error) {
+	var a taskArgs
+	if err := toolkit.DecodeArgs(raw, &a); err != nil {
+		return toolkit.Result{}, err
+	}
+	sess, err := session.Pick(e.Allowed(c), e.Cfg.Sessions, a.Session)
+	if err != nil {
+		return toolkit.Result{}, err
+	}
+	entry, err := e.buildTaskEntry(&a, sess)
+	if err != nil {
+		return toolkit.Result{}, err
+	}
+	if _, err := e.renderEntry(&entry, "T1"); err != nil { // 指示文を組めること（8000 字・制御文字）を、キューに入れる前に確かめる
+		return toolkit.Result{}, err
+	}
+	sub, err := e.Queue.Submit(ctx, entry, a.Wait == nil || *a.Wait)
+	if err != nil {
+		return toolkit.Result{}, err
+	}
+	if sub.Claim == nil {
+		return toolkit.MarshalResult(taskJSON{OK: true, QueueID: sub.Entry.ID, State: string(queue.StateWaiting), Position: sub.Position})
+	}
+	var sent sentTask
+	accepted, err := e.Queue.Run(ctx, *sub.Claim, func(ctx context.Context, cl queue.Claim) (bool, error) {
+		var err error
+		sent, err = e.sendTask(ctx, cl)
+		return sent.res.Accepted, err
+	}, queue.ClosePane(e.Ops))
+	if err != nil {
+		return toolkit.Result{}, withQueueID(err, sub.Entry.ID)
+	}
+	return toolkit.MarshalResult(sent.json(sub.Entry.ID, sub.Claim.Ref.Pos, accepted))
+}
+
+// withQueueID は err の details に queue_id を足す（failed になった依頼を後から queue_get で見られるように）。
+func withQueueID(err error, id string) error {
+	ae := apperr.As(err)
+	if ae.Details == nil {
+		ae.Details = map[string]any{}
+	}
+	ae.Details["queue_id"] = id
+	return ae
+}
+
+// renderEntry は en の指示文を pos のペイン向けに組み立てて検証する（既存の dispatch と同じ render.Dispatch・CheckText）。
+func (e *env) renderEntry(en *queue.Entry, pos string) (string, error) {
+	text, err := render.Dispatch(render.DispatchInput{
+		Command: en.Command, Task: en.Task, Profile: en.Profile, ExtraRules: en.ExtraRules,
+		Profiles: *e.Profiles, ReportDir: e.Cfg.ReportDir, Pos: pos,
+	})
+	if err != nil {
+		return "", apperr.As(err)
+	}
+	if err := e.Safety.CheckText(text); err != nil {
+		return "", apperr.As(err)
+	}
+	return text, nil
+}
+
+// TaskSender は順番待ちの自動消化（queue.Runner）が使う、予約済みの 1 件を送る処理。dispatch_task の直接の送信と同じ sendTask を使う。
+func TaskSender(e *toolkit.Env) queue.SendFunc {
+	h := &env{e}
+	return func(ctx context.Context, cl queue.Claim) (bool, error) {
+		sent, err := h.sendTask(ctx, cl)
+		return sent.res.Accepted, err
+	}
+}
+
+// sentTask は 1 回送った結果。
+type sentTask struct {
+	res       pane.DispatchResult
+	text      string
+	noteSaved bool
+	opts      agent.StartOptions
+}
+
+// sendTask は予約済みの 1 件を、既存の dispatch と同じ経路（Ops.Dispatch）で送る。ロックは持たない。
+// shell のペインへは cwd・title・model・thinking で起動してから送り、idle のペインへはそのまま送る
+// （起動済みのペインに起動時の指定は効かないので、idle には model・thinking を渡さない）。
+// メモは送信後に保存する（P-23。既存の dispatch と同じ）。
+func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
+	var out sentTask
+	en := &cl.Entry
+	text, err := e.renderEntry(en, cl.Ref.Pos)
+	if err != nil {
+		return out, err
+	}
+	out.text = text
+	args := pane.DispatchArgs{Agent: en.Agent, Text: text, Cwd: en.Cwd, Title: en.Title}
+	if cl.PaneState == agent.StateShell {
+		args.Start = agent.StartOptions{Model: en.Model, Thinking: en.Thinking}
+	}
+	out.opts = args.Start
+	if out.res, err = e.Ops.Dispatch(ctx, cl.Ref, args); err != nil {
+		return out, apperr.As(err)
+	}
+	if out.res.Sent {
+		out.noteSaved = e.saveNote(ctx, cl.Ref.ID, startNote(en.Note, args.Start))
+	}
+	if out.res.Accepted {
+		e.markAccepted(ctx, cl.Ref.ID, notes.AcceptedViaTask)
+	}
+	return out, nil
+}
+
+func (s *sentTask) json(id, pos string, accepted bool) taskJSON {
+	state := string(s.res.State)
+	if !accepted {
+		state = string(queue.StateFailed)
+	}
+	out := taskJSON{OK: s.res.OK, QueueID: id, State: state, Pane: pos, Accepted: &accepted, Started: &s.res.Started}
+	if s.res.Sent {
+		out.Sent, out.NoteSaved = s.text, &s.noteSaved
+	}
+	if s.res.StartCommand != "" {
+		out.Model, out.Thinking, out.StartCommand = s.opts.Model, s.opts.Thinking, s.res.StartCommand
+	}
+	return out
+}

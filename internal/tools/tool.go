@@ -1,9 +1,11 @@
-// Package tools は MCP ツール 20 個のハンドラ（引数検証・pane の解決・エラーコードへの変換）を組み立てる。
+// Package tools は MCP ツール 24 個のハンドラ（引数検証・pane の解決・エラーコードへの変換）を組み立てる。
 // ハンドラは view（見る）と ops（操作）に、共有の部品は toolkit にある。
 // MCP の型には依存せず、mcpapi が toolkit.Tool を SDK のサーバーへ登録する（コンポーネント設計 §5.3）。
 package tools
 
 import (
+	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -43,3 +45,6 @@ func (r *Registry) Lookup(endpoint, name string) (toolkit.Tool, bool) {
 	}
 	return r.all[i], true
 }
+
+// TaskSender は順番待ちの自動消化（queue.Runner）が予約済みの 1 件を送る処理。dispatch_task の直接の送信と同じ経路。
+func (r *Registry) TaskSender() queue.SendFunc { return ops.TaskSender(r.env) }

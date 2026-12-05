@@ -12,8 +12,9 @@
 | バイナリ | `~/bin/swarm-console/swarm-console`（GitHub Releases から。最初の導入は `make install`。Releases への掲載は main の CI 成功ごとに自動。`serve` が自分で入れ替える。`update_auto = false` のときは手で入れ替え）。同じフォルダに `swarm-console.new`・`.old`・`.update-pending`・`.update-failed` が一時的にできる（ER §8） |
 | 設定 | `~/.config/swarm-console/`：`config.toml`・`profiles.toml`・`tokens.toml`（600）・`tokens.toml.lock`（600・中身なし・ロック専用。`token add` などが書く前に作る。ER のファイル一覧）・`templates/`（任意） |
 | データ | `~/.local/share/swarm-console/notes.json`（600） |
+| 順番待ち | `~/.local/share/swarm-console/queue.json`（600。`dispatch_task` の待ち。ER §10。FR-DIS-14・15） |
 | 通知の台帳 | `~/.local/share/swarm-console/webhook-state.json`（600。`[webhook] url` を書いたときだけできる。FR-STATE-2・9〜11） |
-| 最終報告 | `/tmp/swarm-console/reports/<位置>.md`（エージェントが書く）、`archive/`（サーバーが移す） |
+| 最終報告 | `/tmp/swarm-console/reports/<位置>.md`（エージェントが書く）、`archive/`（サーバーが移す。自動クローズは閉じる前に、最終報告のコピーとメモの書き出しもここへ置く） |
 | 待ち受け | `config.toml` の `listen_addr`（example-host の tailnet IP:48120） |
 | 常駐 | systemd ユーザーサービス `swarm-console.service` |
 | クライアント | クライアント環境：`sc.sh <tool> '<json>'`（SOCKS5 localhost:<port> 経由の curl、既定 `/ops`）。パソコンの AI ツールは MCP 設定に URL とトークンを入れる |
@@ -72,5 +73,7 @@ WantedBy=default.target
 | `usage_interval` | `5m`（1m 以上） | 使用状況の取得の間隔 |
 | `update_auto` | `true` | 新しい版を見つけたら `serve` が自分で入れ替える（FR-UPD-19。`update_check = false` なら無効） |
 | `[webhook]`・`[webhook.sessions."<名>"]` | なし（オフ） | ペインが `working` → `idle` になり最終報告が書けた回ごと（`pane.idle_report`。FR-STATE-1〜7）と、ペインが `asking`（質問で止まっている）になった回ごと（`pane.asking`。本文は `event`・`event_id`・`session`・`pane`・`pane_id`・`title`・`question`・`state_changed_at`。FR-STATE-9〜11）に 1 件、そのセッションの送り先（セッションの表の `url`、無ければ `[webhook] url`。FR-STATE-8）へ POST する（止まったときだけ再起動後に同じ件を送り直す。受け手は `event_id` で重複を捨てる）。`url`（空ならオフ）・`secret`・`token`・`max_attempts`（`5`、1〜10）・`retry_interval`（`30s`、1s〜1h）・`timeout`（`10s`、1s〜1m） |
+| `[autoclose]` | なし（外さない） | `exclude_sessions`（セッション名の配列）・`exclude_panes`（`"<セッション>:<位置>"` の配列）。自動クローズの対象から外す（Issue #180。FR-DIS-20） |
+| `[ops]` | `manual_dispatch_clients` はなし（全員に許す。起動時に WARN を 1 回出す） | `manual_dispatch_clients`（`tokens.toml` の `name` の配列）。ここにないクライアントは `dispatch`（手動の投入）を呼べない（`manual_dispatch_forbidden`）。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる（Issue #180。FR-DIS-23。P-132）。`autoclose_hold_limit`（既定 `5m`。下限 `30s`。置いた `pane.idle_report` を自動クローズが決めるのを待つ上限） |
 | `[pane_names]` | なし | 位置の固定名 |
 | `[agents.<name>]` | 組み込み | アダプタの上書き（コマンド・正規表現・認証ファイル） |

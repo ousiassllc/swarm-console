@@ -25,6 +25,9 @@ type Store interface {
 	// 未知キー・型違い・updated_at・log・上限超過は invalid_args、秘密に見える値は secret_detected
 	// （details.field に項目名だけ。書き込みは全体拒否）。更新後のメモ全体を返す。
 	Set(ctx context.Context, paneID string, set map[string]json.RawMessage) (*Note, error)
+	// MarkAccepted はペインのメモの accepted_via を via（AcceptedViaTask | AcceptedViaManual）にする。サーバーが投入を受理したときだけ呼ぶ
+	// （note_set では書けない項目）。メモが無ければ作る。ほかの値は invalid_args。
+	MarkAccepted(ctx context.Context, paneID, via string) error
 	// Log は時刻つき 1 行を足し、直近 50 行を残す。1 行 500 字・改行不可・秘密拒否。ログ行数を返す。メモが無くても作る。
 	Log(ctx context.Context, paneID, text string) (int, error)
 	// Archive は現行メモを履歴へ移す（履歴 500 件、新しい順）。メモが無ければ false。

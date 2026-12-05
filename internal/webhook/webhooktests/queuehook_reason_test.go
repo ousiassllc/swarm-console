@@ -1,0 +1,86 @@
+package webhooktests
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/reportsummary"
+	"github.com/ousiassllc/swarm-console/internal/webhook/queuehook"
+)
+
+// N1: 決める前に対象から外れた（superseded）通知は、状態（status・summary.status）を superseded にして完了と読めないようにし、
+// 置いたときの要点は held_summary に分ける。ほかの通知には held_summary を付けない。
+func TestAutoCloseSupersededIdleReportDoesNotReadAsDone(t *testing.T) {
+	r := newReceiver(t, "KEY-QS-0000", "TOK-QS-0000")
+	g := newRig(t, r.target(3))
+	sink := queuehook.New(g.n, nil)
+	rep := queueReport(queueID("5"))
+	held := rep.Summary
+	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive = false, queue.CloseSuperseded, "", ""
+	rep.Summary, rep.HeldSummary = reportsummary.Summary{OK: true, Status: queue.CloseSuperseded}, &held
+	sink.IdleReport(rep)
+	hits := waitHits(t, r, 1)
+	g.drain()
+	var m map[string]any
+	if err := json.Unmarshal(hits[0].body, &m); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := m["summary"].(map[string]any)
+	hs, _ := m["held_summary"].(map[string]any)
+	if m["close_reason"] != "superseded" || m["closed"] != false || m["status"] != "superseded" || sum["status"] != "superseded" || sum["what_done"] != "" || sum["result"] != "" {
+		t.Errorf("status・summary が完了と読める・違う: %v", m)
+	}
+	if hs["status"] != "完了" || hs["result"] != "PR #1" || hs["what_done"] != "実装" {
+		t.Errorf("held_summary = %v", m["held_summary"])
+	}
+}
+
+// N2: wait_timeout の通知を出したあと、自動クローズが決めた通知は、受け手が捨てないよう別の event_id で届く（どちらも 1 回ずつ。再度入れても増えない）。
+func TestAutoCloseReportAfterWaitTimeoutHasOwnEventID(t *testing.T) {
+	r := newReceiver(t, "KEY-QW-0000", "TOK-QW-0000")
+	g := newRig(t, r.target(3))
+	sink := queuehook.New(g.n, nil)
+	timeout := queueReport(queueID("6"))
+	timeout.Closed, timeout.CloseReason, timeout.ReportArchive, timeout.NoteArchive = false, queue.CloseWaitTimeout, "", ""
+	closed := queueReport(queueID("6"))
+	closed.AfterTimeout = true
+	for range 2 {
+		sink.IdleReport(timeout)
+		sink.IdleReport(closed)
+	}
+	hits := waitHits(t, r, 2)
+	g.drain()
+	if got := len(r.received()); got != 2 {
+		t.Fatalf("POST = %d, want 2", got)
+	}
+	ids := map[string]string{}
+	for _, h := range hits {
+		var m map[string]any
+		if err := json.Unmarshal(h.body, &m); err != nil {
+			t.Fatal(err)
+		}
+		ids[m["close_reason"].(string)] = m["event_id"].(string)
+	}
+	if ids["wait_timeout"] == "" || ids["done"] == "" || ids["wait_timeout"] == ids["done"] {
+		t.Errorf("event_id = %v", ids)
+	}
+	// wait_timeout の event_id は、続きが無いときの通知と同じ値のまま（出し直して二重に出さない）。
+	if plain := queueReport(queueID("6")); queuehookEventID(t, plain) != ids["wait_timeout"] {
+		t.Errorf("wait_timeout の event_id が変わった: %v", ids)
+	}
+}
+
+func queuehookEventID(t *testing.T, r queue.Report) string {
+	t.Helper()
+	rr := newReceiver(t, "KEY-QE-0000", "TOK-QE-0000")
+	g := newRig(t, rr.target(3))
+	queuehook.New(g.n, nil).IdleReport(r)
+	hits := waitHits(t, rr, 1)
+	g.drain()
+	var m map[string]any
+	if err := json.Unmarshal(hits[0].body, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m["event_id"].(string)
+}

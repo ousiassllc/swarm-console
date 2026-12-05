@@ -159,15 +159,40 @@ flowchart TD
 
 | ID | 要件 |
 |----|------|
-| FR-DIS-1 | 引数：`session`（任意。許可が 1 つなら省略可。FR-SESS-5）、`pane`、`agent`、`cwd`、`title`、`command`（1 行目のスラッシュコマンド）、`task`（本文）、`profile`（`sweep`・`fix`・`investigate`）、`extra_rules`（追加の条件）、`note`（メモ。一緒に保存する）。`pane` は決めたセッションの中で解決する（FR-SESS-6）。`{report_path}` のファイル名は全体の位置から付ける（FR-SESS-7） |
-| FR-DIS-2 | 指示文は `command` ＋ `task` ＋ 条件（共通の条件 → プロファイル固有の条件 → `extra_rules`）の決まった形に組み立てる（API 仕様 §5.6）。`task` と `extra_rules` 以外にサーバーが足すのは、固定の見出しとプロファイルの条件文だけ。人の名前・経緯は足さない |
-| FR-DIS-3 | 条件のひな形は `profiles.toml` に置く。初期値は元の omp-dispatch の条件そのまま（下表） |
+| FR-DIS-1 | 引数：`session`（任意。許可が 1 つなら省略可。FR-SESS-5）、`pane`、`agent`、`cwd`、`title`、`command`（1 行目のスラッシュコマンド）、`task`（本文）、`profile`（`sweep`・`fix`・`investigate`・`merge`。マージを頼めるのは `merge` だけ。FR-DIS-10）、`extra_rules`（追加の条件）、`note`（メモ。一緒に保存する）。`pane` を呼び出し側が決めない短い入り口は `dispatch_task`（FR-DIS-11〜15）。`pane` は決めたセッションの中で解決する（FR-SESS-6）。`{report_path}` のファイル名は全体の位置から付ける（FR-SESS-7） |
+| FR-DIS-2 | 指示文は `command` ＋ `task` ＋ 条件（共通の条件 → プロファイル固有の条件 → `extra_rules`。`inherit_common = false` のプロファイルは共通の条件を付けず、プロファイル固有の条件 → `extra_rules`。FR-DIS-3）の決まった形に組み立てる（API 仕様 §5.6）。`task` と `extra_rules` 以外にサーバーが足すのは、固定の見出しとプロファイルの条件文だけ。人の名前・経緯は足さない |
+| FR-DIS-3 | 条件のひな形は `profiles.toml` に置く。初期値は元の omp-dispatch の条件そのまま（下表。§7.1。最終報告の行だけ Issue #176 で `## 要点` ブロックの指定に変えた）。`[profile.<name>]` の `inherit_common`（bool、既定 `true`）が `false` のプロファイルは、共通の条件を付けず、そのプロファイルの `rules` だけを条件にする（Issue #175）。bool 以外・未知のキーは起動時エラー。`inherit_common = false` のプロファイル（`merge` を含む）は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と `## 要点` ブロックの指定。キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無ければ起動時エラー（判定基準は [ER §6](../architecture/er-config.md#6-profilestoml)）。`merge` は組み込みで持ち、必須のプロファイルにはしない（`profiles.toml` に無ければ組み込みを使う） |
 | FR-DIS-4 | ペインが `shell` なら `pane_start` してから送り、`idle` ならそのまま送る。`working`・`asking` ほかは拒否（何も送らない） |
 | FR-DIS-5 | 返り値は送った指示文の全文と、受け付けたか。同じ引数なら、どのクライアントから送っても、ペインに入る指示文は同じ |
 | FR-DIS-6 | `note` は送信後に `note_set` と同じ検証・マージ規則で保存する（P-23）。保存したかを返り値の `note_saved` に入れる |
 | FR-DIS-7 | 送信前に、そのペインの古い最終報告ファイルをアーカイブへ移す（P-11） |
 | FR-DIS-8 | 組み立てた指示文は 8000 字以内（超えたら `text_too_long`、何も送らない） |
-| FR-DIS-9 | 作業中のペインに足す指示（`send_text` の `task`＋`profile`＋`extra_rules`。FR-O2）は、FR-DIS-2 と同じ組み立て（同じ条件・同じ順・同じ `{report_path}` の置換・同じ 8000 字の上限）で、見出しだけ「## やること」の代わりに「## 追加の指示（いまの作業への追記。条件は dispatch で渡したものと同じ）」にする。`command` は取らない。組み立て後の全文を返す（FR-DIS-5 と同じ。Issue #120） |
+| FR-DIS-9 | 作業中のペインに足す指示（`send_text` の `task`＋`profile`＋`extra_rules`。FR-O2）は、FR-DIS-2 と同じ組み立て（同じ条件・同じ順・同じ `{report_path}` の置換・同じ 8000 字の上限）で、見出しだけ「## やること」の代わりに「## 追加の指示（いまの作業への追記。条件は dispatch で渡したものと同じ）」にする。`command` は取らない。組み立て後の全文を返す（FR-DIS-5 と同じ。Issue #120）。`profile: merge` は受け付けず `invalid_args`（マージを頼めるのは `dispatch` と `dispatch_task` だけ。Issue #175） |
+| FR-DIS-10 | マージは `profile: merge` だけで頼める。自由文の `dispatch` で、`profile` が `merge` 以外なのに `command` を空白で区切ったトークンのどれかが `/merge-closeout` のときは（`/issue-sweep /merge-closeout` も。`task`・`extra_rules` の本文は見ない）、何も送らず `merge_profile_required`（「マージは profile=merge で頼んでね」）にする。自動では `profile` を切り替えない。`profile: merge` のときの `command` は呼び出し側が書いたまま使う（サーバーは `/merge-closeout` を足さない。`--yes` も付けない）（Issue #175） |
+| FR-DIS-11 | `dispatch_task`（`/ops` のみ。Issue #177）は、`pane`・`profile`・`command`・`task`・`note` を手で組まずに依頼する入り口。引数：`session`（任意）、`repo`（`owner/name`）、`base`（任意）、`skill`、`issues`（整数の配列。`merge-closeout` 以外）、`comment`、`agent`、`cwd`（必須。`CheckCWD`。git は走らない）、`title`、`model`、`thinking`、`wait`（bool、既定 `true`）、`pr`・`head`・`close`・`yes`（`merge-closeout` だけ）。`skill` から `profile` を決める：`issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個（`code-review`・`code-review-en`・`code-review-git`・`code-review-git-en`・`doc-drift`・`doc-drift-en`・`doc-drift-git`・`doc-drift-git-en`・`spec-audit`・`spec-audit-en`・`spec-audit-git`・`atomic-review`・`halt-review`・`halt-review-en`・`design-review`・`design-review-en`）→`investigate`。それ以外（`pr-merge`・`merge-chain`・未知）は `invalid_args`（`details.field = "skill"`）で、勝手に `merge` にはしない。worktree・ディレクトリはサーバーでは作らない（NFR-SEC-7 のまま。`cwd` はリポジトリ直下の既存ディレクトリ） |
+| FR-DIS-12 | `dispatch_task` の組み立ては `dispatch` と同じ `render.Dispatch`（FR-DIS-2・8）。同じ `skill`＋`issues`（または `pr`）＋`comment`＋選ばれたペインなら、条件の順（共通 → profile → `extra_rules`。`merge` は共通を付けない）も全文も `dispatch` と同じ。`command` は `/<skill> #<issue>… <comment 先頭のフラグ>… [--base <base>]`（例 `/issue-sweep #172 #173 --single-pr --base main`）。`comment` の先頭に並んだ値なしのフラグ（`--` ＋小文字英数字とハイフン。8 個まで。例 `--single-pr`）だけを `command` に写し（フラグの意味はサーバーのテンプレに持たない）、`comment` は 1 行 1 条件としてそのまま `extra_rules`（末尾の追加条件）に入れる。`--base` は `base` 引数だけ（`comment` のどこに書いても、単語としての `--base`・`--base=` は `invalid_args`、`details.field = "comment"`。`--baseline` など別の語には当たらない）。`merge-closeout` は `command` を `/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]` に組む（これはスキルの呼び出しで、自動の挿入ではない。ほかの skill の `command` に `/merge-closeout` は付かず、`pr`・`head`・`close`（空文字以外）・`yes`（`true`）を渡すと `invalid_args`）。`pr`・`head` は必須で、`head` は 40 桁の小文字 hex だけ（短い SHA・大文字・桁違いは `invalid_args`）。`close` は文字列だけ（例 `"#120 #121"`）で、省略と空文字は `--close` を付けない（1 件も close しない）。配列・数値・形違いは `invalid_args`。`yes: true` で `--yes`。`task` は固定の短い 1 文（`<repo> の #<n>… を <skill> で扱う（ベース <base>）。` または `<repo> の PR #<n> をマージする。`）で、人の名前・経緯は足さない（FR-DIS-2）。`note` は `repo` と `items`（`#172`・`PR #175`）。`title` の既定は `{リポ名} {skill} {PR #n または #issues}`（例 `nefos-spec merge-closeout PR #175`。80 字を超えるときは後ろの Issue を `他 N 件` にまとめ、それでも超えるときは 80 字で切る）、`model`・`thinking` の既定は `anthropic/claude-sonnet-5-5`・`high`（`agent` が `omp` のとき。`claude`・`codex` は指定した分だけ）。引数・指示文（8000 字・制御文字）・`cwd`・メモをキューに入れる前にすべて検証し、1 つでも落ちたら何も送らず、キューにも入れない |
+| FR-DIS-13 | 空きペインは `shell` と `idle` を区別せず（`idle` は `agent` のエージェントが起動していて、いまの作業フォルダが引数の `cwd` と同じものだけ。違うペインは選ばず次の空きへ、空きが無ければ待つ。`cd` はサーバーから送らない。`shell` は `cwd` へ移って起動するので `cwd` を問わない）、指定セッションのペインを T1→T2→T3→T4→B1→B2→B3→B4 の順に見て、最初の 1 つを選ぶ（予約中・`dispatch_task` が受理して作業中のペインは除く）。空き→予約中（`starting`）→作業中は、サーバーの 1 つのロック（`queue.Scheduler`）で一度に切り替える。ロックの中は状態の切り替えと `queue.json` の書き込みだけで、tmux の操作（`Ops.Dispatch`）はロックの外で行う（予約をロック内で確定 → ロックを離して送信 → 結果をロック内で反映）。既存の `dispatch`（ペイン指定）も同じロックの対象で、指定ペインが予約中・`dispatch_task` が受理して作業中なら `invalid_state`（`details.state` は `starting` か `working`）。`dispatch` の引数・条件文面は変えない。ペインごとの操作の排他（FR-O-C1）は別にそのまま残る |
+| FR-DIS-14 | 空きが無いとき、`wait`（既定 `true`）なら `waiting` で順番待ちに入れる（件数の上限・期限なし。空くまで待つ）。`wait: false` ならすぐ `no_free_pane`（キューに残さない）。`comment` の文面は `wait` の判定に使わない。応答はすぐ `queue_id`（`q_` ＋ 32 桁の小文字 hex。16 バイトの暗号学的乱数）を返し、空きがあって流れたときは選んだ `pane` と `sent` の全文も返す。メモは送信後に保存する（FR-DIS-6）。待ちは `~/.local/share/swarm-console/queue.json`（600）に保存し、再起動で消えない。GitHub には問い合わせない（`head` の確認は omp の `--head` に任せる）。送れなかった（`tmux_error` など。何も貼っていない）ときは、予約を解除して `failed` にする。受理されなかった（`accepted: false`）ときは、ペインを閉じて 1 回だけ再送する（FR-DIS-17） |
+| FR-DIS-15 | 一覧の `state` は `waiting`・`starting`（予約から受理まで）・`failed` だけ。受理（`accepted: true`）されたら一覧から外し、重複判定用に `repo`＋`skill`＋（`merge-closeout` は `pr`、ほかは `issues` を順序なしで正規化）だけを保持する。作業中はキューの `state` にせず、ペインの `state: working` で表す。保持は、受理したペインが `idle`・`shell` に戻る（またはペインが消える）まで（受理より前のスナップショットでは外さない）。`failed` は一覧と重複判定に 7 日残し、過ぎたら消す。同じ `repo`＋`skill`＋（`pr` または `issues`）が待ち中・`starting`・作業中・`failed`（7 日以内）にあれば、入れず `duplicate_request`（`details` に既存の `queue_id`・`state`、作業中は `pane`。`comment`・`title`・`base` が違っても同じ依頼。変えたいときは取り消してから出し直す）。`queue_list`・`queue_get`（`/report` と `/ops`。`comment` 全文は `queue_get` だけ）で見て、`queue_cancel`（`/ops` のみ）は `waiting` と `failed` を消せる（`ok: true`・`canceled: true`。消した `failed` の鍵はすぐ重複判定から外れる。消していない `failed` は 7 日残る）。`starting` と、ペインが作業中（`working`・`asking`・`stalled`）の受理済みの依頼は消さず `ok: false`・`state`・`pane`（Esc は送らない。動いている omp は止めない）。どのツールも、呼び出し元の許可セッション（FR-SESS）の依頼だけを扱う |
+| FR-DIS-16 | **順番待ちの自動消化**（Issue #177 決定事項 9。`queue.Runner`）：ペインが空いたら、待ちを作った順に流す。きっかけは、(1) スナップショットを作るたび（`pane.SnapshotObserver`。サンプラーの観測に乗る。専用のポーリングは持たない）、(2) 待ちの変化（`dispatch_task` で待ちが入った・取り消された、`failed` や `dispatch` の終了でペインの予約が解けた、送信が終わった）。きっかけごとに、まず `Current` のスナップショットで「空きペインのある待ち」があるかだけを調べ（受理済みの記録のうち、ペインが `idle`・`shell` に戻ったものはここで外れる）、あるときだけ強制再取得つきで 1 件予約して（`ClaimNext`）送る。空きペインのある待ちが無ければ何もしない（強制再取得でスナップショットが作られ直しても、きっかけの繰り返しにならない）。同じセッション・同じエージェントの待ちは作った順（空きが 1 つなら先頭の 1 件。あとの待ちが追い越さない）。予約は FR-DIS-13 の 1 つのロックで 1 件ずつ確定するので、`dispatch_task`・ランナー・`dispatch` のどれが同時に取りに来ても、同じペインに 2 つの依頼は走らない。送信は予約した 1 件ずつ別の goroutine でロックの外で行い、終わったら次の待ちを流す。起動時にも 1 回回して、永続化された待ちを流す（前回から残った `starting` の整理（FR-DIS-18）が先）。`serve` を止めるときは新しく流すのをやめ、送信中の依頼の終了を待ってから終わる（中断しない。goroutine を残さない）。GitHub には問い合わせない。`[webhook]` が無効でも動く |
+| FR-DIS-17 | **`accepted: false` の再送**（Issue #177 決定事項 8）：いま流している依頼（`dispatch_task` が直接流した件も、順番待ちの先頭から流した件も）が受理されなかった（`accepted: false`。FR-O6 の確認で `working` にならなかった）ときは、そのペインを `pane_close` と同じ経路（`queue.ClosePane` → `Ops.Close`。終了コマンド・`cd ~`・`clear`。git は使わない。worktree とブランチは残す。自動クローズ（決定事項 7）も同じ関数を使う）で閉じ、`shell` から（`model`・`thinking` も効く）**1 回だけ**自動で再送する（`queue.MaxResends`）。再送の回数は閉じる前に `queue.json` の `resends` へ書き、再起動でも戻らない。再送が受理されたら作業中（`failed` にならず、`queue.started` も増やさない）。再送も受理されない（`not_accepted`）・ペインを閉じられない（`close_failed`）・送れない（そのエラーコード）ときは、その依頼を `failed` にしてペインの予約を解き（空きに戻る）、次の待ちを流す。同じ依頼を待ちに並べ直さない。閉じようとしたらペインがもう `working`・`asking`・`stalled` だったとき（受理の表示が遅れていただけ。FR-STATE-12）は、重ねて送らず受理として扱う。送信のエラー（`tmux_error` など。何も貼っていない）は再送せずに `failed`。送り始める前に `sending_at` を `queue.json` へ書き、書けなければ送らず `waiting` に戻す |
+| FR-DIS-18 | **再起動時の `starting`**（二重に送らないことを最優先にし、観測できたことだけで決める。投機的に再送しない。P-128）：前回から `starting` のまま残った依頼を、起動時に 1 度だけ（`Scheduler.Reconcile`）整理する。(1) `sending_at` が無い（予約しただけで、何も送っていない）→ `waiting` に戻す。(2) `sending_at` があり、そのペインが作業中（`working`・`asking`・`stalled`）→ 受理済みとして一覧から外し、重複判定の記録を残す（再送しない）。(3) それ以外（`idle`・`shell`・`unknown`・ペインが無い。貼ったかどうか確かめられない）→ `failed`（`reason: interrupted`）にしてペインを空きに戻し、`queue.failed` を出す（再送しない）。スナップショットを取れなければ `starting` のまま、次のきっかけで試す。再起動のあとに予約した依頼には触れない |
+| FR-DIS-19 | **イベント**（Issue #177 決定事項 18）：流れ始め（ペインを予約して送り始めたとき。空きがあって `dispatch_task` が直接流したときも、ランナーが待ちを流したときも。再送では増やさない）に `queue.started`、`failed` になったときに `queue.failed` を出す。どちらも `queue_id` と `pane` を持つ。ログ（`queue.started`・`queue.failed`。`queue_id`・`pane`・`failed` は理由コード）には常に出し、`[webhook]` を設定していれば `pane.idle_report`・`pane.asking` と同じ送信の道（台帳の outbox・署名・再送。FR-STATE-14）にも載せる。本文は `queue_id`・`pane`・`repo`・`skill`・`issues` か `pr`・`title`・理由コードだけで、`comment`・`task`・`note`・最終報告・`head`・`cwd` は載せない（NFR-SEC-18）。`[webhook]` が無効でも、キューは動く（ログだけ） |
+| FR-DIS-20 | **自動クローズの対象と閉じる条件**（Issue #177 決定事項 7・Issue #180 仕様 1・2・5・6。`queue.Closer`。P-129・P-131・P-132）：**対象は `dispatch_task` が受理して投入したペインだけ**（`accepted: true` になったペイン。手で流した `dispatch` が受理したペインは対象にせず、`queue.json` の `active`・`closable` にも入れない。`dispatch` の受理は、そのペインの前の対象があれば外すだけ。利用者が自分で開いているペイン・受理のあとに別のエージェントへ起動し直したペインも対象にしない。Issue #180 の追加。P-132）。`dispatch_task` の `autoclose`（既定 `true`）が `false` の依頼と、`config.toml` の `[autoclose]`（`exclude_sessions`・`exclude_panes`。ペインの名前はコードに書かず設定で外す）に当たるペインも対象にしない。受理したペインが `idle` に戻ると対象（`queue.json` の `closable`）に移る。対象のペインが `working`・`asking`・`stalled` になったら外す（次に受理されるまで戻らない）。閉じるのは、下の表の 4 条件をすべて満たすときだけ。待てば満たすかもしれない間（最終報告がまだ・ジョブ行がある・2 回目の入力待ちがまだ）は決めずに 15 秒ごとに確かめ直し、状態行が「完了」でないと分かったら閉じないと決める |
+| FR-DIS-21 | **閉じる順番**（Issue #180 仕様 3）：(1) 最終報告を `<report_dir>/archive/<位置>-<unix 秒>.md` へ**コピー**（元は残る）→ (2) そのペインのメモ（`notes.json` の現行メモ）を同じ名前の `.note.json` に書き出す → (3) 両方そろったのを確かめる（メモがあるのに `.note.json` が無ければ失敗）→ (4) `pane_close` と同じ経路（`queue.ClosePane` → `Ops.Close`。終了コマンド・`cd ~`・`clear`。git は使わない。worktree とブランチは残す）で閉じる。`<位置>`・`<unix 秒>` は `pane_close`・`dispatch` が古い最終報告を移す `archive/` と同じ規則（P-11）。パスはサーバーが組み立てたものだけ。`archive/` は 0700、ファイルは 0600。コピー元は `O_NOFOLLOW` で開いて通常ファイルだけを読み、コピー先は `O_EXCL` で新しく作り、同じ名前があれば `-1`… の別名にする。閉じている間はペインを予約し（`dispatch` は `invalid_state`・`details.state: "closing"`）、閉じたら空きになって順番待ちが流れる |
+| FR-DIS-22 | **失敗と通知**（Issue #180 仕様 3・4・7）：(1)〜(4) のどれかが失敗したら閉じず、試し直さない。ログ（`自動クローズできませんでした`。`reason`・`code`）とペインのメモのログ（固定の文。`archive_report_failed`・`archive_note_failed`・`close_failed` の語だけで、パスや本文は書かない）に残す。(4) が失敗したら (1)(2) の控えを消す。取り直したらペインが作業中だった（`invalid_state`）ときは失敗にせず、入力待ちを数え直す。**通知は 1 本**：閉じるかどうかを決めたあとに `pane.idle_report` を 1 回だけ出す（`closed`・`close_reason`・`status`・`summary`・控えのパス。FR-STATE-16。`queue.closed` は無い）。状態が「判断待ち」「失敗」・状態行が無いときは開けたまま、閉じない通知だけを出す。webhook が置いた通知は、決める前に対象から外れた（次の受理・`dispatch` の受理・`shell`・消えた・別のペイン）ら `superseded` で 1 回だけ出す（`status`・`summary.status` は `superseded` にし、置いたときの要点は `held_summary` に分ける）。ペインが作業中になっただけ（omp の再開）では出さず、対象に残して、次の入力待ちの通知をその依頼の 1 件にする。置いてから `[ops] autoclose_hold_limit`（既定 5 分。作業中の間は数えず、入力待ちに戻ったら数え直す）たっても決まらなければ `wait_timeout` で出すが、対象からは外さず、閉じてよくなれば閉じて、その通知を別の `event_id` で出す（置いた通知は `queue.json` に残すので再起動でも消えない・二重に出ない） |
+| FR-DIS-23 | **`dispatch`（手動の投入）の制限と、受理の経路の印**（Issue #180 の追加。P-132）：(1) `dispatch` に `autoclose` 引数は無い。渡すと（`true`・`false` のどちらでも）`invalid_args`（`details.field: "autoclose"`）で、何も送らない。(2) `config.toml` の `[ops]` `manual_dispatch_clients`（`tokens.toml` の `name` と同じ形の文字列の配列。形が違えば起動拒否）にないクライアントが `dispatch` を呼ぶと、引数の検証より前に `manual_dispatch_forbidden`（`details.use: "dispatch_task"`）で断り、何も送らず、メモも書かない。キーを書かない（既定）と全員に許し、`serve` の起動時に WARN を 1 回出す。`[]` はだれにも許さない。`dispatch_task` は設定によらず呼べる。`setup` は手で書いた `[ops]` を変えない。(3) 受理したとき（`accepted: true`）にサーバーがメモの `accepted_via`（`dispatch_task`＝`task`、`dispatch`＝`manual`）を書く（FR-NOTE-2）。書けなかったときは送信が済んでいるのでエラーにせず WARN ログだけ。`model`・`thinking`・`note` を指定しない `dispatch` でも、受理されればメモ（`accepted_via` だけ）ができる |
+
+#### 自動クローズの判定（FR-DIS-20）
+
+| # | 条件 | 判定に使う信号 | 満たさないとき |
+|---|------|----------------|----------------|
+| 1 | 状態が「完了」 | 最終報告の `## 要点` の状態行（`- 状態: 完了`。`reportsummary.Summary.Status`）。「結果」などの自由文は読まない | `判断待ち`（`status_pending`）・`失敗`（`status_failed`）・状態行が無い／要点が読めない（`status_missing`）・ほかの値（`status_unknown`）は閉じないと決める |
+| 2 | 最終報告が受理より新しい | `<report_dir>/<受理時の位置>.md` を `O_NOFOLLOW` で開き、通常ファイルで、更新時刻が受理時刻（`accepted_at`）**より後** | 無い・リンク・ディレクトリ・受理以前なら、まだ決めない |
+| 3 | 入力待ちを 15 秒あけて 2 回続けて見る | `Registry` のスナップショットで `state: idle` を、最初に見てから 15 秒（`queue.IdleConfirm`。ちょうど 15 秒で満たす）後にも見る。間に `idle` 以外・ペインが見えない・受理以前のスナップショットがあれば数え直す。再起動したら数え直す | まだ決めない |
+| 4 | 画面にバックグラウンドのジョブの行が無い | `agent.JobProbe`（画面の下 60 行に `waiting on N job(s)`・`waiting on N service(s)`・`Waiting for background job …`・`Stopped waiting · N background job(s) still running` が無い）。共通の条件で「完了と書く前にジョブを終わらせる」を求め、画面の判定は保険 | 行がある・画面を読めないなら、まだ決めない。`JobProbe` を持たないエージェントは閉じないと決める（`unobservable`） |
+
+受理したときのペインのままか（tmux サーバーの起動時刻・エージェントの pid が受理後と同じ）も確かめ、違えば閉じない。`asking`・`stalled`・`unknown` も閉じない。5 分 idle・omp のログ（`WorkProbe`）・会話の記録（`OutcomeProbe`）は判定に使わない（Issue #180 仕様 2）。
 
 ### 7.1 条件の初期値
 
@@ -182,7 +207,8 @@ flowchart TD
 | 5 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
 | 6 | オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する |
 | 7 | CI が緑になったら止める |
-| 8 | 最終報告（PR・head・CI・Issue 番号・残りの判断）を `report_read` のファイル（`/tmp/swarm-console/reports/<位置>.md`）にも書く |
+| 8 | 最終報告を `report_read` のファイル（`/tmp/swarm-console/reports/<位置>.md`）にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つ（Issue #180。自動クローズはこの行だけで決める）。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く（Issue #176。書式の例とパースは FR-R4） |
+| 9 | 「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする。Issue #180） |
 
 プロファイル固有の条件（共通に足す）：
 
@@ -191,6 +217,33 @@ flowchart TD
 | `sweep` | `--single-pr` で PR は 1 本まで。PR を出して CI が緑になったら止まる |
 | `fix` | PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる |
 | `investigate` | 調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する |
+
+`merge`（Issue #175。`inherit_common = false`。共通の条件 1〜9 は付けず、次の 10 行だけが「## 条件」に入る。マージの文言は profile の条件で、共通の「マージ・Issue の close・デプロイはしない」は入らない）：
+
+| # | 条件 |
+|---|------|
+| 1 | このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない |
+| 2 | `pr` と `head`（40 桁の完全 SHA）は必須。短い SHA は受け付けない |
+| 3 | マージする前に、PR の head が指定された SHA と一致し、CI が緑で、マージ可能（CLEAN）なことを確かめる。1 つでも違えばマージせず、理由を報告して止まる |
+| 4 | `--delete-branch` は付けない。リモートブランチは消さない |
+| 5 | close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない。それ以外を閉じようとしたら、何も続けず止まって報告する。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい |
+| 6 | リリース・タグ・デプロイを手で起こさない |
+| 7 | マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない |
+| 8 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
+| 9 | 最終報告を `report_read` のファイルにも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つ。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く |
+| 10 | 「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする） |
+
+`pr`・`head`・`close` は `dispatch_task`（`skill=merge-closeout`）の入力で、`command`（`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`）に組まれる。自由文の `dispatch` では、呼び出し側が `command` を書く。
+
+profile の一覧：
+
+| profile | 共通の条件 | 付く条件 | 用途 |
+|---------|-----------|---------|------|
+| `sweep` | 付く | 共通 1〜9 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す |
+| `fix` | 付く | 共通 1〜9 → `fix` の条件 → `extra_rules` | バグを直して PR を出す |
+| `investigate` | 付く | 共通 1〜9 → `investigate` の条件 → `extra_rules` | 調査だけ |
+| `merge` | 付かない | 上の 10 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
+| 利用者が足したもの | `inherit_common` による（既定は付く） | `profiles.toml` の `rules` | — |
 
 ## 8. 受け入れ確認（元仕様 §10）
 

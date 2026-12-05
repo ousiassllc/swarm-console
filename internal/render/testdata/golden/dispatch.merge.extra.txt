@@ -1,0 +1,11 @@
+## やること
+Issue #982 を実装する。
+詳細は指示ファイルを見る。
+
+## 条件
+- このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること
+- close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない
+- トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない
+- 最終報告を `/tmp/swarm-console/reports/B4.md` にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）を置く
+- dependabot PR に触らない
+- 報告先は /tmp/swarm-console/reports/B4.md

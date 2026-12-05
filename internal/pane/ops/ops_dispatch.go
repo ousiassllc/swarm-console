@@ -26,6 +26,7 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 	if err := allow(p, agent.StateShell, agent.StateIdle); err != nil {
 		return pane.DispatchResult{}, err
 	}
+	o.closed.forget(p.ID) // 新しいエージェントの作業を始める。前に閉じたときのメモの印は消す（pane_close の呼び直し判定。Issue #180）
 	res := pane.DispatchResult{}
 	window := o.deps.Cfg.AcceptTimeout
 	switch p.State {

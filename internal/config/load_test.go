@@ -61,7 +61,9 @@ func TestLoadDefaults(t *testing.T) {
 		ProfilesPath:     filepath.Join(conf, "profiles.toml"),
 		NotesPath:        filepath.Join(home, ".local", "share", "swarm-console", "notes.json"),
 		WebhookStatePath: filepath.Join(home, ".local", "share", "swarm-console", "webhook-state.json"),
+		QueuePath:        filepath.Join(home, ".local", "share", "swarm-console", "queue.json"),
 
+		Ops:         Ops{HoldLimit: 5 * time.Minute},
 		UpdateCheck: true, UpdateCheckInterval: 6 * time.Hour, UpdateAuto: true, // FR-UPD-10・19 の既定
 		UsageCheck: true, UsageInterval: 5 * time.Minute, // NFR-OPS-12 の既定
 		// FR-STATE-1〜7 の既定。url が空なのでオフ（既定の回数・間隔・タイムアウトだけ入る）。

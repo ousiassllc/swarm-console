@@ -96,3 +96,16 @@ func TestSendTextTaskRejectsBeforeSending(t *testing.T) {
 		t.Error("拒否したのに操作が呼ばれました")
 	}
 }
+
+// Issue #175: send_text は profile=merge を受け付けない（使えるのは dispatch と dispatch_task だけ。FR-DIS-9）。何も貼らない。
+func TestSendTextRejectsMergeProfile(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.Send = pane.SendResult{OK: true, State: agent.StateWorking, Accepted: true}
+	_, err := call(t, f, "send_text", `{"pane":"T1","task":"マージして","profile":"merge"}`)
+	if d := wantCode(t, err, apperr.InvalidArgs); d["field"] != "profile" {
+		t.Errorf("details = %v", d)
+	}
+	if f.Ops.Called() {
+		t.Errorf("貼り付けが行われました: %v", f.Ops.Calls)
+	}
+}

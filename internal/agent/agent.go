@@ -107,6 +107,37 @@ type TurnProbe interface {
 	Turn(pid int, since time.Time) (last time.Time, inTurn, ok bool)
 }
 
+// Outcome は会話の記録の最後のやり取りの結末（OutcomeProbe）。
+type Outcome string
+
+// 結末の値。最終の応答（モデルが自分で終えた）だけが OutcomeDone。それ以外は、完了とは読まない。
+const (
+	// OutcomeRunning は番の途中（ユーザーの指示・ツールの呼び出し・ツールの結果が最後）。
+	OutcomeRunning Outcome = "running"
+	// OutcomeDone はモデルの最終の応答（stopReason=stop）で終わった。
+	OutcomeDone Outcome = "done"
+	// OutcomeAborted は中断で終わった。
+	OutcomeAborted Outcome = "aborted"
+	// OutcomeError は失敗で終わった。
+	OutcomeError Outcome = "error"
+	// OutcomeOther は上のどれでもない（長さの上限など、知らない stopReason）。
+	OutcomeOther Outcome = "other"
+)
+
+// OutcomeProbe は、会話の記録の最後のやり取りが、正常な完了か・中断か・失敗かまで読めるアダプタが、TurnProbe に加えて実装する（omp。Issue #177 の自動クローズ）。
+type OutcomeProbe interface {
+	// Outcome は pid のプロセスの会話の記録の、since 以降の最後のやり取りの時刻 last と結末を返す。
+	// 記録が無い・読めない・since 以降のやり取りが無いときは ok=false。
+	Outcome(pid int, since time.Time) (last time.Time, outcome Outcome, ok bool)
+}
+
+// JobProbe は、画面にバックグラウンドのジョブ（長く動く別のコマンドなど）の実行中が出るエージェントのアダプタが、Adapter に加えて実装する（omp。Issue #177 の自動クローズ）。
+// ジョブが動いている間にペインを閉じるとジョブごと止まるので、あるなら閉じない。
+type JobProbe interface {
+	// BackgroundJobs は画面が、バックグラウンドのジョブが動いている（待っている）ことを出しているか。
+	BackgroundJobs(s Screen) bool
+}
+
 // Reaction は、作業中のエージェントに送った指示への反応（Issue #120。decisions.md P-109）。
 type Reaction string
 

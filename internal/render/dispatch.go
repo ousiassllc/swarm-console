@@ -28,6 +28,7 @@ const followUpHeading = "## 追加の指示（いまの作業への追記。条�
 const reportPathVar = "{report_path}"
 
 // Dispatch は指示文を組み立てる。見出しと profiles.toml の条件文以外の文は足さない。
+// 条件は共通 → profile → extra_rules の順。profile が inherit_common = false なら共通を付けず、profile → extra_rules の順。
 // 未知の Profile は apperr.InvalidArgs（details.field = "profile"）。
 // {report_path} は条件（共通・プロファイル・extra_rules）の中だけ実パスに置換する。
 func Dispatch(in DispatchInput) (string, error) {
@@ -45,7 +46,11 @@ func Dispatch(in DispatchInput) (string, error) {
 	}
 	b.WriteString(heading + "\n" + in.Task + "\n\n## 条件\n")
 	path := pane.ReportPath(in.ReportDir, in.Pos)
-	for _, group := range [][]string{in.Profiles.Common, prof.Rules, in.ExtraRules} {
+	groups := [][]string{in.Profiles.Common, prof.Rules, in.ExtraRules}
+	if prof.NoCommon {
+		groups = groups[1:] // inherit_common = false（merge など）は共通の条件を付けない。profile の条件 → extra_rules の順
+	}
+	for _, group := range groups {
 		for _, r := range group {
 			b.WriteString("- " + strings.ReplaceAll(r, reportPathVar, path) + "\n")
 		}

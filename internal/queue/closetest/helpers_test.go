@@ -1,0 +1,229 @@
+// Package closetest は internal/queue の自動クローズ（Issue #177 決定事項 7。FR-DIS-20〜22）のテスト。
+// 偽の Registry・偽のアダプタ・偽の時計・偽の CloseFunc で、実 tmux にも外部通信にも出ずに確かめる。
+package closetest
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/clock"
+	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
+)
+
+var t0 = time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+
+// panes は固定のスナップショットを返す pane.Registry。状態はテストが書き換える。
+type panes struct {
+	mu   sync.Mutex
+	snap *pane.Snapshot
+	tail string // Tail が返す画面の文字
+}
+
+var _ pane.Registry = (*panes)(nil)
+
+func (r *panes) Current(context.Context) (*pane.Snapshot, error) { return r.get(), nil }
+func (r *panes) Refresh(context.Context) (*pane.Snapshot, error) { return r.get(), nil }
+func (r *panes) Tail(context.Context, pane.Ref, int, bool) (pane.Tail, error) {
+	return pane.Tail{Text: r.tail}, nil
+}
+func (r *panes) Card(context.Context, pane.Ref) (*agent.Card, error) { return nil, nil }
+
+func (r *panes) get() *pane.Snapshot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.snap
+}
+
+// set は states の位置のペインの状態を変え、スナップショットの時刻を at にして差し替える。
+func (r *panes) set(at time.Time, states map[string]agent.State) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := *r.snap
+	next.At = at
+	next.Panes = append([]pane.PaneState(nil), r.snap.Panes...)
+	for i := range next.Panes {
+		if st, ok := states[next.Panes[i].Pos]; ok {
+			next.Panes[i].State = st
+		}
+	}
+	r.snap = &next
+}
+
+// edit は pos のペインを fn で書き換える（時刻は変えない）。
+func (r *panes) edit(pos string, fn func(*pane.PaneState)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := *r.snap
+	next.Panes = append([]pane.PaneState(nil), r.snap.Panes...)
+	for i := range next.Panes {
+		if next.Panes[i].Pos == pos {
+			fn(&next.Panes[i])
+		}
+	}
+	r.snap = &next
+}
+
+func (r *panes) editSnap(fn func(*pane.Snapshot)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := *r.snap
+	fn(&next)
+	r.snap = &next
+}
+
+// layout は T1..T4・B1..B4 を位置順に並べたペイン。states に無い位置は working。
+func layout(session string, states map[string]agent.State) *pane.Snapshot {
+	var ps []pane.PaneState
+	id := 1
+	for _, row := range []string{"T", "B"} {
+		for col := 1; col <= 4; col++ {
+			pos := row + string(rune('0'+col))
+			st, ok := states[pos]
+			if !ok {
+				st = agent.StateWorking
+			}
+			ag := "omp"
+			if st == agent.StateShell {
+				ag = ""
+			}
+			ps = append(ps, pane.PaneState{ID: "%" + string(rune('0'+id)), Pos: pos, Session: session, State: st, Agent: ag, Cwd: "/w"})
+			id++
+		}
+	}
+	return &pane.Snapshot{At: t0, Panes: ps}
+}
+
+// sink は通知を記録する（queue.EventSink）。
+type sink struct {
+	mu      sync.Mutex
+	reports []queue.Report
+}
+
+func (*sink) Started(queue.Event) {}
+func (*sink) Failed(queue.Event)  {}
+
+func (s *sink) IdleReport(r queue.Report) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reports = append(s.reports, r)
+}
+
+// idleReports は自動クローズが出した通知（閉じた・閉じなかった）。
+func (s *sink) idleReports() []queue.Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]queue.Report(nil), s.reports...)
+}
+
+type rig struct {
+	*queue.Scheduler
+	Reg  *panes
+	Clk  *clock.Fake
+	Path string
+	Sink *sink
+	// Exclude は reopen で Scheduler に渡す、自動クローズの対象から外すペイン（config の [autoclose]）。
+	Exclude func(session, local string) bool
+	// HoldLimit は reopen で Scheduler に渡す、置いた通知を待つ上限（config の [ops] autoclose_hold_limit）。0 は既定。
+	HoldLimit time.Duration
+}
+
+func newRig(t *testing.T, states map[string]agent.State) *rig { return newRigHold(t, states, 0) }
+
+func newRigHold(t *testing.T, states map[string]agent.State, hold time.Duration) *rig {
+	t.Helper()
+	r := &rig{Reg: &panes{snap: layout("0", states)}, Clk: clock.NewFake(t0), Path: filepath.Join(t.TempDir(), "state", "queue.json"), Sink: &sink{}, HoldLimit: hold}
+	r.reopen(t)
+	return r
+}
+
+// reopen は同じファイルから Scheduler を開き直す（再起動）。
+func (r *rig) reopen(t *testing.T) {
+	t.Helper()
+	s, err := queue.New(queue.Options{Path: r.Path, Clock: r.Clk, Panes: r.Reg, Events: r.Sink, Exclude: r.Exclude, HoldLimit: r.HoldLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Scheduler = s
+}
+
+func entry(skill string, issues ...int) queue.Entry {
+	return queue.Entry{
+		Session: "0", Repo: "o/r", Skill: skill, Issues: issues, Title: "t", Agent: "omp", Cwd: "/w", Profile: "sweep",
+		Command: "/" + skill, Task: "task",
+	}
+}
+
+func mustSubmit(t *testing.T, r *rig, e queue.Entry, wait bool) queue.Submission {
+	t.Helper()
+	sub, err := r.Submit(context.Background(), e, wait)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	return sub
+}
+
+func fileMode(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Mode().Perm()
+}
+
+// sender は SendFunc の代わり。送った依頼とペインを記録し、受理してペインを working にする。
+type sender struct {
+	rig *rig
+	got chan sentCall
+}
+
+type sentCall struct {
+	Issue     int
+	Pos       string
+	PaneState agent.State
+}
+
+func newSender(r *rig) *sender { return &sender{rig: r, got: make(chan sentCall, 64)} }
+
+func (s *sender) send(_ context.Context, c queue.Claim) (bool, error) {
+	s.rig.Reg.set(s.rig.Clk.Now(), map[string]agent.State{c.Ref.Pos: agent.StateWorking})
+	s.got <- sentCall{Issue: c.Entry.Issues[0], Pos: c.Ref.Pos, PaneState: c.PaneState}
+	return true, nil
+}
+
+// fakeClose は CloseFunc の代わり。閉じたペインを記録し、閉じたあとは shell にする。
+type fakeClose struct {
+	rig *rig
+
+	mu     sync.Mutex
+	closed []string
+	err    error
+	hook   func(ref pane.Ref)
+}
+
+func (c *fakeClose) close(_ context.Context, ref pane.Ref) (pane.CloseResult, error) {
+	c.mu.Lock()
+	c.closed = append(c.closed, ref.Pos)
+	err, hook := c.err, c.hook
+	c.mu.Unlock()
+	if hook != nil {
+		hook(ref)
+	}
+	if err != nil {
+		return pane.CloseResult{}, err
+	}
+	c.rig.Reg.set(c.rig.Clk.Now(), map[string]agent.State{ref.Pos: agent.StateShell})
+	return pane.CloseResult{OK: true, State: agent.StateShell, NoteArchived: true}, nil
+}
+
+func (c *fakeClose) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.closed)
+}

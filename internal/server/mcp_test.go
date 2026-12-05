@@ -14,10 +14,10 @@ import (
 )
 
 var viewTools = []string{
-	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history",
+	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history", "queue_list", "queue_get",
 }
 
-var opsTools = []string{"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "note_set", "note_log", "file_get", "dir_list"}
+var opsTools = []string{"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "note_set", "note_log", "file_get", "dir_list"}
 
 func sorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
 
@@ -34,7 +34,7 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 	return out
 }
 
-// /report の tools/list は 10 個で操作を含まず、/ops は 20 個（FR-SAFE-6・NFR-SEC-10）。
+// /report の tools/list は 12 個で操作を含まず、/ops は 24 個（FR-SAFE-6・NFR-SEC-10）。
 func TestToolsListPerEndpoint(t *testing.T) {
 	e := newEnv(t)
 	got := toolNames(t, e.connect(t, "/report", "viewer"))
@@ -46,11 +46,11 @@ func TestToolsListPerEndpoint(t *testing.T) {
 			t.Errorf("/report に操作ツール %s が載っています", n)
 		}
 	}
-	if got := toolNames(t, e.connect(t, "/report", "boss")); len(got) != 10 {
-		t.Errorf("ops トークンの /report のツール数 = %d, want 10", len(got))
+	if got := toolNames(t, e.connect(t, "/report", "boss")); len(got) != 12 {
+		t.Errorf("ops トークンの /report のツール数 = %d, want 12", len(got))
 	}
 	got = toolNames(t, e.connect(t, "/ops", "boss"))
-	if !slices.Equal(sorted(got), sorted(append(slices.Clone(viewTools), opsTools...))) || len(got) != 20 {
+	if !slices.Equal(sorted(got), sorted(append(slices.Clone(viewTools), opsTools...))) || len(got) != 24 {
 		t.Errorf("/ops のツール = %v", got)
 	}
 }

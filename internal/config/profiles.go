@@ -21,18 +21,29 @@ var (
 
 const reportPathPlaceholder = "{report_path}"
 
+// MergeProfile はマージを頼む組み込みの profile 名（Issue #175）。必須ではなく、設定に無ければ組み込みの定義を使う。
+const MergeProfile = "merge"
+
 type rawRules struct {
 	Rules []string `toml:"rules"`
 }
 
+// rawProfile は [profile.<name>]。InheritCommon は省略（nil）なら true。bool 以外は TOML の読み取りでエラーになる。
+type rawProfile struct {
+	Rules         []string `toml:"rules"`
+	InheritCommon *bool    `toml:"inherit_common"`
+}
+
 type rawProfiles struct {
-	Common  *rawRules           `toml:"common"`
-	Profile map[string]rawRules `toml:"profile"`
+	Common  *rawRules             `toml:"common"`
+	Profile map[string]rawProfile `toml:"profile"`
 }
 
 // LoadProfiles は profiles.toml を読んで検証する。ファイルが無い（または path が空）なら組み込みの初期値を返す。
 // 検証（ER §6）: common と sweep・fix・investigate が必須。各 rules は空でない 1 行。
 // プレースホルダーは {report_path} だけ。他の {...} はエラー。未知のキーも拒否。
+// inherit_common（bool、既定 true）が false の profile は、rules に秘密と最終報告の条件が必要（checkStandalone）。
+// merge は必須ではなく、設定に無ければ組み込みの定義（profiles.default.toml）を足す。
 func LoadProfiles(path string) (*Profiles, error) {
 	data := defaultProfilesTOML
 	if path != "" {
@@ -72,12 +83,88 @@ func buildProfiles(raw *rawProfiles) (*Profiles, error) {
 		if !profileNameRe.MatchString(name) {
 			return nil, fmt.Errorf("プロファイル名 %q は英字で始まる英数字・_・- にしてください", name)
 		}
-		if err := checkRules("profile."+name, r.Rules); err != nil {
+		p, err := buildProfile(name, r)
+		if err != nil {
 			return nil, err
 		}
-		out.Profiles[name] = Profile{Name: name, Rules: append([]string{}, r.Rules...)}
+		out.Profiles[name] = p
+	}
+	if _, ok := out.Profiles[MergeProfile]; !ok {
+		p, err := builtinMerge()
+		if err != nil {
+			return nil, err
+		}
+		out.Profiles[MergeProfile] = p
 	}
 	return out, nil
+}
+
+func buildProfile(name string, r rawProfile) (Profile, error) {
+	where := "profile." + name
+	if err := checkRules(where, r.Rules); err != nil {
+		return Profile{}, err
+	}
+	p := Profile{Name: name, Rules: append([]string{}, r.Rules...), NoCommon: r.InheritCommon != nil && !*r.InheritCommon}
+	if p.NoCommon {
+		if err := checkStandalone(where, p.Rules); err != nil {
+			return Profile{}, err
+		}
+	}
+	return p, nil
+}
+
+// builtinMerge は組み込みの merge profile。profiles.default.toml の [profile.merge] が唯一の定義（Go 側に文面を重複して持たない）。
+func builtinMerge() (Profile, error) {
+	var raw rawProfiles
+	if err := decodeStrict(defaultProfilesTOML, &raw); err != nil {
+		return Profile{}, fmt.Errorf("組み込みの profiles.default.toml を読めません: %w", err)
+	}
+	r, ok := raw.Profile[MergeProfile]
+	if !ok {
+		return Profile{}, errors.New("組み込みの profiles.default.toml に [profile.merge] がありません")
+	}
+	return buildProfile(MergeProfile, r)
+}
+
+// 共通の条件を付けない profile（inherit_common = false）が rules に必ず持つ条件の判定基準（Issue #175 決定事項 2・Issue #176）。
+// 判定は rules の文字列に対する固定の部分一致で、組み込みの文面（profiles.default.toml の [profile.merge]）と同じ語を使う。
+//
+//   - 秘密: 1 つの rule が「秘密」と「書かない」の両方を含む。
+//   - 最終報告: 1 つの rule が {report_path}・「## 要点」と、要点の 4 つのキー（やったこと・結果・悠太さんに聞きたいこと・次の一手）の全部を含む。
+//
+// 共通の条件を付ける profile（既定）には適用しない（既存の profiles.toml をそのまま動かすため）。
+var (
+	secretRuleWords = []string{"秘密", "書かない"}
+	reportRuleWords = []string{reportPathPlaceholder, "## 要点", "やったこと", "結果", "悠太さんに聞きたいこと", "次の一手"}
+)
+
+// containsAll は s が words をすべて含むか。
+func containsAll(s string, words []string) bool {
+	for _, w := range words {
+		if !strings.Contains(s, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkStandalone は inherit_common = false の profile の rules に、秘密と最終報告（## 要点ブロック指定）の条件があるか確かめる。
+func checkStandalone(where string, rules []string) error {
+	has := func(words []string) bool {
+		for _, r := range rules {
+			if containsAll(r, words) {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(secretRuleWords) {
+		return fmt.Errorf("%s は inherit_common = false なので、rules に「秘密を書かない」条件（1 つの rule に「秘密」と「書かない」）が必要です", where)
+	}
+	if !has(reportRuleWords) {
+		return fmt.Errorf("%s は inherit_common = false なので、rules に最終報告の条件（1 つの rule に %s・「## 要点」・キー 4 つ「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が必要です", where, reportPathPlaceholder)
+	}
+	return nil
 }
 
 // checkRules は rules の各要素を検査する（空でない 1 行・プレースホルダーは {report_path} だけ）。

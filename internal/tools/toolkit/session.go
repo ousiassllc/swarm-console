@@ -2,6 +2,7 @@ package toolkit
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
@@ -34,6 +35,12 @@ func (e *Env) Allowed(c auth.Client) []string {
 		return []string{}
 	}
 	return session.Allowed(c.AllowedSessions, e.Cfg.Sessions)
+}
+
+// SessionVisible は c が見てよいセッションかの判定（queue_list・queue_get・queue_cancel が依頼の session で絞るのに使う）。
+func (e *Env) SessionVisible(c auth.Client) func(session string) bool {
+	allowed := e.Allowed(c)
+	return func(s string) bool { return slices.Contains(allowed, s) }
 }
 
 // Scoped は session 引数から対象セッションを決め、そのセッションだけのスナップショットを返す（ForSession）。

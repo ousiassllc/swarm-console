@@ -5,7 +5,7 @@ Issue #982 を実装する。
 ## 条件
 - コミットは必ず `git commit -s`（cherry-pick も `-s`）、マージは `git merge --signoff`
 - マージ・Issue の close・デプロイはしない
-- 最終報告を `/tmp/swarm-console/reports/B4.md` にも書く
+- 最終報告を `/tmp/swarm-console/reports/B4.md` にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く
 - 調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する
 - dependabot PR に触らない
 - 報告先は /tmp/swarm-console/reports/B4.md

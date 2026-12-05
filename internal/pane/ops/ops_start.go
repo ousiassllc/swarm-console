@@ -64,6 +64,7 @@ func (o *Operator) Start(ctx context.Context, ref pane.Ref, agentName, cwd, titl
 	if err := allow(p, agent.StateShell); err != nil {
 		return pane.StartResult{}, err
 	}
+	o.closed.forget(p.ID) // 新しいエージェントの作業を始める。前に閉じたときのメモの印は消す（pane_close の呼び直し判定。Issue #180）
 	return o.startLocked(ctx, p, agentName, line, opts, cwd, title)
 }
 

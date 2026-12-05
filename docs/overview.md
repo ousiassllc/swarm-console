@@ -23,12 +23,12 @@ tmux の中で動く AI コーディングエージェント（omp・Claude Code
 
 - MCP（Streamable HTTP）サーバー。窓口は `/report`（見るだけ）と `/ops`（見る＋操作）の 2 つ、ポート 48120（tailnet IP のみで待ち受け）
 - 3 つのエージェント（omp・Claude Code・Codex）のアダプタ。画面から状態・質問カード・活動を判定する
-- ツール 20 個：見る 10（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`）と操作 10（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`note_set`・`note_log`・`file_get`・`dir_list`）
+- ツール 24 個：見る 12（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`）と操作 12（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`note_set`・`note_log`・`file_get`・`dir_list`）
 - ペインごとのメモと閉じたペインの履歴（JSON ファイル）
 - サーバー側で組み立てる `report`（日本語・英語の markdown）と `dispatch`（条件のひな形つき指示文）
 - MCP の prompts（`report`・`dispatch`）と resources（`swarm://report`・`swarm://pane/<位置>`・`swarm://notes/<位置>`）
 - クライアントごとの Bearer トークン（窓口付き。触れる tmux セッションも付けられる）の発行・無効化 CLI
-- ペインが `working` から `idle` になりレポートが書けたとき（`pane.idle_report`）と、ペインが `asking`（質問で止まっている）になったとき（`pane.asking`）の webhook 通知（任意。既定はオフ。tailnet の外へ送るので、利用者が `[webhook] url`（またはセッションごとの `[webhook.sessions."<名>"] url`）を書いたときだけ。FR-STATE-1〜11）
+- ペインが `working` から `idle` になりレポートが書けたとき（`pane.idle_report`）と、ペインが `asking`（質問で止まっている）になったとき（`pane.asking`）と、順番待ちの依頼が流れ始めた・`failed` になったとき（`queue.started`・`queue.failed`）と、自動クローズの対象のペインについて閉じるかどうかを決めたとき（`pane.idle_report` に `closed`・理由・控えのパス。Issue #180）の webhook 通知（任意。既定はオフ。tailnet の外へ送るので、利用者が `[webhook] url`（またはセッションごとの `[webhook.sessions."<名>"] url`）を書いたときだけ。FR-STATE-1〜15）
 - systemd ユーザーサービスとしての常駐、GitHub Releases での配布、CI（build・vet・golangci-lint・linterly・release plan test・install script test・test -race。[環境構築：CI/CD](environment/setup-ci.md#cicd)）
 - 実 tmux と擬似エージェント画面を使ったテスト
 
@@ -97,7 +97,7 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 
 | ドキュメント | パス | 概要 |
 |------------|------|------|
-| 機能要件 | `docs/requirements/functional.md` | ユースケース、ペイン位置、セッションの許可と解決（FR-SESS）、状態遷移、機能一覧（20 ツール） |
+| 機能要件 | `docs/requirements/functional.md` | ユースケース、ペイン位置、セッションの許可と解決（FR-SESS）、状態遷移、機能一覧（24 ツール） |
 | 機能要件：レポート・質問カード・指示 | `docs/requirements/functional-report.md` | レポート、質問カードの操作、指示文の組み立て、受け入れ確認 |
 | 機能要件：メモ・安全・設定 | `docs/requirements/functional-note.md` | メモ、安全のための決まり、対話型の設定（`setup`） |
 | 機能要件：新しい版の確認と自己更新 | `docs/requirements/functional-update.md` | 新しい版の確認（`version --check`）と自己更新 |
@@ -145,8 +145,11 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | 履歴 | `pane_close` で閉じたペインのメモの保管（最大 500 件） |
 | 最終報告 | エージェントが `/tmp/swarm-console/reports/<位置>.md` に書くファイル。`report_read` で読む |
 | スナップショット | 全ペインの画面・状態・ホスト情報を一度に取った結果。`report` と `panes_status` はこれから作る（アーキテクチャ §4） |
-| プロファイル | `dispatch` で指示文に足す条件のひな形（`sweep`・`fix`・`investigate`）。`profiles.toml` に置く |
+| プロファイル | `dispatch` で指示文に足す条件のひな形（`sweep`・`fix`・`investigate`・`merge`）。`profiles.toml` に置く。`merge` は組み込みで、共通の条件を付けず（`inherit_common = false`）マージだけを頼む |
+| 要点 | 最終報告の先頭に書く `## 要点` ブロック（やったこと・結果・悠太さんに聞きたいこと・次の一手）。`report_read` と `pane.idle_report` の `summary` になる |
 | dispatch | 中身（task）と条件（profile）から決まった形の指示文を組み立てて送るツール |
+| dispatch_task | リポジトリ・スキル・Issue 番号（`merge-closeout` は PR と head）・コメントから、空きペインを選んで dispatch と同じ形で依頼するツール。空きが無ければ順番待ち（`queue.json` に保存）に入る |
+| 順番待ち（キュー） | `dispatch_task` で空きが無いときの待ち。`queue_id` で一覧・取得・取り消しができる。状態は `waiting`・`starting`・`failed` だけで、受理されたら一覧から外れ、作業中はペインの `working` で表す。ペインが空いたら自動で流れ、受理されなければペインを閉じて 1 回だけ再送する。`dispatch_task` が受理して終わったペイン（最終報告の状態行が `状態: 完了`・入力待ちを 2 回・ジョブ行無し。`autoclose: false` と `[autoclose]` で外したペインは除く。手で流した `dispatch` のペインは閉じない）は自動で閉じる。`dispatch` を呼べるクライアントは `[ops] manual_dispatch_clients` で限れる（P-132） |
 | tailnet | Tailscale のネットワーク。本サーバーはこの中だけで待ち受ける |
 | クライアント環境 | 運用エージェントが動く環境。ユーザースペース tailscale（SOCKS5 localhost:<port>）から接続する |
 | omp | 本リポジトリの対象エージェントの 1 つ（`omp` コマンド） |
@@ -169,3 +172,9 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | 1.11 | 2026-11-22 | ドキュメントマップ：API 仕様（ペイン）の担当ツールに `dir_list` を足す（endpoints-pane.md 冒頭の担当ツールと合わせる）。`session` 引数は `file_get`・`dir_list` が取らないので、その旨に直す | Issue #130 |
 | 1.12 | 2026-11-28 | ドキュメントマップ：`endpoints-pane.md` が 300 行を超えたので `send_text` を `docs/api/endpoints-send.md` に分け、API 仕様（ペイン）の担当ツールから `send_text` を外して新しい行を足す。内容の変更なし | Issue #160・#161 |
 | 1.13 | 2026-11-28 | スコープ：webhook 通知（`pane.idle_report`・`pane.asking`、セッションごとの送り先 `[webhook.sessions."<名>"]`。既定はオフ）の行を足した変更（5247c9f・aa06e4a・68f1a42）を改訂履歴に補う。本文は変えない | Issue #93・#95・#111（記録の補完は Issue #163） |
+| 1.14 | 2026-11-29 | 用語：プロファイルに `merge`（共通の条件を付けない）を足し、「要点」（最終報告の `## 要点` ブロック）を追加 | Issue #175・#176 |
+| 1.15 | 2026-11-29 | スコープと機能要件の説明のツール数を 20 個から 24 個（見る 12・操作 12。`dispatch_task`・`queue_list`・`queue_get`・`queue_cancel`）に直し、用語に `dispatch_task`・順番待ち（キュー）を追加 | Issue #177 |
+| 1.16 | 2026-11-29 | スコープの webhook の説明に、順番待ちの流れ始め・`failed`（`queue.started`・`queue.failed`）を追加し、用語の順番待ち（キュー）に自動消化・再送を足す | Issue #177 |
+| 1.17 | 2026-11-29 | スコープの webhook の説明に自動クローズ（`queue.closed`）を追加し、用語の順番待ち（キュー）に、完了したペインの自動クローズ（`dispatch_task` が受理したペインだけ）を足す | Issue #177 |
+| 1.18 | 2026-12-03 | スコープの webhook の説明：`queue.closed` をやめ、自動クローズの判定は `pane.idle_report` に載せる（Issue #180） |
+| 1.19 | 2026-12-04 | 自動クローズの対象は `dispatch_task` が受理したペインだけ（手で流した `dispatch` は閉じない）。`dispatch` を呼べるクライアントを `[ops] manual_dispatch_clients` で限れる。メモの `accepted_via`（Issue #180 の追加。P-132） | Issue #180 |

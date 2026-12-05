@@ -68,6 +68,29 @@ func (s *fileStore) Set(ctx context.Context, paneID string, set map[string]json.
 	return out, nil
 }
 
+// MarkAccepted は accepted_via を via にする。同じ値なら書かない。
+func (s *fileStore) MarkAccepted(ctx context.Context, paneID, via string) error {
+	if err := checkCtx(ctx); err != nil {
+		return err
+	}
+	if err := checkPaneID(paneID); err != nil {
+		return err
+	}
+	if via != AcceptedViaTask && via != AcceptedViaManual {
+		return invalid("accepted_via", reasonBad)
+	}
+	return s.update(func(d *fileData) error {
+		if n := d.Panes[paneID]; n != nil && n.AcceptedVia == via {
+			return errNoChange
+		}
+		n := cloneNote(d.Panes[paneID])
+		n.AcceptedVia = via
+		n.UpdatedAt = s.stamp()
+		d.Panes[paneID] = n
+		return nil
+	})
+}
+
 // Log は時刻つき 1 行を足し、直近 50 行を残す。メモが無ければ作る。
 func (s *fileStore) Log(ctx context.Context, paneID, text string) (int, error) {
 	if err := checkCtx(ctx); err != nil {

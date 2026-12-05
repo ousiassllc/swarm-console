@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	namePattern = config.ClientNamePattern // [ops] の manual_dispatch_clients と同じ形
 	hashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 

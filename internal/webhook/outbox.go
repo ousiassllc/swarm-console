@@ -55,3 +55,21 @@ func (n *Notifier) refundAttempt(it *item) {
 		n.saveLocked()
 	}
 }
+
+// Enqueue は呼び出し側（順番待ち。queuehook）が作った本文を、pane.idle_report・pane.asking と同じ outbox に入れ、台帳に書いてから送り始める。
+// session の送り先が無ければ何も作らない。同じ eventID の件がまだ outbox にあれば作り直さない（本文は 1 バイトも変えない）。
+// body は {"session": …, "pane": …} を持つ JSON（送るときに送り先とログの位置を引く）。
+func (n *Notifier) Enqueue(session, eventID string, body []byte) {
+	if _, ok := n.o.Config.Target(session); !ok {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.outbox[eventID]; ok {
+		return
+	}
+	it := &item{EventID: eventID, Payload: body}
+	n.outbox[eventID] = it
+	n.saveLocked()
+	n.startItemLocked(it)
+}
