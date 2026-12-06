@@ -1,0 +1,262 @@
+package ops
+
+import (
+	"context"
+
+	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/pane"
+)
+
+// PickAnswers は質問フォームの質問に、先頭から順に answers で答えて Submit まで進める（Issue #185）。
+// 答えの数はフォームの質問の数に合わせる（フォームの全問を会話の記録から読めたとき。読めないときは画面の質問の数まで）。
+// 何も送る前に、答えが質問の選択肢の範囲・「その他」の可否に合うか確かめる。送ったあと画面が想定と合わなければ、次の Enter は送らずに止める。
+//   - 普通の画面：質問ごとに画面を読み直し、質問が合っているか・カーソルが合ったかを確かめて答える（PickAsk と同じ）。最後は Submit の Enter まで。
+//   - tern の画面（TSP）：画面にカーソルも質問の進みも映らないので、最初の位置（recommended、無ければ 1 番）からの差分のキーを質問ごとにまとめて送る。「その他」への自由入力は断る。
+//     確定したあと、会話の記録に書かれた答えと照らし合わせ、違えば ok=false で記録の答えを返す。
+func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane.PickAnswer) (pane.PickResult, error) {
+	if len(answers) == 0 {
+		return pane.PickResult{}, apperr.New(apperr.InvalidArgs, "field", "answers")
+	}
+	for _, a := range answers {
+		if (a.N == 0) == (a.Text == "") {
+			return pane.PickResult{}, apperr.New(apperr.InvalidArgs, "field", "answers")
+		}
+		if a.Text != "" {
+			if err := o.checkText(a.Text); err != nil {
+				return pane.PickResult{}, err
+			}
+		}
+	}
+	unlock, p, err := o.begin(ctx, ref, true)
+	if err != nil {
+		return pane.PickResult{}, err
+	}
+	defer unlock()
+	if p.State != agent.StateAsking {
+		return pane.PickResult{}, apperr.New(apperr.NotAsking, "pane", p.Pos, "state", string(p.State))
+	}
+	ad, err := o.adapterFor(p)
+	if err != nil {
+		return pane.PickResult{}, err
+	}
+	card, rd, err := o.readCardFresh(ctx, p.ID, ad)
+	if err != nil {
+		return pane.PickResult{}, err
+	}
+	form := pane.ReadForm(ad, rd, p.AgentPID)
+	if len(form) > 0 {
+		if err := checkAnswers(form, answers); err != nil {
+			return pane.PickResult{}, err
+		}
+	}
+	if rd.Native {
+		return o.answersNative(ctx, p, ad, rd, form, answers)
+	}
+	return o.answersOnScreen(ctx, p, ad, *card, form, answers)
+}
+
+// checkAnswers は answers が form の質問と 1 対 1 で、各答えが選択肢の範囲・「その他」の可否に合うか確かめる。何も送らずに返す。
+func checkAnswers(form []agent.FormQuestion, answers []pane.PickAnswer) error {
+	if len(answers) != len(form) {
+		return apperr.New(apperr.InvalidArgs, "field", "answers", "questions", len(form))
+	}
+	for i, a := range answers {
+		q := form[i]
+		switch {
+		case a.Text != "" && !q.AllowsCustom:
+			return apperr.New(apperr.CustomNotAllowed, "question", i+1)
+		case a.Text == "" && (a.N < 1 || a.N > len(q.Options)):
+			return apperr.New(apperr.OptionOutOfRange, "question", i+1, "n", a.N, "options", len(q.Options))
+		}
+	}
+	return nil
+}
+
+// answersNative は tern の画面のペインで answers を送る。質問ごとに、カーソルを最初の位置から n へ動かす Up/Down → （複数選択なら Space）→ Enter を
+// 1 回の send-keys で送り、画面が描き直されるのを待って次の質問へ進む。最後の質問のあとはカーソルが Submit に移るので、まだ質問のままなら Enter を 1 回送って確定する。
+// 画面からは質問の進みもカーソルも読めない。そのため、フォームの全問を読めないとき・「その他」への自由入力・
+// recommended を持つ複数選択（最初からチェックが付いているか画面から分からない）は、キーを 1 つも送らずに断る。
+// フォーカスが質問の枠に無い（人や 1 回だけの Esc で入力欄へ移った）・人がカーソルを動かしたあとは、キーが答えのとおりに効かない。
+// そのため確定したあとに、会話の記録に rd.AskID の結果として書かれた答えを読み、送った答えと 1 つでも違う（読めないときも）なら ok=false にする。
+// 確定したときに返す answers は、記録に書かれた答え（読めなければ無し）。
+func (o *Operator) answersNative(ctx context.Context, p pane.PaneState, ad agent.Adapter, rd pane.Reading, form []agent.FormQuestion, answers []pane.PickAnswer) (pane.PickResult, error) {
+	if len(form) == 0 {
+		return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "native_form", "questions", 0)
+	}
+	steps := make([][]string, len(answers))
+	got := make([]pane.PickedAnswer, len(answers))
+	for i, a := range answers {
+		if a.Text != "" {
+			return pane.PickResult{}, apperr.New(apperr.CustomNotAllowed, "reason", "native", "question", i+1)
+		}
+		q := form[i]
+		start := 1
+		for _, opt := range q.Options {
+			if opt.Recommended {
+				start = opt.N
+				if q.Multi {
+					return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "native_multi_recommended", "question", i+1)
+				}
+				break
+			}
+		}
+		move, err := agent.ArrowKeys(start, a.N)
+		if err != nil {
+			return pane.PickResult{}, apperr.As(err)
+		}
+		keys := keyNames(move)
+		if q.Multi {
+			keys = append(keys, "Space")
+		}
+		steps[i] = append(keys, "Enter")
+		opt := q.Options[a.N-1]
+		got[i] = pane.PickedAnswer{Question: i + 1, Picked: &opt}
+	}
+	for _, keys := range steps {
+		if err := o.sendKeys(ctx, p.ID, keys...); err != nil {
+			return pane.PickResult{}, err
+		}
+		if err := o.sleep(ctx, nativeSubmitSettle); err != nil {
+			return pane.PickResult{}, err
+		}
+	}
+	if st, _ := o.look(ctx, p.ID, ad); st == agent.StateAsking {
+		if err := o.sendKeys(ctx, p.ID, "Enter"); err != nil {
+			return pane.PickResult{}, err
+		}
+	}
+	closed, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
+		st, _ := o.look(ctx, p.ID, ad)
+		return st != agent.StateAsking && st != agent.StateUnknown
+	})
+	if err != nil {
+		return pane.PickResult{}, err
+	}
+	if !closed {
+		return pane.PickResult{OK: false, State: o.stateOf(ctx, p.ID), Answers: got}, nil
+	}
+	actual, ok := o.recordedAnswers(ad, rd, form)
+	match := ok && sameAnswers(answers, actual)
+	if !match {
+		o.deps.Logger.Warn("tern の画面で送った答えと、会話の記録に確定した答えが違いました", "pane", p.ID, "recorded", ok)
+	}
+	return pane.PickResult{OK: match, State: o.stateOf(ctx, p.ID), CardClosed: true, Answers: actual}, nil
+}
+
+// recordedAnswers は会話の記録に rd.AskID の結果として書かれた答えを、質問ごとの PickedAnswer にする（選択肢は form のもの）。読めなければ ok=false。
+func (o *Operator) recordedAnswers(ad agent.Adapter, rd pane.Reading, form []agent.FormQuestion) ([]pane.PickedAnswer, bool) {
+	aa, ok := ad.(agent.AskAnswers)
+	if !ok || rd.AskID == "" {
+		return nil, false
+	}
+	rec, ok := aa.AskAnswers(rd.PID, rd.AskID, form)
+	if !ok {
+		return nil, false
+	}
+	out := make([]pane.PickedAnswer, len(rec))
+	for i, a := range rec {
+		out[i] = pane.PickedAnswer{Question: i + 1, Custom: a.Custom}
+		if len(a.Picks) == 0 {
+			continue
+		}
+		opts := make([]agent.Option, len(a.Picks))
+		for j, n := range a.Picks {
+			opts[j] = form[i].Options[n-1]
+		}
+		if len(opts) == 1 {
+			out[i].Picked = &opts[0]
+		} else {
+			out[i].Picks = opts
+		}
+	}
+	return out, true
+}
+
+// sameAnswers は記録の答え actual が、送った answers（番号だけ）と質問の数・各問の選択肢まで同じか。
+func sameAnswers(answers []pane.PickAnswer, actual []pane.PickedAnswer) bool {
+	if len(actual) != len(answers) {
+		return false
+	}
+	for i, a := range answers {
+		r := actual[i]
+		if r.Custom || len(r.Picks) > 0 || r.Picked == nil || r.Picked.N != a.N {
+			return false
+		}
+	}
+	return true
+}
+
+// answersOnScreen は普通の画面のペインで answers を順に答える。2 つ目からは、前の答えのあとに次の質問が開いたのを確かめてから答える。
+// form が分かるときは、画面の質問が答えようとしている質問か（ほかの質問の文なら cursor_mismatch）を確かめる。
+// 次の質問が開かずに Submit の行やフォームの終わりになったときは、残りの答えは送らずに cursor_mismatch（reason: form_ended）で止める。
+func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad agent.Adapter, card agent.Card, form []agent.FormQuestion, answers []pane.PickAnswer) (pane.PickResult, error) {
+	got := make([]pane.PickedAnswer, 0, len(answers))
+	for i, a := range answers {
+		if i > 0 {
+			next, err := o.awaitNextQuestion(ctx, p.ID, ad, card.Question)
+			if err != nil {
+				return pane.PickResult{}, withQuestion(err, i+1)
+			}
+			card = next
+		}
+		if len(form) > 0 && !pane.FormMatches(form, i, card.Question) {
+			return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "question_mismatch", "question", i+1)
+		}
+		picked, err := o.answerCard(ctx, p.ID, ad, card, a)
+		if err != nil {
+			return pane.PickResult{}, withQuestion(err, i+1)
+		}
+		got = append(got, pane.PickedAnswer{Question: i + 1, Picked: picked, Custom: a.Text != ""})
+	}
+	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
+	if err != nil {
+		return pane.PickResult{}, err
+	}
+	return pane.PickResult{OK: closed, State: o.stateOf(ctx, p.ID), CardClosed: closed, Answers: got}, nil
+}
+
+// awaitNextQuestion は、答えの Enter のあとに次の質問のカード（question と別の質問）が開くまで待つ（上限 accept_timeout）。
+// Submit の行に移った・フォームが閉じた・上限までに開かなかったときは cursor_mismatch（reason: form_ended）。
+func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Adapter, question string) (agent.Card, error) {
+	sub, _ := ad.(agent.Submitter)
+	var next agent.Card
+	ended := false
+	opened, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
+		st, rd := o.look(ctx, id, ad)
+		if st != agent.StateAsking {
+			ended = st != agent.StateUnknown
+			return ended
+		}
+		screen := agent.NewScreen(rd.Lines)
+		if sub != nil && sub.SubmitFocused(screen) {
+			ended = true
+			return true
+		}
+		if c, ok := ad.ParseCard(screen); ok && c.Question != question {
+			next = c
+			return true
+		}
+		return false
+	})
+	if err != nil {
+		return agent.Card{}, err
+	}
+	if !opened || ended {
+		return agent.Card{}, apperr.New(apperr.CursorMismatch, "reason", "form_ended")
+	}
+	return next, nil
+}
+
+// withQuestion は err が *apperr.Error なら details.question を足して返す（すでにあれば変えない）。
+func withQuestion(err error, n int) error {
+	e := apperr.As(err)
+	if _, ok := e.Details["question"]; ok {
+		return e
+	}
+	if e.Details == nil {
+		e.Details = map[string]any{}
+	}
+	e.Details["question"] = n
+	return e
+}

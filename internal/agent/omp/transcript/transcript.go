@@ -22,6 +22,10 @@ type Message struct {
 	Stop  string // assistant の stopReason（toolUse・stop・aborted・error など）
 	Text  string // text の部分をつないだもの
 	Calls []Call
+	// CallID は toolResult の toolCallId（どの呼び出しの結果か）。
+	CallID string
+	// Answers は ask の toolResult の details.answers の answer（質問の順の答えの文言）。取り消されたなどで答えが無ければ nil。
+	Answers []string
 }
 
 // Call はモデルのツールの呼び出し。
@@ -39,7 +43,17 @@ type rawMessage struct {
 		Role       string          `json:"role"`
 		StopReason string          `json:"stopReason"`
 		Content    json.RawMessage `json:"content"`
+		ToolCallID string          `json:"toolCallId"`
+		ToolName   string          `json:"toolName"`
+		Details    json.RawMessage `json:"details"`
 	} `json:"message"`
+}
+
+// askDetails は ask の toolResult の details のうち、読む項目（omp v19 の `{answers: [{name, question, answer}]}`）。
+type askDetails struct {
+	Answers []struct {
+		Answer string `json:"answer"`
+	} `json:"answers"`
 }
 
 type rawBlock struct {
@@ -105,7 +119,10 @@ func parseMessage(line []byte) (Message, bool) {
 	default:
 		return Message{}, false
 	}
-	m := Message{At: at, Role: r.Message.Role, Stop: r.Message.StopReason}
+	m := Message{At: at, Role: r.Message.Role, Stop: r.Message.StopReason, CallID: r.Message.ToolCallID}
+	if m.Role == "toolResult" && r.Message.ToolName == "ask" {
+		m.Answers = askAnswers(r.Message.Details)
+	}
 	var text string
 	if json.Unmarshal(r.Message.Content, &text) == nil {
 		m.Text = text
@@ -126,6 +143,32 @@ func parseMessage(line []byte) (Message, bool) {
 	}
 	m.Text = strings.Join(parts, "\n")
 	return m, true
+}
+
+// askAnswers は ask の toolResult の details から答えの文言を質問の順で返す。読めない・答えが無ければ nil。
+func askAnswers(raw json.RawMessage) []string {
+	var d askDetails
+	if len(raw) == 0 || json.Unmarshal(raw, &d) != nil || len(d.Answers) == 0 {
+		return nil
+	}
+	out := make([]string, len(d.Answers))
+	for i, a := range d.Answers {
+		out[i] = a.Answer
+	}
+	return out
+}
+
+// AskResult は callID の ask の呼び出しの結果を探し、記録された答え（取り消されたなどで無ければ nil）を返す。結果がまだ無ければ ok=false。
+func AskResult(msgs []Message, callID string) (answers []string, ok bool) {
+	if callID == "" {
+		return nil, false
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if m := msgs[i]; m.Role == "toolResult" && m.CallID == callID {
+			return m.Answers, true
+		}
+	}
+	return nil, false
 }
 
 // InTurn は最後のやり取りで番が終わっていないか。ユーザーの指示・ツールの結果・ツールの呼び出し（assistant で stopReason=toolUse）は番の途中

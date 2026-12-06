@@ -115,7 +115,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
 | `custom_not_allowed` | `text` を受け付けないカード | `ask_pick` |
-| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない） | `ask_pick` |
+| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）など。`answers` のときは `details.question`（質問の番号） | `ask_pick` |
 | `confirm_required` | `confirm: true` がない | `send_escape` |
 | `forbidden_control_char` | 貼り付け本文に許可しない制御文字 | `send_text`・`dispatch` |
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
@@ -223,3 +223,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.41 | 2026-12-04 | endpoints-autoclose.md §5.8・§5.9：`close_reason` に `superseded`（決める前に対象から外れた）・`wait_timeout`（置いてから 5 分たっても決まらない）を追加。置いた通知は出ないまま消さない。endpoints-report.md §5.7：省略した `title` の既定が 80 字を超えるときの縮め方。endpoints-pane.md `report_read`：`summary.status` は `ok: true` なら常に出す（無ければ `""`）と実装に合わせた | PR #181 の独立レビューの指摘（Issue #180） |
 | 1.42 | 2026-12-05 | endpoints-autoclose.md §5.8・§5.9：置いた `pane.idle_report` は、ペインが動き出しただけでは出さず、次の入力待ちの 1 件にする。`superseded` の件は `status`・`summary.status` が `superseded`、置いた要点は新しい `held_summary`。`wait_timeout` は通知だけ出して対象から外さず、閉じたときの通知は別の `event_id` | PR #181（Issue #180） |
 | 1.43 | 2026-12-05 | endpoints-autoclose.md §5.8・§5.9：自動クローズが閉じるときの最終報告の `archive/` のファイルを 1 つにする（`pane_close` が自動クローズの控えの場所へ移して置き換える。権限は 0600）。`pane.idle_report` に `note_archived`（閉じたときの `pane_close` の `note_archived` と同じ。閉じなかった・メモが無い・移せなかったときは `false`）を追加。endpoints-pane.md `pane_close`：自動クローズが呼ぶときの最終報告の移し先を明記（手での `pane_close` は変わらない） | Issue #182・#183 |
+| 1.44 | 2026-12-05 | endpoints-pane.md：`ask_card` は質問が複数のフォームの全問（`questions`・`current`）を返す。`ask_pick` に `answers`（質問ごとの答えをまとめて渡し、`Submit` まで進む。応答に `answers`）。`send_escape`：質問中は質問が残れば Esc をもう 1 回送る。§3.2 `cursor_mismatch` の `details.reason` に `question_mismatch`・`form_ended`。1 問だけのカードの `ask_pick`（`n`・`text`）の動きは変えない | Issue #185 |

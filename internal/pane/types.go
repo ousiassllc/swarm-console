@@ -132,8 +132,25 @@ type Registry interface {
 type PickResult struct {
 	OK         bool
 	State      agent.State
-	Picked     *agent.Option // 選んだ選択肢（text のときは nil）
+	Picked     *agent.Option // 選んだ選択肢（text のときは nil）。answers で答えたときは nil（Answers を見る）
 	CardClosed bool
+	// Answers は answers で答えたときの、質問ごとの答え（質問の順）。n・text で答えたときは nil。
+	Answers []PickedAnswer
+}
+
+// PickAnswer は ask_pick の answers の 1 つ（質問 1 つへの答え）。N か Text のどちらか一方を入れる（Text は「その他」に打つ文字）。
+type PickAnswer struct {
+	N    int
+	Text string
+}
+
+// PickedAnswer は answers の 1 つを送った結果。Question は質問の番号（1 始まり）。選択肢を選んだときは Picked、「その他」に打ったときは Custom（本文は返さない）。
+// tern の画面で、会話の記録に確定した答えが複数選択で 2 つ以上の選択肢だったときは、Picked ではなく Picks に全部入れる（選択肢の順）。
+type PickedAnswer struct {
+	Question int
+	Picked   *agent.Option
+	Picks    []agent.Option
+	Custom   bool
 }
 
 // SendResult は send_text の結果。Reaction・ReactionBasis は、すでに working・stalled のペインへ送ったときだけ入る（Issue #120）。
@@ -200,6 +217,8 @@ type DispatchResult struct {
 // 事前条件を満たさなければ何も送らず *apperr.Error を返す。送信後に期待どおりでなければ OK=false と現在の State を返す。
 type Ops interface {
 	PickAsk(ctx context.Context, ref Ref, n int, text string) (PickResult, error)
+	// PickAnswers は質問フォームの質問を最初から順に、answers で全部答えて Submit まで進める（Issue #185）。
+	PickAnswers(ctx context.Context, ref Ref, answers []PickAnswer) (PickResult, error)
 	SendText(ctx context.Context, ref Ref, text string) (SendResult, error)
 	Escape(ctx context.Context, ref Ref) (EscapeResult, error)
 	Start(ctx context.Context, ref Ref, agentName, cwd, title string, opts agent.StartOptions) (StartResult, error)

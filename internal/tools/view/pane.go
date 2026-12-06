@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/pane"
@@ -79,13 +80,26 @@ type optionJSON struct {
 	Recommended bool   `json:"recommended,omitempty"`
 }
 
-type askCardJSON struct {
-	Asking       bool         `json:"asking"`
+// formQuestionJSON は質問が複数のフォームの質問 1 つ（ask_card の questions）。n は質問の番号（1 始まり）。
+type formQuestionJSON struct {
+	N            int          `json:"n"`
 	Question     string       `json:"question"`
 	Options      []optionJSON `json:"options"`
-	Cursor       int          `json:"cursor"`
+	Multi        bool         `json:"multi,omitempty"`
 	AllowsCustom bool         `json:"allows_custom"`
-	Truncated    bool         `json:"truncated,omitempty"`
+}
+
+// askCardJSON の question・options・cursor・allows_custom は、画面に開いているカードのもの。
+// questions・current は質問が複数のフォームのときだけ付く（current は画面から決められないとき付かない）。
+type askCardJSON struct {
+	Asking       bool               `json:"asking"`
+	Question     string             `json:"question"`
+	Options      []optionJSON       `json:"options"`
+	Cursor       int                `json:"cursor"`
+	AllowsCustom bool               `json:"allows_custom"`
+	Questions    []formQuestionJSON `json:"questions,omitempty"`
+	Current      int                `json:"current,omitempty"`
+	Truncated    bool               `json:"truncated,omitempty"`
 }
 
 func (e *env) askCardTool() toolkit.Tool {
@@ -115,13 +129,25 @@ func (e *env) askCard(ctx context.Context, c auth.Client, raw json.RawMessage) (
 		return toolkit.Result{Text: `{"asking":false}`}, nil
 	}
 	out := askCardJSON{
-		Asking: true, Question: card.Question, Options: make([]optionJSON, 0, len(card.Options)),
+		Asking: true, Question: card.Question,
 		Cursor: card.Cursor, AllowsCustom: card.AllowsCustom, Truncated: card.Truncated,
 	}
-	for _, o := range card.Options {
-		out.Options = append(out.Options, optionJSON{N: o.N, Label: o.Label, Recommended: o.Recommended})
+	out.Options = optionsJSON(card.Options)
+	out.Current = card.Current
+	for i, q := range card.Form {
+		out.Questions = append(out.Questions, formQuestionJSON{
+			N: i + 1, Question: q.Question, Options: optionsJSON(q.Options), Multi: q.Multi, AllowsCustom: q.AllowsCustom,
+		})
 	}
 	return toolkit.MarshalResult(out)
+}
+
+func optionsJSON(opts []agent.Option) []optionJSON {
+	out := make([]optionJSON, 0, len(opts))
+	for _, o := range opts {
+		out = append(out, optionJSON{N: o.N, Label: o.Label, Recommended: o.Recommended})
+	}
+	return out
 }
 
 type reportReadJSON struct {

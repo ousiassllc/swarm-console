@@ -76,6 +76,7 @@ type Ops struct {
 	LastRef      pane.Ref
 	LastN        int
 	LastText     string
+	LastAnswers  []pane.PickAnswer
 	LastAgent    string
 	LastCwd      string
 	LastTitle    string
@@ -104,6 +105,12 @@ func (o *Ops) Called() bool {
 func (o *Ops) PickAsk(_ context.Context, ref pane.Ref, n int, text string) (pane.PickResult, error) {
 	o.LastN, o.LastText = n, text
 	return o.Pick, o.record("PickAsk", ref)
+}
+
+// PickAnswers は記録して Pick を返す。
+func (o *Ops) PickAnswers(_ context.Context, ref pane.Ref, answers []pane.PickAnswer) (pane.PickResult, error) {
+	o.LastAnswers = answers
+	return o.Pick, o.record("PickAnswers", ref)
 }
 
 // SendText は記録して Send を返す。
