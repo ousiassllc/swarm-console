@@ -245,7 +245,7 @@ type Registry interface {
 | `SendText(ref, text)` | ロック → 検証 → `load-buffer -`（標準入力・一意なバッファ名）→ `paste-buffer -p -d`（失敗・中断したら `delete-buffer -b <一意名>` で本文を残さない）→ 1 秒 → 貼り付けの確認メニューが開いていれば閉じるキーを送って閉じるまで待つ（`agent.PasteMenu` を実装したアダプタだけ。閉じなければ Enter を送らず `ok:false`）→ Enter → 受理を待つ（2 秒たっても `idle` と読めるときは、期限の中で Enter を 2 秒おきに送り直し、回数・経過時間をログに残す。P-101・P-102）→ 送る前が `working`・`stalled` なら、`agent.ReactionProbe`（omp のセッションの jsonl。`PaneState.AgentPID`）で `reaction` が決まるまで待つ（500 ms ごと。上限は受理のあと `max(accept_timeout, start_timeout)`。`acted` なら `ok`・`accepted` を `true`。`idle` のペインでは読まない。P-109）。`render.DispatchInput.FollowUp` で組み立てた全文は tools 層が渡す |
 | `Escape(ref)` | ロック → `send-keys Escape` → 状態遷移を待つ → `notes.Log` |
 | `Start(ref, agent, cwd, title, opts)` | 検証（`opts` を含む。何も送る前に落とす）→ ロック → `select-pane -T` → `cd <cwd>` → 起動コマンド（`opts.Command(agent, 上書き後の起動コマンド)`。指定があれば末尾に旗を足した 1 行。`opts` が空なら今までと同じ）→ `idle` を待つ。`opts` があれば結果の `StartCommand` に送った 1 行を載せる |
-| `Close(ref)` | ロック → 終了コマンドを「文字列 → 1 秒 → Enter → 1 秒」で送る → 状態が `shell` に戻るまで待つ（スナップショットを 500 ms ごとに取り直す。上限は `accept_timeout`。超えたら何も送らず `apperr.ExitTimeout`）→ `cd ~`・`clear` を同じ間隔で送る → タイトル消し → 画面確認 → `notes.Archive` |
+| `Close(ref)` | ロック → 終了コマンドを「文字列 → 1 秒 → Enter → 1 秒」で送る → 状態が `shell` に戻るまで待つ（スナップショットを 500 ms ごとに取り直す。上限は `accept_timeout` と `start_timeout` の長いほう（`closeWindow`。P-135）。超えたら何も送らず `apperr.ExitTimeout`）→ `cd ~`・`clear` を同じ間隔で送る → タイトル消し → 画面確認（同じ上限まで待つ）→ `notes.Archive` |
 | `Dispatch(ref, args)` | ロック → 状態確認（`idle` に `args.Start`（`model`・`thinking`）があれば `start_options_not_applicable`）→ `render.Dispatch` → 検証 → （`Start`。`args.Start` を渡す）→ 古い報告を移動 → `SendText` と同じ貼り付け・メニューを閉じる・Enter・受理待ち（閉じなければ `sent: true`・`ok: false`）→ `notes.Set` |
 
 固定時間の待ち（1 秒）は元仕様の手順どおり。それ以外の待ちは上限付きの条件待ち（ポーリング）で、`clock` を通す。
