@@ -31,15 +31,16 @@ handoff / 現行パックの 16px（とやや 32px）は、1024 からの縮小�
 - `icon.icns` / `nefos-hub.icns` — 同じ中身。icnsutil で検証済み
 - `check-sheet.png` — 現行 vs v2、実寸と 8x、地は `#f5f5f4` / `#202124` / `#0e0e0e`。フッターに 24 / 48 / 64 と icns の対応表
 
-### icns / iconset の対応
+### icns / iconset の対応（Apple グリッド、2026-12-07）
 
-- `icon_16x16.png` = v2 16
-- `icon_16x16@2x.png` = v2 32
-- `icon_32x32.png` = v2 32
-- `icon_32x32@2x.png` = v2 64（フラット、3px リング、リム。48 の拡大ではない）
-- `icon_128x128.png` = lit 128
-- `icon_128x128@2x.png` / `icon_256x256.png` = lit 256
-- `icon_256x256@2x.png` / `icon_512x512.png` = lit 512
-- `icon_512x512@2x.png` = lit 1024
+キャンバスは透明。タイルは 824/1024 で中央（1024 では余白 100px）。
+
+- `icon_16x16.png` = 16 キャンバス、v2 フラット 14px タイル（余白 1px、影なし）
+- `icon_16x16@2x.png` / `icon_32x32.png` = 32 キャンバス、v2 フラット 26px タイル（余白 3px）
+- `icon_32x32@2x.png` = 64 キャンバス、v2 フラット 52px タイル（余白 6px）
+- `icon_128x128.png` 以降 = ライト付き 1024 マスターをタイルに縮小＋ソフトシャドウ
+- `icon_512x512@2x.png` = `macos-appicon-1024.png` と同一
+
+フルブリードの以前の icns は `icon-fullbleed-prev.icns`。ico / favicon / Linux PNG 16–64 / `nefos-hub-1024.png` はフルブリードのまま変えていない。確認シートは `check-sheet-icns-grid.png`。
 
 GitHub への書き込み・PR・Issue はこのパックの範囲外。差し込みは担当の子 → かな経由。
