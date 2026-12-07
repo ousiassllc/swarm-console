@@ -192,37 +192,47 @@ func (n *Notifier) enqueueAskingLocked(p *pane.PaneState, id string, at time.Tim
 //	working・stalled → 回を始める（そのときの最終報告を Base に覚える）。done の回のあとでも、新しい回。
 //	                   done の回のあとは、件を作ったときの最終報告（Sent）を Base にする（その後に書き直されていれば、この回の idle で送る）
 //	idle（回あり）   → 待ちに移る。最終報告が Base から変わっていれば項目を作って送る（回は done）
+//	idle（done の回） → 最終報告が Sent から変わったまま、IdleSettle の間 idle が続き、その間に変わらなければ、新しい event_id で送る（stepRewritten）
 //	shell            → 回を捨てる
 //	asking・unknown  → 変えない（質問や一時的な判定不能をはさんでも、同じ回）
 func (n *Notifier) stepRound(snap *pane.Snapshot, p *pane.PaneState) bool {
 	e := n.entries[p.ID]
+	if e != nil && p.State != agent.StateIdle {
+		e.quiet = nil // idle が続いている間だけ数える
+	}
 	switch p.State {
 	case agent.StateWorking, agent.StateStalled:
 		if e != nil && e.Phase == phaseWorking {
 			return n.rebaseLocked(p, e)
 		}
 		n.entries[p.ID] = n.newRound(p, e)
+		n.logRound("回を始めました", p, n.entries[p.ID].Base, "state", string(p.State))
 		return true
 	case agent.StateShell:
 		if e == nil {
 			return false
 		}
+		n.logRound("shell に戻ったので回を捨てます", p, n.stat(p), "phase", e.Phase)
 		delete(n.entries, p.ID)
 		return true
 	case agent.StateIdle:
-		if e == nil || e.Phase == phaseDone {
+		if e == nil {
 			return false
+		}
+		if e.Phase == phaseDone {
+			return n.stepRewritten(snap, p, e)
 		}
 		dirty := false
 		if e.Phase == phaseWorking {
 			e.Phase, e.ChangedAt, e.EventID = phaseWaiting, snap.At, eventID(p.Session, p.ID, snap.At)
+			n.logRound("idle になりました。最終報告が書かれるのを待ちます", p, e.Base)
 			dirty = true
 		}
 		if n.rebaseLocked(p, e) { // 違うファイルになったので、比べずに取り直す
 			return true
 		}
 		if cur := n.stat(p); cur.Exists && cur != e.Base {
-			n.completeRoundLocked(snap, p, e, cur)
+			n.completeRoundLocked(snap, p, e, cur, "round")
 			return true
 		}
 		return dirty
@@ -254,10 +264,11 @@ func (n *Notifier) rebaseLocked(p *pane.PaneState, e *entry) bool {
 }
 
 // completeRoundLocked は最終報告が書かれた回を終える。本文を 1 回だけ作って outbox に入れ、回を done にする
-// （同じ idle の回では二度と作らない。次の working で新しい回）。cur は「書けた」と見た最終報告で、次の回の Base になる（Sent）。
+// （次の working で新しい回。idle のまま書き直されたときだけ stepRewritten が同じ回で 1 件足す）。cur は「書けた」と見た最終報告で、次の回の Base になる（Sent）。
+// kind は journal に出す印（round: working から idle になって書けた、rewrite: 送ったあと idle のまま書き直された）。
 // 自動クローズの対象のペイン（Options.Hold）は件を作らない（閉じるかどうかを決めたあとに、自動クローズが 1 回だけ出す。Issue #180）。
 // 台帳へは Observe が書いてから、送りが始まる。
-func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e *entry, cur reportStat) {
+func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e *entry, cur reportStat, kind string) {
 	e.Phase, e.Sent = phaseDone, &cur
 	if _, ok := n.o.Config.Target(p.Session); !ok {
 		return // このセッションには送り先が無い（[webhook] もセッションの表も無い、または url が空）。何も作らず、何も送らない
@@ -268,6 +279,7 @@ func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e
 	}
 	sum := n.summary(p)
 	if n.o.Hold != nil && n.o.Hold(snap, p, HeldRound{ReportPath: n.reportPath(p), Summary: sum, IdleSince: e.ChangedAt}) {
+		n.logRound("回を終えました（自動クローズが決めるまで置きます）", p, cur, "kind", kind, "event_id", e.EventID)
 		return
 	}
 	body, err := json.Marshal(newPayload(n.o.ReportDir, p, e, sum))
@@ -275,6 +287,7 @@ func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e
 		n.o.Logger.Error("webhook の本文を作れませんでした", "event_id", e.EventID)
 		return
 	}
+	n.logRound("回を終えました（件を作りました）", p, cur, "kind", kind, "event_id", e.EventID)
 	it := &item{EventID: e.EventID, Payload: body}
 	n.outbox[it.EventID] = it
 	n.startItemLocked(it)

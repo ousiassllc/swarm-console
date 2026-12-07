@@ -36,6 +36,14 @@ type entry struct {
 	// 件を作ってから次の working を見るまでに最終報告が書き直されても、その回の idle で「書けた」と読めるようにするため。
 	// 無い（#115 より前の台帳の done）ときは、次の working を見たときの最終報告を Base にする（今までどおり）。
 	Sent *reportStat `json:"report_sent,omitempty"`
+
+	quiet *quiet // done のあと idle のまま Sent から変わった最終報告を見始めた記録（保存しない。再起動したら数え直す）
+}
+
+// quiet は done の回のペインが idle のまま、最終報告が Sent から変わったのを見て、書き込みが止まるのを待っているときの記録。
+type quiet struct {
+	stat  reportStat // 変わった最終報告の様子。これがまた変わったら書き込み中なので数え直す
+	since time.Time  // この様子を最初に見たスナップショットの時刻
 }
 
 // item は送る約束をした 1 件（outbox）。回の状態とは独立で、ペインが working に戻っても・消えても・tmux が再起動しても、

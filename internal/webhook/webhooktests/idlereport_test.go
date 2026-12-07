@@ -24,7 +24,8 @@ func idleRig(t *testing.T) (*rig, *receiver) {
 	return newRig(t, r.target(3)), r
 }
 
-// working→idle とレポート作成で POST が 1 回だけ届く。同じ回では、そのあと何度スナップショットを見ても、レポートを更新しても、重ねて送らない。
+// working→idle とレポート作成で POST が 1 回だけ届く。同じ回では、そのあと何度スナップショットを見ても、重ねて送らない。
+// idle のまま最終報告を更新しても、idle が IdleSettle 続いて変わらなくなるまでは重ねて送らない（それより先は rewritten_test.go）。
 func TestPostsOnceWhenWorkingToIdleWithReport(t *testing.T) {
 	g, r := idleRig(t)
 	g.see("0", agent.StateWorking)
@@ -52,6 +53,7 @@ func TestPostsOnceWhenWorkingToIdleWithReport(t *testing.T) {
 	g.report("0", "done again, longer\n")
 	g.see("0", agent.StateIdle)
 	g.see("0", agent.StateIdle)
+	g.see("0", agent.StateIdle) // 更新を見てから 10 秒。IdleSettle（15 秒）には届かない
 	if got := len(r.received()); got != 1 {
 		t.Fatalf("同じ回で重ねて送っています: %d 回", got)
 	}
