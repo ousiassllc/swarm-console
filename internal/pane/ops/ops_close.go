@@ -52,23 +52,37 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 			return res, err
 		}
 	}
-	for _, s := range []string{stepCD, stepClear} {
-		if err := o.typeLine(ctx, p.ID, s); err != nil {
+	var clean bool
+	for attempt := 0; attempt < closeAttempts && !clean; attempt++ {
+		// 2 回目は 1 回目で片付かなかったときのやり直し。steps には 1 回目の手順だけ載せる。
+		note := func(s string) {
+			if attempt == 0 {
+				res.Steps = append(res.Steps, s)
+			}
+		}
+		if err := o.clearInput(ctx, p.ID); err != nil {
 			return res, err
 		}
-		res.Steps = append(res.Steps, s)
-	}
-	if err := o.deps.Tmux.SetTitle(ctx, p.ID, ""); err != nil {
-		return res, pane.TmuxError(err)
-	}
-	res.Steps = append(res.Steps, stepTitle)
-
-	clean, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
-		text, err := o.deps.Tmux.Capture(ctx, p.ID, pane.CaptureLines)
-		return err == nil && o.promptOnly(pane.SplitLines(text))
-	})
-	if err != nil {
-		return res, err
+		for _, s := range []string{stepCD, stepClear} {
+			if err := o.typeLine(ctx, p.ID, s); err != nil {
+				return res, err
+			}
+			note(s)
+		}
+		if attempt == 0 {
+			if err := o.deps.Tmux.SetTitle(ctx, p.ID, ""); err != nil {
+				return res, pane.TmuxError(err)
+			}
+			note(stepTitle)
+		}
+		var err error
+		clean, err = o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
+			text, err := o.deps.Tmux.Capture(ctx, p.ID, pane.CaptureLines)
+			return err == nil && o.promptOnly(pane.SplitLines(text))
+		})
+		if err != nil {
+			return res, err
+		}
 	}
 	res.State = o.stateOf(ctx, p.ID)
 	if !clean {
@@ -94,6 +108,18 @@ func (o *Operator) waitShell(ctx context.Context, p pane.PaneState) error {
 		return apperr.New(apperr.ExitTimeout, "pane", p.Pos, "state", string(last))
 	}
 	return nil
+}
+
+// closeAttempts は cd ~ と clear で入力欄を片付ける回数の上限（1 回やり直す。Issue #193）。
+const closeAttempts = 2
+
+// clearInput はシェルの入力欄を空にする（C-c → C-u。1 回の send-keys）。tern の応答（tsp;e;…）などが入力欄に残っていると、
+// 続けて送る cd ~ と clear がそれにくっついて cd ~clear になる（Issue #193）。送ったあと 1 秒待つ。
+func (o *Operator) clearInput(ctx context.Context, id string) error {
+	if err := o.sendKeys(ctx, id, "C-c", "C-u"); err != nil {
+		return err
+	}
+	return o.sleep(ctx, fixedWait)
 }
 
 // typeLine は「文字列 → 1 秒 → Enter → 1 秒」を送る。文字列を送った後は、ctx がキャンセルされても

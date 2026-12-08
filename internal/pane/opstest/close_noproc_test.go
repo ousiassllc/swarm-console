@@ -51,7 +51,7 @@ func TestCloseWithoutProcTreeIgnoresLeftoverScreen(t *testing.T) {
 	if !res.OK || res.State != agent.StateShell {
 		t.Fatalf("res = %+v", res)
 	}
-	if want := []string{`literal %0 "/exit"`, "keys %0 Enter", `literal %0 "cd ~"`, "keys %0 Enter", `literal %0 "clear"`, "keys %0 Enter", `title %0 ""`}; !equalStrings(opStrings(f), want) {
+	if want := []string{`literal %0 "/exit"`, "keys %0 Enter", "keys %0 C-c C-u", `literal %0 "cd ~"`, "keys %0 Enter", `literal %0 "clear"`, "keys %0 Enter", `title %0 ""`}; !equalStrings(opStrings(f), want) {
 		t.Fatalf("ops = %v", opStrings(f))
 	}
 }
