@@ -19,7 +19,7 @@
 この文書は 1 ファイル 300 行の上限（Linterly）のため、次のファイルに分けている。節番号は分割前の通し番号のまま、どのファイルでも同じ番号で引く。
 
 - [ER / データモデル（本書）](er.md)：ファイル一覧、§1 全体 ER 図、§2 notes.json
-- [ER：tokens.toml・実行時のペイン状態・順番待ち](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）、§10 順番待ち（queue.json）
+- [ER：tokens.toml・実行時のペイン状態・順番待ち](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）、§10 順番待ち（queue.json）、§11 通知先のマスター（swarm-console.db）
 - [ER：config.toml・profiles.toml ほか](er-config.md)：§5 config.toml、§6 profiles.toml、§7 最終報告ファイル、§8 自己更新のファイル、§9 webhook の台帳
 
 ## 1. 全体ER図
@@ -169,6 +169,7 @@ erDiagram
 | `resume_id` | string | 任意 | 2000 字 | 再開 ID（エージェントのセッション ID） |
 | `memo` | string | 任意 | 4000 字 | 自由メモ |
 | `accepted_via` | string | サーバー | `task`・`manual` | 受理の経路（Issue #180。P-132）。`dispatch_task` が受理したら `task`、`dispatch` が受理したら `manual`。受理したとき（`accepted: true`）にサーバーが書き（メモが無ければ作る。メモの保存に失敗しても送信は済んでいるのでエラーにせず WARN ログだけ）、同じペインで次に受理されたら上書きする。`note_set` では書けず・消せない（`invalid_args`・`details.reason: "read_only"`） |
+| `notify_to` | string | サーバー | 通知先の ID（`nd_…`） | 最後に送った指示の通知先（Issue #195）。`dispatch_task` が指示文を送ったとき、その依頼の `notify_id` を入れる（なければ消す）。`dispatch` が指示文を送ったときも消す（受理されなかった送信でも、送ったなら入れ替わる）。ペインを使い回しても前の依頼の通知先が残らないようにするためで、webhook の `pane.idle_report`（自動クローズの対象にならない依頼のもの）はこの ID の送り先だけに送る。`note_set` では書けない（`invalid_args`）。履歴へ移るときもそのまま移る |
 | `updated_at` | string | サーバー | — | RFC 3339。`note_set`・`note_log` の書き込みで更新。クライアントは書けない |
 | `log` | NOTE_LOG[] | サーバー | 50 行 | `note_log` と `send_escape` の自動記録 |
 
@@ -282,3 +283,4 @@ erDiagram
 | 1.37 | 2026-12-05 | §5 `config.toml`（er-config.md）：`[ops] autoclose_hold_limit`（置いた `pane.idle_report` を自動クローズが決めるまで待つ上限。既定 5m。下限 30s。30s より短い値・書式の間違いは起動拒否）。§10 `queue.json`（er-runtime.md）：`held_at` の上限が設定になった | PR #181（Issue #180） |
 | 1.38 | 2026-12-05 | §10 `queue.json`（er-runtime.md）：`closable` に `resumed`・`timed_out`。置いた通知は動き出しただけでは外さない。`wait_timeout` は対象に残す。§5 `autoclose_hold_limit`・config.toml.example の説明を合わせた | PR #181（Issue #180） |
 | 1.39 | 2026-12-05 | §5 `config.toml`（er-config.md）：`[ops] autoclose_hold_limit` の下限 `30s`（`30s` ちょうどは通し、より短い値は起動拒否）。deployment.md §8・config.toml.example も合わせた | PR #181（Issue #180） |
+| 1.39 | 2026-12-09 | §11 通知先のマスター `swarm-console.db`（er-runtime.md。SQLite。`notify_destinations`）。§10 `queue.json`：`entries[]`・`active[]` に `notify_id`。§2.2 PANE_NOTE：`notify_to`（サーバーだけが書く）。§9（er-config.md）：outbox の件に `dest` | Issue #195 |

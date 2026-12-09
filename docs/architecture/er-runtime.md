@@ -161,6 +161,7 @@ erDiagram
         int resends "accepted: false のあとの再送の回数（0〜1）。再起動で戻らない"
         string failed_at "failed のとき"
         string reason "failed のとき。not_accepted・close_failed・interrupted かエラーコード"
+        string notify_id "dispatch_task の notify_id（通知先のマスターの ID。Issue #195）。省略は無し（デフォルトの [webhook]）"
     }
     ACTIVE_REQUEST {
         string key "repo + skill + (pr または 並べ替えた issues)"
@@ -169,6 +170,7 @@ erDiagram
         string pane "受理したペイン ID"
         string pane_pos
         string accepted_at "RFC 3339"
+        string notify_id "受理した依頼の notify_id（自動クローズの pane.idle_report の送り先）。省略は無し"
         string repo "自動クローズの pane.idle_report に載せる依頼の識別。省略可（comment・task・note は持たない）"
         string skill
         int[] issues
@@ -177,7 +179,7 @@ erDiagram
         string title
     }
     CLOSABLE_REQUEST {
-        string key "ACTIVE_REQUEST と同じ項目（key・queue_id・session・pane・pane_pos・accepted_at・repo・skill・issues・pr・title）"
+        string key "ACTIVE_REQUEST と同じ項目（key・queue_id・session・pane・pane_pos・accepted_at・notify_id・repo・skill・issues・pr・title）"
         string server_start "idle に戻った時点の tmux サーバーの起動時刻"
         int agent_pid "idle に戻った時点のエージェントの pid"
         object held "webhook が出さずに置いた pane.idle_report の中身（HELD_REPORT）。置いていなければ無い。wait_timeout の通知を出したあとは外す"
@@ -237,3 +239,20 @@ erDiagram
 | 書き込み方式 | `notes.json` と同じ（一時ファイル → `fsync` → `rename`。権限 600）。ロックの中で書く。空き・予約・受理の反映と同じロックの下で行い、tmux の送信はロックの外 |
 | 壊れたファイル | 読み込めない・`version` が違う・`queue_id` が空か重複・未知の `state`・`starting` に `pane` が無い・`failed` に `failed_at` が無いときは、`queue.json.corrupt-<時刻>` に退避し、空で開始して警告ログ（NFR-AVL-3） |
 | 秘密 | 保存するのは検証済みの値だけ（`comment` と `note` は `dispatch` と同じ秘密の検査を通ったもの）。トークン・`url`・`secret` は入らない |
+
+## 11. 通知先のマスター（swarm-console.db。Issue #195）
+
+完了通知（webhook）の送り先。SQLite の 1 ファイル `~/.local/share/swarm-console/swarm-console.db`（権限 600、ディレクトリ 700。`PRAGMA user_version` が版で、新しい版のファイルは開かない）。サーバーと CLI（`notify add|list|remove`）が別のプロセスで同じファイルを開き、サーバーは送るたびに引く（キャッシュしない）。
+
+```mermaid
+erDiagram
+    NOTIFY_DESTINATIONS {
+        string id PK "nd_ + 16 桁の小文字 hex（8 バイトの crypto/rand）"
+        string name UK "1〜64 字。前後の空白・制御文字なし"
+        string url "https（http はループバックと localhost だけ）。パス・クエリにトークンが入りうるので、応答・ログ・台帳に出さない"
+        string created_at "RFC 3339（UTC）"
+    }
+```
+
+`id` は `dispatch_task` の `notify_id`・ペインのメモの `notify_to`（§2.2。指示文を送ったときに入れ替える）・outbox の件の `dest`（er-config.md §9）が指す。消した `id` を指す件は、送らずに諦める。
+

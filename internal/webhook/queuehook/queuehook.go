@@ -107,19 +107,20 @@ func (s *Sink) Failed(e queue.Event) { s.enqueue(EventFailed, e) }
 // IdleReport は自動クローズの判定を pane.idle_report として入れる（ペインごと・受理ごとに 1 件）。
 func (s *Sink) IdleReport(r queue.Report) {
 	pl := newIdleReport(r)
-	s.enqueueBody(r.Session, pl.EventID, pl)
+	s.enqueueBody(r.Session, r.NotifyID, pl.EventID, pl)
 }
 
 func (s *Sink) enqueue(event string, e queue.Event) {
 	pl := newPayload(event, e)
-	s.enqueueBody(e.Session, pl.EventID, pl)
+	s.enqueueBody(e.Session, e.NotifyID, pl.EventID, pl)
 }
 
-func (s *Sink) enqueueBody(session, eventID string, pl any) {
+// enqueueBody は本文を outbox に入れる。notifyID は依頼の通知先 ID（空なら [webhook]・セッションの表の送り先）。
+func (s *Sink) enqueueBody(session, notifyID, eventID string, pl any) {
 	body, err := json.Marshal(pl)
 	if err != nil {
 		s.log.Error("webhook の本文を作れませんでした", "event_id", eventID)
 		return
 	}
-	s.n.Enqueue(session, eventID, body)
+	s.n.Enqueue(session, notifyID, eventID, body)
 }

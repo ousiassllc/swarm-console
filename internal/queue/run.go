@@ -177,7 +177,7 @@ func (s *Scheduler) markAccepted(c Claim) {
 func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 	a := active{
 		Key: e.Key(), QueueID: e.ID, Session: e.Session, Pane: paneID, PanePos: panePos, AcceptedAt: s.clk.Now(),
-		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title, NoAutoClose: e.NoAutoClose,
+		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title, NoAutoClose: e.NoAutoClose, NotifyID: e.NotifyID,
 	}
 	if _, i := s.entryLocked(e.ID); i >= 0 {
 		s.removeLocked(i)

@@ -87,6 +87,9 @@ type Entry struct {
 	// NoAutoClose は dispatch_task の autoclose: false（Issue #180 仕様 5）。受理しても自動クローズの対象にしない（同じペインで続きを流すとき）。
 	// 既定（autoclose: true）を false のゼロ値で持つので、前の queue.json もそのまま読める。
 	NoAutoClose bool `json:"no_autoclose,omitempty"`
+	// NotifyID は dispatch_task の notify_id（通知先のマスターの ID。Issue #195）。空ならデフォルトの送り先（[webhook]）。
+	// この依頼の queue.started・queue.failed・pane.idle_report は、この送り先だけに届ける。
+	NotifyID string `json:"notify_id,omitempty"`
 }
 
 // Key は重複判定の鍵。repo + skill + （pr があれば pr、なければ issues を順序なしで正規化）。comment・title は見ない。
@@ -147,6 +150,8 @@ type active struct {
 
 	// NoAutoClose は受理したときの autoclose: false。idle に戻っても自動クローズの対象（closable）に移さない。
 	NoAutoClose bool `json:"no_autoclose,omitempty"`
+	// NotifyID は受理した依頼の通知先 ID（Entry.NotifyID と同じ。自動クローズの pane.idle_report の送り先）。
+	NotifyID string `json:"notify_id,omitempty"`
 }
 
 // closable は自動クローズの対象（Issue #177 決定事項 7）：dispatch_task が受理して、ペインが idle に戻った（active から外れた）依頼。

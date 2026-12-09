@@ -5,6 +5,9 @@
 //	swarm-console token add <名前> --scope ops|report [--config <path>]
 //	swarm-console token revoke <名前> [--config <path>]
 //	swarm-console token list [--config <path>]
+//	swarm-console notify add <名前> --url <URL> [--config <path>]
+//	swarm-console notify list [--config <path>]
+//	swarm-console notify remove <ID> [--config <path>]
 //	swarm-console pair [--scope report|ops] [--sessions 0,1] [--name <表示名>] [--config <path>]
 //	swarm-console version [--check]
 package main
@@ -31,6 +34,9 @@ const usage = `Nefos Hub の使い方（コマンド名は swarm-console）:
   swarm-console token add <名前> --scope ops|report [--config <path>]
   swarm-console token revoke <名前> [--config <path>]
   swarm-console token list [--config <path>]
+  swarm-console notify add <名前> --url <URL> [--config <path>]   （完了通知の送り先の登録。ID が標準出力に出る）
+  swarm-console notify list [--config <path>]
+  swarm-console notify remove <ID> [--config <path>]
   swarm-console pair [--scope report|ops] [--sessions 0,1] [--name <表示名>] [--config <path>]   （swarm-viewer の接続文字列。token が標準出力に入る。pair --help 参照）
   swarm-console version [--check]
 `
@@ -56,6 +62,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = runSetup(ctx, args[1:], stdout, stderr, os.Stdin, os.Stdout, os.Getenv("TERM"))
 	case "token":
 		err = runToken(args[1:], stdout, stderr)
+	case "notify":
+		err = runNotify(args[1:], stdout, stderr)
 	case "pair":
 		err = pair.Run(args[1:], stdout, stderr)
 	case "version":

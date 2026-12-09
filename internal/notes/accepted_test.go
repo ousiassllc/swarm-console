@@ -39,3 +39,38 @@ func TestMarkAccepted(t *testing.T) {
 		t.Fatalf("読み直したメモ = %+v", n)
 	}
 }
+
+// Issue #195: notify_to（最後に送った指示の通知先 ID）はサーバーだけが書く（SetNotifyTo）。note_set では書けず、
+// 空にすると消え、ほかの項目を残し、要約（webhook が引く）に載る。メモが無いペインに空を書いてもメモは作らない。
+func TestSetNotifyTo(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, set := range []map[string]any{{"notify_to": "nd_0123456789abcdef"}, {"notify_to": nil}} {
+		_, err := e.s.Set(ctx, "%1", setOf(set))
+		wantCode(t, err, apperr.InvalidArgs, "notify_to")
+		wantCode(t, Check(setOf(set), nil), apperr.InvalidArgs, "notify_to")
+	}
+	if err := e.s.SetNotifyTo(ctx, "%1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.s.Get("%1"); ok {
+		t.Fatal("空を書いただけでメモができた")
+	}
+	e.set("%1", map[string]any{"repo": "o/r"})
+	if err := e.s.SetNotifyTo(ctx, "%1", "nd_0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.s.Summaries()["%1"]; got.NotifyID() != "nd_0123456789abcdef" || got.Repo != "o/r" {
+		t.Fatalf("要約 = %+v", got)
+	}
+	if n, _ := e.open().Get("%1"); n == nil || n.NotifyTo != "nd_0123456789abcdef" {
+		t.Fatalf("読み直したメモ = %+v", n)
+	}
+	if err := e.s.SetNotifyTo(ctx, "%1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := e.s.Get("%1"); n.NotifyTo != "" || n.Repo != "o/r" {
+		t.Fatalf("消したあと = %+v", n)
+	}
+	wantCode(t, e.s.SetNotifyTo(ctx, "bad", "x"), apperr.InvalidArgs, "pane")
+}

@@ -49,6 +49,7 @@ type Note struct {
 	Model       string     `json:"model,omitempty"`
 	Thinking    string     `json:"thinking,omitempty"`
 	AcceptedVia string     `json:"accepted_via,omitempty"`
+	NotifyTo    string     `json:"notify_to,omitempty"`
 	Instruction string     `json:"instruction,omitempty"`
 	Approval    *Approval  `json:"approval,omitempty"`
 	Rules       []string   `json:"rules,omitempty"`

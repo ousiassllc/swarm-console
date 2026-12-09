@@ -50,8 +50,9 @@ type quiet struct {
 // 送り終える（または諦める）まで台帳に残り、本文はそのまま（同じ署名で）送る。
 type item struct {
 	EventID  string          `json:"event_id"`
-	Payload  json.RawMessage `json:"payload"`  // 送る本文そのもの。再送も再起動後も、この 1 バイトも変えずに送る
-	Attempts int             `json:"attempts"` // 送った回数（送り始める前に増やして保存する。再起動をまたいで上限を共有する）
+	Payload  json.RawMessage `json:"payload"`        // 送る本文そのもの。再送も再起動後も、この 1 バイトも変えずに送る
+	Attempts int             `json:"attempts"`       // 送った回数（送り始める前に増やして保存する。再起動をまたいで上限を共有する）
+	Dest     string          `json:"dest,omitempty"` // 通知先のマスターの ID（Issue #195）。空なら [webhook]。あればその送り先だけ（消えていてもデフォルトへは回さない）
 
 	sending bool // 送信中（保存しない。二重に始めないための印）
 }

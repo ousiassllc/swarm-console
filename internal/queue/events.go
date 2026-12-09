@@ -15,6 +15,7 @@ import (
 // （webhook に載るので。NFR-SEC-18）。
 type Event struct {
 	QueueID   string
+	NotifyID  string // 依頼の通知先 ID（空ならデフォルトの送り先。Issue #195）
 	Session   string
 	Pane      string // 予約したペインの位置（接頭辞つき）
 	PaneLocal string // セッション内の位置（接頭辞なし。webhook の pane）
@@ -34,7 +35,7 @@ func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
 		local = e.PaneLocal
 	}
 	return Event{
-		QueueID: e.ID, Session: e.Session, Pane: ref.Pos, PaneLocal: local, PaneID: ref.ID,
+		QueueID: e.ID, NotifyID: e.NotifyID, Session: e.Session, Pane: ref.Pos, PaneLocal: local, PaneID: ref.ID,
 		Repo: e.Repo, Skill: e.Skill, Issues: append([]int(nil), e.Issues...), PR: e.PR, Title: e.Title, At: at,
 	}
 }
@@ -94,7 +95,7 @@ type pendingReport struct {
 
 func (p *pendingReport) report() Report {
 	h := p.Held
-	r := Report{Event: Event{QueueID: p.QueueID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
+	r := Report{Event: Event{QueueID: p.QueueID, NotifyID: p.NotifyID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
 		Skill: p.Skill, Issues: slices.Clone(p.Issues), PR: p.PR, Title: p.Title, At: p.DroppedAt}, AcceptedAt: p.AcceptedAt,
 		IdleSince: h.IdleSince, CloseReason: p.Reason, Summary: h.Summary, ReportPath: h.ReportPath, Note: h.Note}
 	if p.Reason == CloseSuperseded { // 置いたときの「完了」はもう言えない。要点は HeldSummary に分ける

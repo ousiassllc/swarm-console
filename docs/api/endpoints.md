@@ -10,6 +10,7 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
 - [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task` と順番待ち、§6 prompts と resources、§7 上限一覧
 - [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズ・§5.9 閉じたあとの `pane.idle_report`
+- [API 仕様：通知先](endpoints-notify.md)：§5 ツール：§5.10 `notify_add`・`notify_list`・`notify_remove`、§5.11 `dispatch_task` の `notify_id`
 
 ## 1. 接続
 
@@ -28,9 +29,9 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 | 窓口 | ツール | prompts | resources |
 |------|--------|---------|-----------|
 | `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`（12） | `report` | 全部（読み取りのみ） |
-| `/ops` | 上の 12 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`note_set`・`note_log`・`file_get`・`dir_list`（計 24） | `report`・`dispatch` | 全部 |
+| `/ops` | 上の 12 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list`（計 27） | `report`・`dispatch` | 全部 |
 
-`/report` の `tools/list` には操作のツール（`/ops` だけの 12 個。`dispatch_task`・`queue_cancel`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
+`/report` の `tools/list` には操作のツール（`/ops` だけの 15 個。`dispatch_task`・`queue_cancel`・`notify_*`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
 
 ### 1.2 curl からの呼び出し例
 
@@ -104,7 +105,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 |--------|------|--------------|
 | `unauthorized` | 認証なし・不一致・失効 | 全部（HTTP 401） |
 | `forbidden_scope` | 窓口とスコープが合わない | 全部（HTTP 403） |
-| `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない、`queue_get`・`queue_cancel` の `queue_id` が無い（または許可外のセッションの依頼） | HTTP 404・`file_get`・`dir_list`・`queue_get`・`queue_cancel` |
+| `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない、`queue_get`・`queue_cancel` の `queue_id` が無い、`notify_remove` の `id`・`dispatch_task` の `notify_id` が通知先のマスターに無い（または許可外のセッションの依頼） | HTTP 404・`file_get`・`dir_list`・`queue_get`・`queue_cancel` |
 | `unknown_tool` | その窓口に出ていないツール | `/report` で操作系 |
 | `invalid_args` | 引数の型・必須・未知のキー・値の範囲。HTTP では本文を読み取れないとき（400。上限超過は 413 `payload_too_large`） | 全部・HTTP 400 |
 | `pane_not_found` | `pane` を、決めたセッションの位置・ID に解決できない（別の許可外セッションのペインに当たるときは `session_forbidden`、許可内の別セッションなら `invalid_args`） | `pane` を取る全部 |
@@ -225,3 +226,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.43 | 2026-12-05 | endpoints-autoclose.md §5.8・§5.9：自動クローズが閉じるときの最終報告の `archive/` のファイルを 1 つにする（`pane_close` が自動クローズの控えの場所へ移して置き換える。権限は 0600）。`pane.idle_report` に `note_archived`（閉じたときの `pane_close` の `note_archived` と同じ。閉じなかった・メモが無い・移せなかったときは `false`）を追加。endpoints-pane.md `pane_close`：自動クローズが呼ぶときの最終報告の移し先を明記（手での `pane_close` は変わらない） | Issue #182・#183 |
 | 1.44 | 2026-12-05 | endpoints-pane.md：`ask_card` は質問が複数のフォームの全問（`questions`・`current`）を返す。`ask_pick` に `answers`（質問ごとの答えをまとめて渡し、`Submit` まで進む。応答に `answers`）。`send_escape`：質問中は質問が残れば Esc をもう 1 回送る。§3.2 `cursor_mismatch` の `details.reason` に `question_mismatch`・`form_ended`。1 問だけのカードの `ask_pick`（`n`・`text`）の動きは変えない | Issue #185 |
 | 1.45 | 2026-12-07 | endpoints-pane.md `pane_close`・§3.2 `exit_timeout`：`shell` に戻るまでの待ちと、片付けたあとの画面（`~` のプロンプトだけ）の確認の待ちの上限を、`accept_timeout` から `accept_timeout` と `start_timeout` の長いほう（既定 30 秒）にする。高負荷で 10 秒を超えて遅れ、`ok: false`・`note_archived: false` を返したあとでペインが閉じてメモが残った。`ok: false` のあとの呼び直しはメモを 1 回だけ移す（P-135） | Issue #187 |
+| 1.46 | 2026-12-09 | endpoints-notify.md §5.10・§5.11（Issue #195）：通知先のマスター（SQLite）の `notify_add`・`notify_list`・`notify_remove`（`/ops` だけ。計 27 ツール）と `dispatch_task` の `notify_id`（あればその送り先だけ・なければ `[webhook]`。ペインを使い回しても前の通知先は残らない。依頼につながらない通知はデフォルト）。§3.2 の `not_found`・`invalid_args` に `notify_*`・`notify_id` を追加。CLI `notify add|list|remove` | Issue #195 |

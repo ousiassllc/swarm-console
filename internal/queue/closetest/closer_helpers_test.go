@@ -122,7 +122,10 @@ const doneReport = "## 要点\n- 状態: 完了\n- やったこと: 実装した
 func newCloseRig(t *testing.T) *closeRig { return newCloseRigHold(t, 0) }
 
 // newCloseRigHold は置いた通知を待つ上限（[ops] autoclose_hold_limit）を hold にした closeRig（0 は既定）。
-func newCloseRigHold(t *testing.T, hold time.Duration) *closeRig {
+func newCloseRigHold(t *testing.T, hold time.Duration) *closeRig { return newCloseRigFor(t, hold, "") }
+
+// newCloseRigFor は通知先 ID（Entry.NotifyID。Issue #195）が notifyID の依頼を受理した closeRig。
+func newCloseRigFor(t *testing.T, hold time.Duration, notifyID string) *closeRig {
 	t.Helper()
 	r := newRigHold(t, map[string]agent.State{closePane: agent.StateShell}, hold)
 	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
@@ -134,6 +137,7 @@ func newCloseRigHold(t *testing.T, hold time.Duration) *closeRig {
 	g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 	g.closer = g.newCloser(nil)
 	g.entry = entry("issue-sweep", 172)
+	g.entry.NotifyID = notifyID
 	g.accept(t)
 	return g
 }
