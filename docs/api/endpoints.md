@@ -134,7 +134,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `merge_profile_required` | 自由文の `dispatch` で、`profile` が `merge` 以外なのに `command` を空白で区切ったトークンのどれかが `/merge-closeout`（`task`・`extra_rules` の本文は見ない）。メッセージ `マージは profile=merge で頼んでね`。`details.field` は `command`。何も送らない（自動では `profile` を切り替えない。Issue #175） | `dispatch` |
 | `manual_dispatch_forbidden` | `config.toml` の `[ops] manual_dispatch_clients` にないクライアントが `dispatch`（手動の投入）を呼んだ（Issue #180。P-132）。メッセージ `このクライアントは dispatch（手動の投入）を使えません。作業は dispatch_task で流してください`。`details` は `{"use": "dispatch_task"}`。引数の検証より前に断り、何も送らず、メモも書かない | `dispatch` |
 | `busy_timeout` | 同じペインの前の操作が `lock_timeout` 内に終わらない | 操作系全部 |
-| `exit_timeout` | `pane_close` の終了コマンドを送ったあと、`accept_timeout` 内にペインが `shell` へ戻らない（`details.state` は最後に見た状態。`cd ~` 以降は送っていない） | `pane_close` |
+| `exit_timeout` | `pane_close` の終了コマンドを送ったあと、`accept_timeout` と `start_timeout` の長いほう（既定 30 秒）の内にペインが `shell` へ戻らない（`details.state` は最後に見た状態。`cd ~` 以降は送っていない） | `pane_close` |
 | `tmux_error` | tmux の呼び出しに失敗 | 全部 |
 | `internal` | 想定外のエラー | 全部 |
 
@@ -224,3 +224,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.42 | 2026-12-05 | endpoints-autoclose.md §5.8・§5.9：置いた `pane.idle_report` は、ペインが動き出しただけでは出さず、次の入力待ちの 1 件にする。`superseded` の件は `status`・`summary.status` が `superseded`、置いた要点は新しい `held_summary`。`wait_timeout` は通知だけ出して対象から外さず、閉じたときの通知は別の `event_id` | PR #181（Issue #180） |
 | 1.43 | 2026-12-05 | endpoints-autoclose.md §5.8・§5.9：自動クローズが閉じるときの最終報告の `archive/` のファイルを 1 つにする（`pane_close` が自動クローズの控えの場所へ移して置き換える。権限は 0600）。`pane.idle_report` に `note_archived`（閉じたときの `pane_close` の `note_archived` と同じ。閉じなかった・メモが無い・移せなかったときは `false`）を追加。endpoints-pane.md `pane_close`：自動クローズが呼ぶときの最終報告の移し先を明記（手での `pane_close` は変わらない） | Issue #182・#183 |
 | 1.44 | 2026-12-05 | endpoints-pane.md：`ask_card` は質問が複数のフォームの全問（`questions`・`current`）を返す。`ask_pick` に `answers`（質問ごとの答えをまとめて渡し、`Submit` まで進む。応答に `answers`）。`send_escape`：質問中は質問が残れば Esc をもう 1 回送る。§3.2 `cursor_mismatch` の `details.reason` に `question_mismatch`・`form_ended`。1 問だけのカードの `ask_pick`（`n`・`text`）の動きは変えない | Issue #185 |
+| 1.45 | 2026-12-07 | endpoints-pane.md `pane_close`・§3.2 `exit_timeout`：`shell` に戻るまでの待ちと、片付けたあとの画面（`~` のプロンプトだけ）の確認の待ちの上限を、`accept_timeout` から `accept_timeout` と `start_timeout` の長いほう（既定 30 秒）にする。高負荷で 10 秒を超えて遅れ、`ok: false`・`note_archived: false` を返したあとでペインが閉じてメモが残った。`ok: false` のあとの呼び直しはメモを 1 回だけ移す（P-135） | Issue #187 |

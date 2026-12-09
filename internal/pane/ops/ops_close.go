@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -24,8 +25,9 @@ const (
 var promptSuffixes = []string{"$", "#", "%", ">", "❯", "❮", "➜", "»"}
 
 // Close はエージェントを終了してシェルを片付け、画面を確かめる。idle・shell のみ（P-19）。
-// 終了コマンドのあとは、ペインが shell に戻るまで待ってから cd ~ 以降を送る。accept_timeout までに戻らなければ
+// 終了コマンドのあとは、ペインが shell に戻るまで待ってから cd ~ 以降を送る。closeWindow までに戻らなければ
 // cd ~ 以降を送らず exit_timeout を返す（エージェントへ cd ~ を入力しない。FR-O5）。
+// 最後の画面の確認も closeWindow まで待つ（高負荷で遅れても、閉じたなら ok: true で返す。Issue #187）。
 // 確かめられたときだけメモを履歴へ、最終報告を archive/ へ移す。
 func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
 	unlock, p, err := o.begin(ctx, ref, true)
@@ -63,7 +65,7 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 	}
 	res.Steps = append(res.Steps, stepTitle)
 
-	clean, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
+	clean, err := o.waitFor(ctx, o.closeWindow(), pollStep, func(ctx context.Context) bool {
 		text, err := o.deps.Tmux.Capture(ctx, p.ID, pane.CaptureLines)
 		return err == nil && o.promptOnly(pane.SplitLines(text))
 	})
@@ -79,11 +81,18 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 	return res, nil
 }
 
+// closeWindow は pane_close が、終了コマンドのあとに shell へ戻るのと、片付けたあとの画面が「プロンプトだけ」になるのを、
+// それぞれ待つ上限。高負荷（load average 20〜30）では 10 秒を超えて遅れ、時間切れを返したあとでペインが閉じて
+// メモが残った（Issue #187）。新しい設定は増やさず、accept_timeout と start_timeout の長いほう（既定 30 秒）にする（P-102 と同じ考え方。P-135）。
+func (o *Operator) closeWindow() time.Duration {
+	return max(o.deps.Cfg.AcceptTimeout, o.deps.Cfg.StartTimeout)
+}
+
 // waitShell は終了コマンドを送ったペインが shell に戻るまで、スナップショットを取り直して待つ。
-// accept_timeout までに戻らなければ apperr.ExitTimeout（details.state は最後に見た状態）。
+// closeWindow までに戻らなければ apperr.ExitTimeout（details.state は最後に見た状態）。
 func (o *Operator) waitShell(ctx context.Context, p pane.PaneState) error {
 	last := p.State
-	back, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, refreshStep, func(ctx context.Context) bool {
+	back, err := o.waitFor(ctx, o.closeWindow(), refreshStep, func(ctx context.Context) bool {
 		last = o.stateOf(ctx, p.ID)
 		return last == agent.StateShell
 	})
