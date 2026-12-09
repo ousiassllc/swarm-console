@@ -59,12 +59,6 @@ func (f *fixture) becomeAgent(argv []string, screen string) {
 	f.env.Tmux.SetScreen("%0", screen)
 }
 
-// becomeShell は %0 を、エージェントが終了したシェルの状態にする。
-func (f *fixture) becomeShell(screen string) {
-	f.env.Host.SetTree(100, []string{"bash"})
-	f.env.Tmux.SetScreen("%0", screen)
-}
-
 // run は fn を別 goroutine で走らせ、fn が時計（After）で待つたびに Fake の時計を進める。
 // fn が終わるまで繰り返す。固定の sleep は使わない。
 func run[T any](t *testing.T, clk *clock.Fake, fn func() (T, error)) (T, error) {

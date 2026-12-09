@@ -1,4 +1,4 @@
-package opstest
+package closeopstest
 
 import (
 	"context"
@@ -63,6 +63,7 @@ func TestCloseIdleOK(t *testing.T) {
 	}
 	wantOps := []string{
 		`literal %0 "/exit"`, "keys %0 Enter",
+		"keys %0 C-c C-u",
 		`literal %0 "cd ~"`, "keys %0 Enter",
 		`literal %0 "clear"`, "keys %0 Enter",
 		`title %0 ""`,
