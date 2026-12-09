@@ -259,7 +259,8 @@ func (n *Notifier) rebaseLocked(p *pane.PaneState, e *entry) bool {
 // 台帳へは Observe が書いてから、送りが始まる。
 func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e *entry, cur reportStat) {
 	e.Phase, e.Sent = phaseDone, &cur
-	if _, ok := n.o.Config.Target(p.Session); !ok {
+	dest := p.Note.NotifyID() // 依頼が通知先 ID を指したペインは、その送り先だけに送る（Issue #195）
+	if _, ok := n.o.Config.Target(p.Session); !ok && dest == "" {
 		return // このセッションには送り先が無い（[webhook] もセッションの表も無い、または url が空）。何も作らず、何も送らない
 	}
 	if n.o.Unaccepted != nil {
@@ -275,7 +276,7 @@ func (n *Notifier) completeRoundLocked(snap *pane.Snapshot, p *pane.PaneState, e
 		n.o.Logger.Error("webhook の本文を作れませんでした", "event_id", e.EventID)
 		return
 	}
-	it := &item{EventID: e.EventID, Payload: body}
+	it := &item{EventID: e.EventID, Payload: body, Dest: dest}
 	n.outbox[it.EventID] = it
 	n.startItemLocked(it)
 }

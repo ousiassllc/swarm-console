@@ -16,6 +16,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/destination"
 	"github.com/ousiassllc/swarm-console/internal/host"
 	"github.com/ousiassllc/swarm-console/internal/mcpapi"
 	"github.com/ousiassllc/swarm-console/internal/notes"
@@ -74,9 +75,10 @@ type App struct {
 	logger   *slog.Logger
 	update   *updateRuntime
 	values   *reportvalues.Collector
-	webhook  *webhook.Notifier // [webhook] の url が無ければ nil
-	runner   *queue.Runner     // 順番待ちの自動消化（Issue #177）
-	closer   *queue.Closer     // 完了したペインの自動クローズ（Issue #177 決定事項 7）
+	webhook  *webhook.Notifier
+	dests    *destination.Store // 完了通知の送り先のマスター（SQLite。Issue #195）。Run が終わるときに閉じる
+	runner   *queue.Runner      // 順番待ちの自動消化（Issue #177）
+	closer   *queue.Closer      // 完了したペインの自動クローズ（Issue #177 決定事項 7）
 }
 
 // New は設定を読み、テンプレート・プロファイル・アダプタ・tokens.toml を検証して一式を組み立てる。
@@ -138,7 +140,17 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	hold := func(snap *pane.Snapshot, p *pane.PaneState, r webhook.HeldRound) bool {
 		return sched != nil && sched.HoldsIdleReport(snap, p, queue.HeldReport{IdleSince: r.IdleSince, ReportPath: r.ReportPath, Summary: r.Summary})
 	}
-	wh, err := newWebhook(cfg, version, logger, un, hold)
+	dests, err := destination.Open(DBPath(cfg), clk.Now)
+	if err != nil {
+		return nil, fmt.Errorf("通知先のデータベースを開けません: %w", err)
+	}
+	built := false
+	defer func() {
+		if !built {
+			_ = dests.Close()
+		}
+	}()
+	wh, err := newWebhook(cfg, version, logger, un, dests, hold)
 	if err != nil {
 		return nil, err
 	}
@@ -148,9 +160,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		Clock:  clk, Logger: logger, VersionWarn: tmux.CheckVersion, CheckText: policy.CheckText, Unaccepted: un,
 	}
 	fan := &snapshotFan{} // webhook と順番待ちのランナーが、同じスナップショットの観測を受ける
-	if wh != nil {        // nil の *Notifier をインターフェースに入れない
-		fan.add(wh)
-	}
+	fan.add(webhookGate{wh: wh, cfg: cfg.Webhook, dests: dests})
 	deps.Observer = fan
 	reg, err := pane.NewRegistry(deps)
 	if err != nil {
@@ -165,7 +175,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	paneOps := ops.New(reg)
 	registry, err := tools.New(toolkit.Deps{
 		Cfg: cfg, Registry: reg, Ops: paneOps, Notes: store, Safety: policy, Host: hostReader,
-		Profiles: profiles, Templates: tpl, Queue: sched, Clock: clk, Logger: logger,
+		Profiles: profiles, Templates: tpl, Queue: sched, Destinations: dests, Clock: clk, Logger: logger,
 	})
 	if err != nil {
 		return nil, err
@@ -186,7 +196,14 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	if err != nil {
 		return nil, err
 	}
-	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh, runner: runner, closer: closer}, nil
+	built = true
+	return &App{Cfg: cfg, Registry: reg, Server: srv, logger: logger, update: up, values: col, webhook: wh, dests: dests, runner: runner, closer: closer}, nil
+}
+
+// DBPath は SQLite のマスター（通知先。Issue #195）の場所。データのフォルダ（notes.json の隣）の swarm-console.db。
+// サーバーと CLI（notify）が同じファイルを開く。
+func DBPath(cfg *config.Config) string {
+	return filepath.Join(filepath.Dir(cfg.NotesPath), "swarm-console.db")
 }
 
 // prepareReportDir は report_dir を作り、持ち主（uid）・権限（0700）・シンボリックリンクでないことと、
@@ -264,6 +281,7 @@ func newValuesCollector(cfg *config.Config, logger *slog.Logger, o options) (*re
 func (a *App) Run(parent context.Context) error {
 	ctx, exit := context.WithCancel(parent)
 	defer exit()
+	defer func() { _ = a.dests.Close() }() // 通知（送信中の項目の終了を待つ）より後に閉じる
 	a.update.setExit(exit)
 	waitWebhook := a.startWebhook(ctx) // 最初のスナップショットの前に始める
 	waitRunner := a.runner.Start(ctx)  // 前回から残った starting の整理と、永続化された待ちの消化

@@ -28,6 +28,9 @@ const (
 		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
 		"skill は issue-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
 		"受理したペインのメモの accepted_via は task。"
+	descNotifyAdd    = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。署名の鍵・トークンは付かない。"
+	descNotifyList   = "登録した完了通知の送り先を、登録順に返す（id・name・origin・created_at。URL は返さない）。"
+	descNotifyRemove = "完了通知の送り先を id で消す。消した送り先を指す、まだ送っていない通知は、デフォルトの送り先へは回さず送らずに諦める（ログに残る）。無い id は not_found。"
 	descQueueCancel  = "dispatch_task の順番待ち（waiting）と failed を取り消す（ok: true・canceled: true。failed は消すとすぐ重複判定から外れる）。starting と、ペインが作業中（working・asking・stalled）の依頼は消さず ok: false と state（あれば pane）を返し、動いている omp には何も送らない（Esc も送らない）。"
 	modelPropDesc    = "起動時のモデル。英数字と . _ : / @ - だけ・100 字まで（例 anthropic/claude-opus-5-5）。照合・実在確認はしない。省略すると旗を付けない"
 	thinkingPropDesc = "起動時の思考の強さ。off・minimal・low・medium・high・xhigh・max・auto のどれか（小文字）。" +

@@ -91,6 +91,28 @@ func (s *fileStore) MarkAccepted(ctx context.Context, paneID, via string) error 
 	})
 }
 
+// SetNotifyTo は notify_to を id にする（空なら消す。メモが無く消すだけなら何もしない）。同じ値なら書かない。
+// dispatch・dispatch_task が指示文を送ったときに、そのペインの完了通知の送り先を、その依頼のものに入れ替える（前の依頼のものを残さない。Issue #195）。
+func (s *fileStore) SetNotifyTo(ctx context.Context, paneID, id string) error {
+	if err := checkCtx(ctx); err != nil {
+		return err
+	}
+	if err := checkPaneID(paneID); err != nil {
+		return err
+	}
+	return s.update(func(d *fileData) error {
+		n := d.Panes[paneID]
+		if (n == nil && id == "") || (n != nil && n.NotifyTo == id) {
+			return errNoChange
+		}
+		n = cloneNote(n)
+		n.NotifyTo = id
+		n.UpdatedAt = s.stamp()
+		d.Panes[paneID] = n
+		return nil
+	})
+}
+
 // Log は時刻つき 1 行を足し、直近 50 行を残す。メモが無ければ作る。
 func (s *fileStore) Log(ctx context.Context, paneID, text string) (int, error) {
 	if err := checkCtx(ctx); err != nil {

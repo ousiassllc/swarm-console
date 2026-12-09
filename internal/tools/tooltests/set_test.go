@@ -17,7 +17,7 @@ var viewTools = []string{
 }
 
 var opsTools = []string{
-	"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "note_set", "note_log", "file_get", "dir_list",
+	"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "notify_add", "notify_list", "notify_remove", "note_set", "note_log", "file_get", "dir_list",
 }
 
 func names(ts []toolkit.Tool) []string {

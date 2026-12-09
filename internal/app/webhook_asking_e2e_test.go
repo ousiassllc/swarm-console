@@ -44,7 +44,7 @@ func TestAppWithoutWebhookSendsNothingWhenAsking(t *testing.T) {
 	g.settle()
 	g.stop()
 
-	if g.app.webhook != nil || len(rcv.payloads()) != 0 || g.ledger() != "" || strings.Contains(g.logs.String(), "webhook") {
-		t.Errorf("webhook = %v, 届いた = %d, 台帳 = %q", g.app.webhook, len(rcv.payloads()), g.ledger())
+	if len(rcv.payloads()) != 0 || g.ledger() != "" || strings.Contains(g.logs.String(), "webhook") {
+		t.Errorf("届いた = %d, 台帳 = %q", len(rcv.payloads()), g.ledger())
 	}
 }

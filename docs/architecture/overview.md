@@ -20,7 +20,7 @@ graph TD
         AUTH["認証ミドルウェア（Bearer・窓口スコープ・監査ログ）"]
         MCPR["MCP サーバー /report"]
         MCPO["MCP サーバー /ops"]
-        TOOLS["ツール層（24 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
+        TOOLS["ツール層（27 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
         DOM["ドメイン層（ペイン台帳・状態判定・メモ・指示組み立て・レンダラ・安全ポリシー）"]
         AD["アダプタ層（omp / claude / codex）"]
         INF["インフラ層（tmux クライアント・/proc リーダー・ファイルストア・クロック）"]

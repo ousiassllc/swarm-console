@@ -10,19 +10,21 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/destination"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
 // Options は Notifier の依存。Config・ReportDir・StatePath は必須で、残りは空なら既定。
 type Options struct {
-	Config    config.Webhook // 送り先は Config.Target(セッション名) で引く（[webhook] とセッションごとの表）
-	ReportDir string
-	StatePath string // 台帳（回と、送る約束をした項目）の保存先
-	Version   string // User-Agent に入れる
-	Logger    *slog.Logger
-	FS        pane.ReportFS // 最終報告ファイルの様子（Lstat と、件を作るときの要点の読み取り ReadHead だけ使う）。nil なら OSReportFS
-	Client    *http.Client  // nil なら送り先の Timeout のクライアント（リダイレクトは追わない）
+	Config       config.Webhook       // 送り先は Config.Target(セッション名) で引く（[webhook] とセッションごとの表）
+	Destinations destination.Resolver // 通知先のマスター（Issue #195）。ID の送り先は送るたびに引く。nil なら通知先を使わず、Config の送り先が 1 つ以上要る
+	ReportDir    string
+	StatePath    string // 台帳（回と、送る約束をした項目）の保存先
+	Version      string // User-Agent に入れる
+	Logger       *slog.Logger
+	FS           pane.ReportFS // 最終報告ファイルの様子（Lstat と、件を作るときの要点の読み取り ReadHead だけ使う）。nil なら OSReportFS
+	Client       *http.Client  // nil なら送り先の Timeout のクライアント（リダイレクトは追わない）
 	// Sleep は再送の間隔の待ち。ctx が終わったらそのエラーで戻る。テストは待たずに間隔を記録する実装に替える。
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Unaccepted は Registry・Ops と共有する、受理を画面で確かめられなかった指示の記録（Issue #113）。nil なら何もしない。
@@ -68,10 +70,10 @@ var (
 )
 
 // New は台帳を読んで Notifier を作る。台帳が壊れていても、空から始める（警告のログだけ）。
-// 呼び出し側は Config.Enabled() のときだけ作る（送り先が 1 つも無ければ何も作らない）。
+// 呼び出し側は Config.Enabled() か、通知先のマスター（Destinations）があるときだけ作る（送り先が 1 つも無ければ何も作らない）。
 func New(o Options) (*Notifier, error) {
 	switch {
-	case !o.Config.Enabled():
+	case !o.Config.Enabled() && o.Destinations == nil:
 		return nil, errors.New("webhook: 送り先の url が設定されていません")
 	case o.ReportDir == "" || o.StatePath == "":
 		return nil, errors.New("webhook: ReportDir と StatePath が必要です")

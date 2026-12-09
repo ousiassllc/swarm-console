@@ -58,6 +58,8 @@ type taskArgs struct {
 	Head     *string `json:"head"`
 	Close    *string `json:"close"`
 	Yes      *bool   `json:"yes"`
+	// NotifyID は完了通知の送り先（notify_add の id）。省略・null・空はデフォルトの送り先（[webhook]）。Issue #195。
+	NotifyID *string `json:"notify_id"`
 	// AutoClose は完了したペインを自動で閉じるか（Issue #180 仕様 5）。省略・null は true。
 	AutoClose *bool `json:"autoclose"`
 }

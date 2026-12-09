@@ -267,9 +267,6 @@ func TestAppWebhookFailureIsLoggedWithoutSecrets(t *testing.T) {
 func TestAppWithoutWebhookSendsNothing(t *testing.T) {
 	rcv := newReceiver(t, http.StatusNoContent) // 立てるだけ。設定には書かない
 	g := startRig(t, "")
-	if g.app.webhook != nil {
-		t.Fatal("webhook を書いていないのに通知ができています")
-	}
 
 	g.idleRound()
 	g.settle()
