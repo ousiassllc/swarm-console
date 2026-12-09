@@ -297,3 +297,4 @@ flowchart TD
 | 1.54 | 2026-12-04 | decisions.md に P-132（手で流した `dispatch` は自動クローズしない・`[ops] manual_dispatch_clients` で `dispatch` を呼べるクライアントを限る（既定は全員許可＋起動時 WARN）・受理の経路の印 `accepted_via`。P-131 の「`dispatch` の受理も対象」を置き換え）。deployment.md の設定表に `[ops]` | Issue #180 の追加 |
 | 1.55 | 2026-12-05 | §5.3 `ask_pick` のシーケンス：質問が複数のフォームの `answers`（質問ごとの繰り返し・`question_mismatch`・`form_ended`・`Submit` の Enter 1 回）と、全問を会話の記録から読むことを追記。decisions.md に P-134（`ask_card` の `questions`・`current`、`ask_pick` の `answers`、質問中の `send_escape` の 2 回送り） | Issue #185 |
 | 1.56 | 2026-12-06 | decisions.md P-113 に (7)：tern の画面の `ask_pick` の `answers` は、閉じたあと会話の記録（`ask` の結果の `details.answers`）と照らし合わせ、違えば `ok: false` と記録の答え（`picks`・`custom`）を返す。§5.3 の注記に追記 | Issue #185 |
+| 1.57 | 2026-12-07 | decisions.md に P-135 を追加（`pane_close` の待ちの上限を `accept_timeout` と `start_timeout` の長いほうにし、`ok: false` のあとの呼び直しの扱いを確かめた。P-70 の上限を置き換える） | Issue #187 |
