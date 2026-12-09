@@ -98,7 +98,7 @@ func TestServeEndToEnd(t *testing.T) {
 	for _, c := range []struct {
 		path, token string
 		want        int
-	}{{"/report", repToken, 12}, {"/report", opsToken, 12}, {"/ops", opsToken, 24}} {
+	}{{"/report", repToken, 12}, {"/report", opsToken, 12}, {"/ops", opsToken, 27}} {
 		res, err := connect(c.path, c.token).ListTools(ctx, nil)
 		if err != nil || len(res.Tools) != c.want {
 			t.Errorf("%s の tools/list: %d 個 (%v), want %d", c.path, len(res.Tools), err, c.want)

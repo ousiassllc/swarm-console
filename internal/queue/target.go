@@ -17,6 +17,7 @@ const (
 // Target は自動クローズの対象（dispatch_task が受理して、ペインが idle に戻った依頼。autoclose: false・設定で外したペインは除く。手で流した dispatch は対象にしない）。
 type Target struct {
 	QueueID    string
+	NotifyID   string // 依頼の通知先 ID（空ならデフォルトの送り先。Issue #195）
 	Session    string
 	Pane       string // tmux のペイン ID（%12）
 	PanePos    string // 受理したときの位置（接頭辞つき）。最終報告のファイル名は、依頼の指示文に書いたこの位置から決まる
@@ -38,7 +39,7 @@ type Target struct {
 
 func (c closable) target() Target {
 	return Target{
-		QueueID: c.QueueID, Session: c.Session, Pane: c.Pane, PanePos: c.PanePos, AcceptedAt: c.AcceptedAt, Key: c.Key,
+		QueueID: c.QueueID, NotifyID: c.NotifyID, Session: c.Session, Pane: c.Pane, PanePos: c.PanePos, AcceptedAt: c.AcceptedAt, Key: c.Key,
 		Repo: c.Repo, Skill: c.Skill, Issues: slices.Clone(c.Issues), PR: c.PR, Title: c.Title,
 		ServerStart: c.ServerStart, AgentPID: c.AgentPID, TimedOut: c.TimedOut,
 	}

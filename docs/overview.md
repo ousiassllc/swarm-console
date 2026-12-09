@@ -23,7 +23,7 @@ tmux の中で動く AI コーディングエージェント（omp・Claude Code
 
 - MCP（Streamable HTTP）サーバー。窓口は `/report`（見るだけ）と `/ops`（見る＋操作）の 2 つ、ポート 48120（tailnet IP のみで待ち受け）
 - 3 つのエージェント（omp・Claude Code・Codex）のアダプタ。画面から状態・質問カード・活動を判定する
-- ツール 24 個：見る 12（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`）と操作 12（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`note_set`・`note_log`・`file_get`・`dir_list`）
+- ツール 27 個：見る 12（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`）と操作 15（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list`）
 - ペインごとのメモと閉じたペインの履歴（JSON ファイル）
 - サーバー側で組み立てる `report`（日本語・英語の markdown）と `dispatch`（条件のひな形つき指示文）
 - MCP の prompts（`report`・`dispatch`）と resources（`swarm://report`・`swarm://pane/<位置>`・`swarm://notes/<位置>`）

@@ -64,8 +64,8 @@ func TestAppQueueFlowsPersistedWaitingWithoutWebhook(t *testing.T) {
 	g.until(agent.StateWorking)
 	testutil.Eventually(t, "受理されて待ちが外れる", func() bool { return strings.Contains(g.queueFile(), `"entries": []`) })
 	g.stop()
-	if g.app.webhook != nil || g.ledger() != "" {
-		t.Errorf("webhook = %v, 台帳 = %q", g.app.webhook, g.ledger())
+	if g.ledger() != "" {
+		t.Errorf("台帳 = %q", g.ledger())
 	}
 	if !strings.Contains(g.logs.String(), `"msg":"queue.started"`) {
 		t.Errorf("queue.started がログにありません\n%s", g.logs.String())

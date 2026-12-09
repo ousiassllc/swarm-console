@@ -141,7 +141,7 @@ func (s *fileStore) Summaries() map[string]Summary {
 	for id, n := range s.data.Panes {
 		sum := Summary{
 			From: n.From, Origin: n.Origin, StartedBy: n.StartedBy, Repo: n.Repo, Items: cloneStrings(n.Items), Next: n.Next,
-			Model: n.Model, Thinking: n.Thinking, AcceptedVia: n.AcceptedVia,
+			Model: n.Model, Thinking: n.Thinking, AcceptedVia: n.AcceptedVia, NotifyTo: n.NotifyTo,
 		}
 		if !sum.IsZero() {
 			out[id] = sum

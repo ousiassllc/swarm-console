@@ -100,7 +100,7 @@ func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, re
 	}
 	r := Report{
 		Event: Event{
-			QueueID: t.QueueID, Session: t.Session, Pane: p.ReportPos(), PaneLocal: p.LocalPos(), PaneID: p.ID,
+			QueueID: t.QueueID, NotifyID: t.NotifyID, Session: t.Session, Pane: p.ReportPos(), PaneLocal: p.LocalPos(), PaneID: p.ID,
 			Repo: t.Repo, Skill: t.Skill, Issues: slices.Clone(t.Issues), PR: t.PR, Title: t.Title, At: c.s.clk.Now(),
 		},
 		AcceptedAt: t.AcceptedAt, IdleSince: pr.idleSince, Closed: closed, CloseReason: v.keep,

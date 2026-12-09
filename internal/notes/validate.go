@@ -101,7 +101,7 @@ func isNull(raw json.RawMessage) bool {
 }
 
 func parseChange(key string, raw json.RawMessage) (change, error) {
-	if key == "updated_at" || key == "log" || key == "accepted_via" {
+	if key == "updated_at" || key == "log" || key == "accepted_via" || key == "notify_to" {
 		return change{}, invalid(key, reasonRO)
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {

@@ -11,6 +11,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/destination"
 	"github.com/ousiassllc/swarm-console/internal/host"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
@@ -31,7 +32,8 @@ type Fixture struct {
 	Ops       *Ops
 	Notes     notes.Store
 	Queue     *queue.Scheduler
-	QueuePath string // queue.json（一時ディレクトリ）
+	Dests     *destination.Store // 通知先のマスター（一時ディレクトリの SQLite）
+	QueuePath string             // queue.json（一時ディレクトリ）
 	Host      *Host
 	Clock     *clock.Fake
 	Root      string // allowed_roots・file_roots の根（一時ディレクトリ）
@@ -73,12 +75,16 @@ func New(t *testing.T) *Fixture {
 		Cfg:       cfg, Registry: &Registry{Snap: DefaultSnapshot(), DefaultTail: pane.Tail{Text: "line1\nline2"}},
 		Ops: &Ops{}, Notes: store, Host: &Host{St: DefaultHostStatus()}, Clock: clk, Root: root,
 	}
+	if f.Dests, err = destination.Open(filepath.Join(t.TempDir(), "swarm-console.db"), clk.Now); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Dests.Close() })
 	if f.Queue, err = queue.New(queue.Options{Path: queuePath, Clock: clk, Panes: f.Registry}); err != nil {
 		t.Fatal(err)
 	}
 	f.Deps = toolkit.Deps{
 		Cfg: cfg, Registry: f.Registry, Ops: f.Ops, Notes: store, Safety: safety.NewPolicy(cfg), Host: f.Host,
-		Profiles: DefaultProfiles(), Templates: tpl, Queue: f.Queue, Clock: clk, Logger: slog.New(slog.DiscardHandler),
+		Profiles: DefaultProfiles(), Templates: tpl, Queue: f.Queue, Destinations: f.Dests, Clock: clk, Logger: slog.New(slog.DiscardHandler),
 	}
 	if f.Tools, err = tools.New(f.Deps); err != nil {
 		t.Fatal(err)

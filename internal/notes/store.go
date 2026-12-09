@@ -28,6 +28,8 @@ type Store interface {
 	// MarkAccepted はペインのメモの accepted_via を via（AcceptedViaTask | AcceptedViaManual）にする。サーバーが投入を受理したときだけ呼ぶ
 	// （note_set では書けない項目）。メモが無ければ作る。ほかの値は invalid_args。
 	MarkAccepted(ctx context.Context, paneID, via string) error
+	// SetNotifyTo はペインのメモの notify_to（完了通知の送り先 ID。Issue #195）を id にする。空なら消す（メモが無ければ何もしない）。サーバーだけが書く（note_set では書けない）。
+	SetNotifyTo(ctx context.Context, paneID, id string) error
 	// Log は時刻つき 1 行を足し、直近 50 行を残す。1 行 500 字・改行不可・秘密拒否。ログ行数を返す。メモが無くても作る。
 	Log(ctx context.Context, paneID, text string) (int, error)
 	// Archive は現行メモを履歴へ移す（履歴 500 件、新しい順）。メモが無ければ false。

@@ -1,5 +1,5 @@
-// Package ops は操作系の MCP ツール 12 個（ask_pick・send_text・send_escape・pane_start・pane_close・dispatch・dispatch_task・queue_cancel・
-// note_set・note_log・file_get・dir_list）のハンドラを持つ。/ops だけに出る（API 仕様 §1.1）。
+// Package ops は操作系の MCP ツール 15 個（ask_pick・send_text・send_escape・pane_start・pane_close・dispatch・dispatch_task・queue_cancel・
+// notify_add・notify_list・notify_remove・note_set・note_log・file_get・dir_list）のハンドラを持つ。/ops だけに出る（API 仕様 §1.1）。
 package ops
 
 import "github.com/ousiassllc/swarm-console/internal/tools/toolkit"
@@ -21,6 +21,9 @@ func Tools(e *toolkit.Env) []toolkit.Tool {
 		h.dispatchTool(),
 		h.dispatchTaskTool(),
 		h.queueCancelTool(),
+		h.notifyAddTool(),
+		h.notifyListTool(),
+		h.notifyRemoveTool(),
 		h.noteSetTool(),
 		h.noteLogTool(),
 		h.fileGetTool(),

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/destination"
 )
 
 // 失敗の理由。固定の短い語だけをログに出す（エラーの文面には URL・ホスト名が入りうるので、そのまま出さない）。
@@ -28,8 +29,6 @@ const (
 	reasonRequest  = "request"
 	// reasonExhausted は、読み込んだ項目がすでに上限まで送っていたので、送らずに諦めたこと。
 	reasonExhausted = "attempts_exhausted"
-	// reasonNoTarget は、台帳から読んだ項目のセッションに、今の設定では送り先が無いので、送らずに諦めたこと。
-	reasonNoTarget = "no_destination"
 )
 
 // 署名・認証のヘッダー名。値はログに出さない。
@@ -59,9 +58,9 @@ func (n *Notifier) send(ctx context.Context, it *item) error {
 		n.o.Logger.Error("webhook の本文を読めませんでした", "event_id", it.EventID)
 		return errGaveUp
 	}
-	cfg, ok := n.o.Config.Target(pl.Session)
-	if !ok { // 再起動で設定が変わり、台帳の件のセッションに送り先が無くなった
-		n.o.Logger.Error("webhook を送れませんでした", "event_id", it.EventID, "session", pl.Session, "pane", pl.Pane, "reason", reasonNoTarget)
+	cfg, reason := destination.Route(ctx, n.o.Destinations, n.o.Config, it.Dest, pl.Session)
+	if reason != "" { // 再起動で設定が変わり、台帳の件のセッションに送り先が無くなった。通知先のマスターから消えた
+		n.o.Logger.Error("webhook を送れませんでした", "event_id", it.EventID, "session", pl.Session, "pane", pl.Pane, "dest", it.Dest, "reason", reason)
 		return errGaveUp
 	}
 	// 再起動で引き継いだ件は、送った回数に応じた間隔をあけてから続ける（再送の待ちの途中で止まったときの続き）。

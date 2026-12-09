@@ -150,7 +150,7 @@ func buildWebhook(r rawWebhook, sessions []string) (Webhook, error) {
 // buildWebhookTarget は送り先 1 つを検査する。key はエラー文に入れるキーの接頭辞、def は書かなかった再送の設定の既定。
 func buildWebhookTarget(key string, r rawWebhookTarget, def Webhook) (Webhook, error) {
 	w := Webhook{URL: Secret(r.URL), Secret: Secret(r.Secret), Token: Secret(r.Token), MaxAttempts: def.MaxAttempts, RetryInterval: def.RetryInterval, Timeout: def.Timeout}
-	if err := checkWebhookURL(key+".url", r.URL); err != nil {
+	if err := CheckWebhookURL(key+".url", r.URL); err != nil {
 		return Webhook{}, err
 	}
 	for _, c := range []struct{ key, value string }{{key + ".secret", r.Secret}, {key + ".token", r.Token}} { // 固定の順（エラーの出方を毎回同じにする）
@@ -174,10 +174,10 @@ func buildWebhookTarget(key string, r rawWebhookTarget, def Webhook) (Webhook, e
 	return w, nil
 }
 
-// checkWebhookURL は key（webhook.url など）の URL が https（http はループバックのアドレス 127.0.0.0/8・::1 と localhost だけ）で、
+// CheckWebhookURL は key（webhook.url など）の URL が https（http はループバックのアドレス 127.0.0.0/8・::1 と localhost だけ）で、
 // ユーザー情報を含まないことを確かめる。https はどのホストでも受け付ける（ループバック・リンクローカル・プライベートの
 // アドレスを指す URL を書かないのは、利用者の責任）。空はオフ。url.Parse のエラーは値を含むので、そのまま返さない。
-func checkWebhookURL(key, s string) error {
+func CheckWebhookURL(key, s string) error {
 	if s == "" {
 		return nil
 	}
