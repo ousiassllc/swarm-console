@@ -1,4 +1,4 @@
-package opstest
+package closeopstest
 
 import (
 	"context"
