@@ -5,28 +5,20 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/destination"
+	"github.com/ousiassllc/swarm-console/internal/webhook/httpfail"
 )
 
-// 失敗の理由。固定の短い語だけをログに出す（エラーの文面には URL・ホスト名が入りうるので、そのまま出さない）。
+// 失敗の理由（通信の失敗の語は httpfail。固定の短い語だけをログに出す。エラーの文面には URL・ホスト名が入りうるので、そのまま出さない）。
 const (
-	reasonStatus   = "http_status"
-	reasonTimeout  = "timeout"
-	reasonCanceled = "canceled"
-	reasonTLS      = "tls"
-	reasonDNS      = "dns"
-	reasonConnect  = "connect"
-	reasonRequest  = "request"
 	// reasonExhausted は、読み込んだ項目がすでに上限まで送っていたので、送らずに諦めたこと。
 	reasonExhausted = "attempts_exhausted"
 )
@@ -88,7 +80,7 @@ func (n *Notifier) send(ctx context.Context, it *item) error {
 			n.refundAttempt(it) // 終了で中断した通信は、送った回数に数えない（再起動後に、その分をやり直す）
 			return err
 		}
-		if attempt >= cfg.MaxAttempts || !retryable(status, reason) {
+		if attempt >= cfg.MaxAttempts || !httpfail.Retryable(status, reason) {
 			n.o.Logger.Error("webhook を送れませんでした", "event_id", it.EventID, "session", pl.Session, "pane", pl.Pane,
 				"attempts", attempt, "reason", reason, "status", status)
 			return errGaveUp
@@ -116,7 +108,7 @@ func retryDelay(base time.Duration, attempt int) time.Duration {
 func (n *Notifier) post(ctx context.Context, cfg config.Webhook, id string, body []byte) (status int, reason string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL.Reveal(), bytes.NewReader(body))
 	if err != nil {
-		return 0, reasonRequest
+		return 0, httpfail.Request
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "swarm-console/"+n.o.Version)
@@ -135,56 +127,14 @@ func (n *Notifier) post(ctx context.Context, cfg config.Webhook, id string, body
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, classify(err)
+		return 0, httpfail.Classify(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp.StatusCode, ""
 	}
-	return resp.StatusCode, reasonStatus
-}
-
-// retryable は再送して意味がある失敗か。通信の失敗（接続・名前解決・TLS・タイムアウト・応答なしで切れた）と、
-// 応答の 408・425・429・5xx は再送する。そのほかの 4xx・3xx（リダイレクトは追わない）と、リクエストを作れない失敗
-// （reasonRequest。URL の誤りなど）は、設定の誤りなので再送しない。
-func retryable(status int, reason string) bool {
-	switch reason {
-	case reasonConnect, reasonDNS, reasonTimeout, reasonTLS:
-		return true
-	case reasonStatus:
-		switch status {
-		case http.StatusRequestTimeout, http.StatusTooEarly, http.StatusTooManyRequests:
-			return true
-		}
-		return status >= 500
-	}
-	return false
-}
-
-// classify は client.Do のエラーを、URL・ホスト名を含まない固定の理由にする。取り消し・タイムアウト・TLS・名前解決・
-// 接続のほか、分類できない通信の失敗（EOF・接続のリセットなど）も reasonConnect にして再送する
-// （リクエストを作れない失敗だけが reasonRequest で、それは post が直接返す）。
-func classify(err error) string {
-	var certErr *tls.CertificateVerificationError
-	var dnsErr *net.DNSError
-	var opErr *net.OpError
-	var netErr net.Error
-	switch {
-	case errors.Is(err, context.Canceled):
-		return reasonCanceled
-	case errors.Is(err, context.DeadlineExceeded):
-		return reasonTimeout
-	case errors.As(err, &certErr):
-		return reasonTLS
-	case errors.As(err, &dnsErr):
-		return reasonDNS
-	case errors.As(err, &netErr) && netErr.Timeout():
-		return reasonTimeout
-	case errors.As(err, &opErr):
-		return reasonConnect
-	}
-	return reasonConnect
+	return resp.StatusCode, httpfail.Status
 }
 
 // sleepCtx は d 待つ。ctx が終わったらそのエラーで戻る。
