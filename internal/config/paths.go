@@ -52,7 +52,7 @@ func expandList(key string, in []string, home string, resolve bool) ([]string, e
 	return out, nil
 }
 
-// buildPaths は allowed_roots・denied_paths・file_roots・file_get_roots・file_get_max_bytes・disk_mounts・report_dir を既定値つきで決める。
+// buildPaths は allowed_roots・denied_paths・file_roots・file_get_roots・file_get_max_bytes・plugin_dir_roots・disk_mounts・report_dir を既定値つきで決める。
 // denied_paths の既定は ["~/dotfiles"]。config.toml に書いたら既定と入れ替える（足さない。P-29）。
 func buildPaths(r *rawConfig, c *Config, home string) error {
 	var err error
@@ -80,6 +80,14 @@ func buildPaths(r *rawConfig, c *Config, home string) error {
 	if c.FileGetMaxBytes, err = checkFileGetMaxBytes(r.FileGetMaxBytes); err != nil {
 		return err
 	}
+	plugins := r.PluginDirRoots
+	if plugins == nil {
+		plugins = DefaultPluginRoots()
+	}
+	if c.PluginRoots, err = expandList("plugin_dir_roots", plugins, home, true); err != nil {
+		return err
+	}
+	c.PluginRoots = dedupe(c.PluginRoots)
 	denied := r.DeniedPaths
 	if denied == nil {
 		denied = DefaultDeniedPaths()

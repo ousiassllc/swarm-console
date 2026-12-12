@@ -23,7 +23,7 @@ tmux の中で動く AI コーディングエージェント（omp・Claude Code
 
 - MCP（Streamable HTTP）サーバー。窓口は `/report`（見るだけ）と `/ops`（見る＋操作）の 2 つ、ポート 48120（tailnet IP のみで待ち受け）
 - 3 つのエージェント（omp・Claude Code・Codex）のアダプタ。画面から状態・質問カード・活動を判定する
-- ツール 27 個：見る 12（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`）と操作 15（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list`）
+- ツール 29 個：見る 13（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`）と操作 16（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list`）
 - ペインごとのメモと閉じたペインの履歴（JSON ファイル）
 - サーバー側で組み立てる `report`（日本語・英語の markdown）と `dispatch`（条件のひな形つき指示文）
 - MCP の prompts（`report`・`dispatch`）と resources（`swarm://report`・`swarm://pane/<位置>`・`swarm://notes/<位置>`）
@@ -97,7 +97,7 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 
 | ドキュメント | パス | 概要 |
 |------------|------|------|
-| 機能要件 | `docs/requirements/functional.md` | ユースケース、ペイン位置、セッションの許可と解決（FR-SESS）、状態遷移、機能一覧（24 ツール） |
+| 機能要件 | `docs/requirements/functional.md` | ユースケース、ペイン位置、セッションの許可と解決（FR-SESS）、状態遷移、機能一覧（29 ツール） |
 | 機能要件：レポート・質問カード・指示 | `docs/requirements/functional-report.md` | レポート、質問カードの操作、指示文の組み立て、受け入れ確認 |
 | 機能要件：メモ・安全・設定 | `docs/requirements/functional-note.md` | メモ、安全のための決まり、対話型の設定（`setup`） |
 | 機能要件：新しい版の確認と自己更新 | `docs/requirements/functional-update.md` | 新しい版の確認（`version --check`）と自己更新 |
@@ -116,7 +116,8 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | API 仕様：ペインを見る・操作する | `docs/api/endpoints-pane.md` | `panes_status`・`pane_tail`・`ask_card`・`report_read`・`ask_pick`・`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`（この 2 つ以外は `session` 引数付き） |
 | API 仕様：ペインへテキストを送る | `docs/api/endpoints-send.md` | `send_text`（`session` 引数付き。§5.2 の続き） |
 | API 仕様：サーバーの状態・メモ | `docs/api/endpoints-state.md` | `sessions_list`・`host_status`・`agent_auth_status`・`note_*` |
-| API 仕様：レポート・指示・prompts・上限 | `docs/api/endpoints-report.md` | `report`・`dispatch`・prompts・resources・上限一覧 |
+| API 仕様：レポート・指示・prompts・上限 | `docs/api/endpoints-report.md` | `report`・`dispatch`・`dispatch_task`・prompts・resources・上限一覧 |
+| API 仕様：順番待ちのツール | `docs/api/endpoints-queue.md` | スイープの待ち・`plugin_dir`・`queue_list`・`queue_get`・`queue_move_front`・`sweep_status`・`queue_cancel`・自動消化・イベント・保存 |
 | コンポーネント設計 | `docs/components/overview.md` | Go パッケージ構成、アダプタ IF、責務、依存関係、テスト構成 |
 | 環境構築 | `docs/environment/setup.md` | 概要、ディレクトリ構造、開発環境セットアップ |
 | 環境構築：CI/CD | `docs/environment/setup-ci.md` | CI/CD（`ci.yml`・`release.yml`・自動タグ付きリリース・デプロイ） |
@@ -178,3 +179,4 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | 1.17 | 2026-11-29 | スコープの webhook の説明に自動クローズ（`queue.closed`）を追加し、用語の順番待ち（キュー）に、完了したペインの自動クローズ（`dispatch_task` が受理したペインだけ）を足す | Issue #177 |
 | 1.18 | 2026-12-03 | スコープの webhook の説明：`queue.closed` をやめ、自動クローズの判定は `pane.idle_report` に載せる（Issue #180） |
 | 1.19 | 2026-12-04 | 自動クローズの対象は `dispatch_task` が受理したペインだけ（手で流した `dispatch` は閉じない）。`dispatch` を呼べるクライアントを `[ops] manual_dispatch_clients` で限れる。メモの `accepted_via`（Issue #180 の追加。P-132） | Issue #180 |
+| 1.20 | 2026-12-12 | ツール数 27→29（見る 13・操作 16。`sweep_status`・`queue_move_front` を追加）。ドキュメントマップに API 仕様：順番待ちのツール（endpoints-queue.md）を追加 | Issue #199〜#203 |

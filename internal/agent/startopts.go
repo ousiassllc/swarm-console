@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -22,15 +24,18 @@ var thinkingValues = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // claudeEfforts は claude の `--effort` に渡せる値。thinkingValues のうち、公式に対応する値があるものだけ。
 var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// StartOptions は起動時に指定する model と thinking。空文字は「指定なし」（旗を付けない）。
+// StartOptions は起動時に指定する model・thinking・plugin_dir。空文字は「指定なし」（旗を付けない）。
 // 値は NewStartOptions か Validate を通ったものだけが起動行に入る。
+// PluginDir は Claude Code の plugin のフォルダ（--plugin-dir。dispatch_task の plugin_dir）。検証済みの絶対パス（制御文字・' なし）で、claude のときだけ使える。
+// NewStartOptions は扱わない（pane_start・dispatch には無い）。dispatch_task が検証して入れる。
 type StartOptions struct {
-	Model    string
-	Thinking string
+	Model     string
+	Thinking  string
+	PluginDir string
 }
 
-// IsZero はどちらも指定されていないか。
-func (o StartOptions) IsZero() bool { return o.Model == "" && o.Thinking == "" }
+// IsZero はどれも指定されていないか。
+func (o StartOptions) IsZero() bool { return o.Model == "" && o.Thinking == "" && o.PluginDir == "" }
 
 // ValidModel は model が文字種と長さの条件に合うか。空文字は合わない。
 func ValidModel(s string) bool {
@@ -68,6 +73,9 @@ func (o StartOptions) Validate(agentName string) error {
 	if o.Model != "" && !ValidModel(o.Model) {
 		return apperr.New(apperr.InvalidModel, "field", "model")
 	}
+	if o.PluginDir != "" && (agentName != "claude" || !validPluginDir(o.PluginDir)) {
+		return apperr.New(apperr.InvalidArgs, "field", "plugin_dir")
+	}
 	if o.Thinking == "" {
 		return nil
 	}
@@ -88,9 +96,15 @@ func (o StartOptions) Validate(agentName string) error {
 	return apperr.New(apperr.InvalidArgs, "field", "agent")
 }
 
+// validPluginDir は plugin_dir が絶対パスで、制御文字と ' を含まないか（シェルに '…' で渡すので）。
+func validPluginDir(s string) bool {
+	return filepath.IsAbs(s) && !strings.ContainsFunc(s, func(r rune) bool { return r == '\'' || unicode.IsControl(r) })
+}
+
 // Command は base（`[agents.<name>] command` 上書き後の起動コマンド）の末尾に、指定した旗だけを足した 1 行を返す。
-// 足すのは ` --model=<値>`、omp の ` --thinking=<値>`、claude の ` --effort=<値>` だけで、引用符もほかの旗も付けない。
-// 値は検査済みの文字種だけなので、シェルがそのまま 1 語として読む。検査に通らない値はエラー（行を作らない）。
+// 足すのは ` --model=<値>`、omp の ` --thinking=<値>`、claude の ` --effort=<値>`・` --plugin-dir '<フォルダ>'` だけで、ほかの旗は付けない。
+// model・thinking の値は検査済みの文字種だけなので、引用符なしでシェルが 1 語として読む。フォルダは ' を含まない絶対パスなので、'…' で 1 語にする。
+// 検査に通らない値はエラー（行を作らない）。
 func (o StartOptions) Command(agentName, base string) (string, error) {
 	if err := o.Validate(agentName); err != nil {
 		return "", err
@@ -106,6 +120,9 @@ func (o StartOptions) Command(agentName, base string) (string, error) {
 			flag = "--effort="
 		}
 		b.WriteString(" " + flag + o.Thinking)
+	}
+	if o.PluginDir != "" {
+		b.WriteString(" --plugin-dir '" + o.PluginDir + "'")
 	}
 	return b.String(), nil
 }

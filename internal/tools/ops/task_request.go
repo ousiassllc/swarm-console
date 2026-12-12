@@ -12,6 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -33,13 +34,9 @@ var (
 	baseRE  = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$`)
 	headRE  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	closeRE = regexp.MustCompile(`^#[0-9]+(?: +#[0-9]+)*$`)
-	flagRE  = regexp.MustCompile(`^\s*(--[a-z][a-z0-9-]*)`)
 )
 
 const maxTaskIssues = 20
-
-// maxCommentFlags は comment の先頭から command へ渡すフラグの上限。
-const maxCommentFlags = 8
 
 type taskArgs struct {
 	Session  *string `json:"session"`
@@ -58,6 +55,12 @@ type taskArgs struct {
 	Head     *string `json:"head"`
 	Close    *string `json:"close"`
 	Yes      *bool   `json:"yes"`
+	// PRs は pr-batch の PR 番号（Issue #202。1〜20 個・重複なし）。
+	PRs []int `json:"prs"`
+	// Front は true なら順番待ちの先頭へ入れる（Issue #201。既定 false）。
+	Front *bool `json:"front"`
+	// PluginDir は Claude Code の plugin のフォルダの絶対パス（Issue #203。agent が claude のときだけ）。
+	PluginDir *string `json:"plugin_dir"`
 	// NotifyID は完了通知の送り先（notify_add の id）。省略・null・空はデフォルトの送り先（[webhook]）。Issue #195。
 	NotifyID *string `json:"notify_id"`
 	// AutoClose は完了したペインを自動で閉じるか（Issue #180 仕様 5）。省略・null は true。
@@ -92,13 +95,21 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 	if en.Base, err = optionalBase(a.Base); err != nil {
 		return en, err
 	}
-	if err = rejectBaseInComment(deref(a.Comment)); err != nil {
+	if taskflag.HasBase(deref(a.Comment)) {
+		return en, toolkit.InvalidArg("comment")
+	}
+	en.Front = a.Front != nil && *a.Front
+	slash, err := e.slashCommand(a, &en)
+	if err != nil {
 		return en, err
 	}
-	if en.Profile == config.MergeProfile {
-		err = e.buildMerge(a, &en)
-	} else {
-		err = e.buildIssues(a, &en)
+	switch en.Skill {
+	case skillMergeCloseout:
+		err = e.buildMerge(a, &en, slash)
+	case skillPRBatch:
+		err = e.buildPRBatch(a, &en, slash)
+	default:
+		err = e.buildIssues(a, &en, slash)
 	}
 	if err != nil {
 		return en, err
@@ -119,8 +130,26 @@ func optionalBase(p *string) (string, error) {
 	return *p, nil
 }
 
+// slashCommand は command の 1 行目のスキル名（/<skill>）を返す。plugin_dir があれば /<plugin.json の name>:<skill>（Issue #203）で、
+// plugin_dir を検証して en.PluginDir（解決後の実パス）に入れる。plugin_dir は agent が claude のときだけ（ほかは invalid_args）。
+// skill の検証と profile の対応は素の名前のまま（plugin の名前は command にだけ入る）。
+func (e *env) slashCommand(a *taskArgs, en *queue.Entry) (string, error) {
+	if a.PluginDir == nil {
+		return "/" + en.Skill, nil
+	}
+	if en.Agent != "claude" {
+		return "", toolkit.InvalidArg("plugin_dir")
+	}
+	dir, name, err := e.Safety.CheckPluginDir(*a.PluginDir)
+	if err != nil {
+		return "", apperr.As(err)
+	}
+	en.PluginDir = dir
+	return "/" + name + ":" + en.Skill, nil
+}
+
 // checkTaskText は command と comment の各行を検証して extra_rules にする。
-// command は /<skill>（または merge-closeout のとき /merge-closeout）から組むので、merge 以外の command に /merge-closeout が入ることはない。
+// command は /<skill>（plugin_dir があれば /<name>:<skill>。merge-closeout のとき /merge-closeout）から組むので、merge 以外の command に /merge-closeout が入ることはない。
 func (e *env) checkTaskText(a *taskArgs, en *queue.Entry) error {
 	if err := e.Safety.CheckLine(en.Command, config.MaxTextRunes); err != nil {
 		return toolkit.WithField(err, "command")
@@ -161,12 +190,15 @@ func (e *env) finishTaskEntry(a *taskArgs, en *queue.Entry) error {
 	if err := taskStartOptions(a, en); err != nil {
 		return err
 	}
-	items := make([]string, 0, len(en.Issues)+1)
+	items := make([]string, 0, len(en.Issues)+len(en.PRs)+1)
 	for _, n := range en.Issues {
 		items = append(items, "#"+strconv.Itoa(n))
 	}
 	if en.PR != 0 {
 		items = append(items, "PR #"+strconv.Itoa(en.PR))
+	}
+	for _, n := range en.PRs {
+		items = append(items, "PR #"+strconv.Itoa(n))
 	}
 	repo, _ := json.Marshal(en.Repo) // string は失敗しない
 	itemsJSON, _ := json.Marshal(items)
@@ -188,6 +220,9 @@ func defaultTaskTitle(en *queue.Entry) string {
 	head := len(parts)
 	for _, n := range en.Issues {
 		parts = append(parts, "#"+strconv.Itoa(n))
+	}
+	for _, n := range en.PRs {
+		parts = append(parts, "PR #"+strconv.Itoa(n))
 	}
 	for k := len(parts); k >= head; k-- {
 		title := strings.Join(parts[:k], " ")

@@ -51,13 +51,13 @@ func TestIdlePaneNeedsSameCwdAsArgument(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle, "T3": agent.StateShell})
 	e.reg.setPaneCwd("%1", "/somewhere/else")
 	e.reg.setPaneCwd("%3", "/somewhere/else") // shell は cwd を問わない（起動時に cd する）
-	if m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1]`)); m["pane"] != "T2" || e.ops.count("%1") != 0 {
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[1]`)); m["pane"] != "T2" || e.ops.count("%1") != 0 {
 		t.Errorf("cwd の違う idle の T1 を飛ばして T2 のはず: %v", m)
 	}
-	if m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[2]`)); m["pane"] != "T3" {
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[2]`)); m["pane"] != "T3" {
 		t.Errorf("次の空きは shell の T3 のはず: %v", m)
 	}
-	m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[3]`))
+	m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[3]`))
 	if m["state"] != "waiting" || m["pane"] != nil || e.ops.count("%1") != 0 {
 		t.Errorf("空きは cwd の違う idle だけなので待つはず: %v", m)
 	}

@@ -84,6 +84,10 @@
 # file_get が返す 1 ファイルの上限（バイト。1〜104857600）。超えたら too_large。既定 20 MiB（20971520）
 # file_get_max_bytes = 20971520
 
+# dispatch_task の plugin_dir（Claude Code の plugin のフォルダ。claude の依頼だけ）を置いてよいフォルダ。その下だけ受ける。
+# 絶対パス（先頭の ~/ は展開）。plugin_dir には .claude-plugin/plugin.json が要る。既定 ["~/.nefos-base/skills/"]
+# plugin_dir_roots = ["~/.nefos-base/skills/"]
+
 # host_status が見るマウント。既定 ["/", "/mnt/nvme"]
 # disk_mounts = ["/", "/mnt/nvme"]
 

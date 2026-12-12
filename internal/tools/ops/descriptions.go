@@ -25,13 +25,23 @@ const (
 		"人が手で流す作業用で、受理したペインは自動で閉じない（メモの accepted_via は manual）。呼べるのは config の [ops] manual_dispatch_clients にあるクライアントだけ（ないと manual_dispatch_forbidden）。ボットの作業は dispatch_task で流す。"
 	descDispatchTask = "リポジトリ・スキル・Issue 番号（merge-closeout は PR と head の 40 桁 SHA）・コメントから、profile・command・やること・メモを組み立てて空きペインへ流す（dispatch と同じ送信。git・worktree はサーバーでは扱わない）。" +
 		"空きは shell と idle を区別せず、T1→T2→T3→T4→B1→B2→B3→B4 の順でいちばん若いものを選ぶ。空きが無ければ順番待ち（wait 既定 true。件数・期限の上限なし。ディスクに保存）に入れ、wait: false ならすぐ no_free_pane。" +
-		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
-		"skill は issue-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
-		"受理したペインのメモの accepted_via は task。"
-	descNotifyAdd    = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。署名の鍵・トークンは付かない。"
-	descNotifyList   = "登録した完了通知の送り先を、登録順に返す（id・name・origin・created_at。URL は返さない）。"
-	descNotifyRemove = "完了通知の送り先を id で消す。消した送り先を指す、まだ送っていない通知は、デフォルトの送り先へは回さず送らずに諦める（ログに残る）。無い id は not_found。"
-	descQueueCancel  = "dispatch_task の順番待ち（waiting）と failed を取り消す（ok: true・canceled: true。failed は消すとすぐ重複判定から外れる）。starting と、ペインが作業中（working・asking・stalled）の依頼は消さず ok: false と state（あれば pane）を返し、動いている omp には何も送らない（Esc も送らない）。"
+		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、pr-batch は prs（順序なし）、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
+		"skill は issue-sweep・refine-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout・pr-batch→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
+		"受理したペインのメモの accepted_via は task。" +
+		"issue-sweep・refine-sweep（スイープ系）は、同じ repo のスイープ系が starting・作業中のあいだ流さず順番待ちに残し（queue_list・queue_get の held_by に前の queue_id）、後ろのほかの依頼（スイープ系でない・別の repo）は先に流す。" +
+		"front: true で順番待ちの先頭（waiting の先頭。先頭へ入れた順）に入れる（走っている依頼・starting は追い越さない）。pr-batch は prs で PR を渡し（profile=merge）、plugin_dir で Claude Code の plugin（claude のとき）を渡して起動できる。"
+	descNotifyAdd      = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。署名の鍵・トークンは付かない。"
+	descNotifyList     = "登録した完了通知の送り先を、登録順に返す（id・name・origin・created_at。URL は返さない）。"
+	descNotifyRemove   = "完了通知の送り先を id で消す。消した送り先を指す、まだ送っていない通知は、デフォルトの送り先へは回さず送らずに諦める（ログに残る）。無い id は not_found。"
+	descQueueCancel    = "dispatch_task の順番待ち（waiting）と failed を取り消す（ok: true・canceled: true。failed は消すとすぐ重複判定から外れる）。starting と、ペインが作業中（working・asking・stalled）の依頼は消さず ok: false と state（あれば pane）を返し、動いている omp には何も送らない（Esc も送らない）。"
+	descQueueMoveFront = "順番待ちの waiting の依頼を、waiting の先頭（dispatch_task の front: true で入れた依頼よりも前）へ移す（応答は ok: true・queue_id・position）。" +
+		"走っている依頼・starting は追い越さない（position は starting のあと）。同じ repo のスイープに止められている依頼（held_by）は、先頭へ移しても前のスイープが終わるまで流れない。" +
+		"starting・failed・受理済み（作業中）は invalid_state（state と、あれば pane）。無い queue_id は not_found。"
+	frontPropDesc = "true なら、このセッションの順番待ちの先頭（waiting の中でいちばん前。先頭へ入れた依頼があればその後ろ）に入れる。既定 false（作った順）。" +
+		"走っている依頼・starting は追い越さない。同じ repo のスイープに止められている依頼は、先頭でも前のスイープが終わるまで流れない"
+	pluginDirPropDesc = "Claude Code の plugin のフォルダの絶対パス（.claude-plugin/plugin.json があること。agent が claude のときだけ。ほかは invalid_args）。" +
+		"config の plugin_dir_roots（既定 ~/.nefos-base/skills/）の下だけ。shell のペインから起動するとき claude に --plugin-dir を付け、command の 1 行目は /<plugin.json の name>:<skill> になる。" +
+		"idle のペインは、同じ plugin_dir で起動したものだけ空きとして使う（plugin_dir の無い依頼は plugin_dir で起動したペインを使わない）。重複判定には使わない"
 	modelPropDesc    = "起動時のモデル。英数字と . _ : / @ - だけ・100 字まで（例 anthropic/claude-opus-5-5）。照合・実在確認はしない。省略すると旗を付けない"
 	thinkingPropDesc = "起動時の思考の強さ。off・minimal・low・medium・high・xhigh・max・auto のどれか（小文字）。" +
 		"omp は --thinking。claude は --effort で、low・medium・high・xhigh・max だけ（off・minimal・auto は invalid_thinking）。codex は指定できない（thinking_not_applicable）。省略すると旗を付けない"

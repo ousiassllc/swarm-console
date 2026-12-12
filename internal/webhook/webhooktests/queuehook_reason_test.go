@@ -45,10 +45,10 @@ func TestAutoCloseReportAfterWaitTimeoutHasOwnEventID(t *testing.T) {
 	timeout.Closed, timeout.CloseReason, timeout.ReportArchive, timeout.NoteArchive = false, queue.CloseWaitTimeout, "", ""
 	closed := queueReport(queueID("6"))
 	closed.AfterTimeout = true
-	for range 2 {
-		sink.IdleReport(timeout)
-		sink.IdleReport(closed)
-	}
+	// 同じ event_id の件は、まだ outbox にあるあいだだけ作り直さない（送り終えたあとの再投入は受け手が event_id で捨てる）。
+	// 送り終えるまでの早さで POST の数が変わるので、それぞれ 1 回ずつ入れて数を確かめる。
+	sink.IdleReport(timeout)
+	sink.IdleReport(closed)
 	hits := waitHits(t, r, 2)
 	g.drain()
 	if got := len(r.received()); got != 2 {

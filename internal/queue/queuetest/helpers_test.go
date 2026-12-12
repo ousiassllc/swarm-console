@@ -3,8 +3,10 @@ package queuetest
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -152,9 +154,15 @@ func (r *rig) reopen(t *testing.T) {
 	r.Scheduler = s
 }
 
+// entry はテスト用の依頼。スイープ系（同じ repo では 1 本ずつ流れる。Issue #199）は、このテストが見たい動き（空きペインへ流す・重複・取り消しなど）を
+// 邪魔しないよう、Issue 番号ごとに別の repo にする（同じ番号なら同じ repo なので重複の鍵は同じ）。
 func entry(skill string, issues ...int) queue.Entry {
+	repo := "o/r"
+	if queue.IsSweepSkill(skill) {
+		repo += fmt.Sprint(slices.Sorted(slices.Values(issues)))
+	}
 	return queue.Entry{
-		Session: "0", Repo: "o/r", Skill: skill, Issues: issues, Title: "t", Agent: "omp", Cwd: "/w", Profile: "sweep",
+		Session: "0", Repo: repo, Skill: skill, Issues: issues, Title: "t", Agent: "omp", Cwd: "/w", Profile: "sweep",
 		Command: "/" + skill, Task: "task",
 	}
 }

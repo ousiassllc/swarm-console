@@ -1,14 +1,14 @@
-package config
+package panenames
 
 import "testing"
 
 func TestPaneNames(t *testing.T) {
 	sessions := []string{"0", "work"}
 	good := map[string]string{"0:0.1": "main", "work:1.2": "Docs-2", "0:0.0": "R1", "0:0.3": "T", "0:0.4": "B"}
-	if got, err := checkPaneNames(good, sessions); err != nil || len(got) != 5 {
+	if got, err := Check(good, sessions); err != nil || len(got) != 5 {
 		t.Fatalf("正常系: %v %v", got, err)
 	}
-	if got, err := checkPaneNames(nil, sessions); err != nil || got != nil {
+	if got, err := Check(nil, sessions); err != nil || got != nil {
 		t.Fatalf("空: %v %v", got, err)
 	}
 	bad := []struct {
@@ -31,7 +31,7 @@ func TestPaneNames(t *testing.T) {
 		{"未知のセッション", map[string]string{"nope:0.0": "x"}},
 	}
 	for _, tt := range bad {
-		if _, err := checkPaneNames(tt.in, sessions); err == nil {
+		if _, err := Check(tt.in, sessions); err == nil {
 			t.Errorf("%s: 拒否のはず", tt.name)
 		}
 	}

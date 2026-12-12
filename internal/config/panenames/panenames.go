@@ -1,4 +1,5 @@
-package config
+// Package panenames は config.toml の [pane_names]（ペインの固定名）の検査を持つ。
+package panenames
 
 import (
 	"errors"
@@ -14,9 +15,9 @@ var (
 	paneKeyRe  = regexp.MustCompile(`^(.+):([0-9]+)\.([0-9]+)$`)
 )
 
-// checkPaneNames は [pane_names] を検査する。キーは "<セッション>:<ウィンドウ>.<ペイン番号>"（セッションは sessions のどれか）、
+// Check は [pane_names] を検査する。キーは "<セッション>:<ウィンドウ>.<ペイン番号>"（セッションは sessions のどれか）、
 // 名前は paneNameRe で、自動名（T1 など）・他の固定名（大文字小文字を区別しない）と衝突しない。
-func checkPaneNames(in map[string]string, sessions []string) (map[string]string, error) {
+func Check(in map[string]string, sessions []string) (map[string]string, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}

@@ -131,6 +131,7 @@ erDiagram
     QUEUE_FILE ||--o{ ACTIVE_REQUEST : "active"
     QUEUE_FILE ||--o{ CLOSABLE_REQUEST : "closable"
     QUEUE_FILE ||--o{ PENDING_REPORT : "pending_reports"
+    QUEUE_FILE ||--o{ PLUGIN_PANE : "plugin_panes"
     CLOSABLE_REQUEST ||--o| HELD_REPORT : "held"
     QUEUE_ENTRY {
         string queue_id PK "q_ + 32 桁の小文字 hex（16 バイトの crypto/rand）"
@@ -142,6 +143,7 @@ erDiagram
         string skill "issue-sweep など"
         array issues "merge-closeout 以外"
         int pr "merge-closeout のとき"
+        array prs "pr-batch のとき。PR 番号（1〜20 個）。重複の鍵に入る（順序なし）"
         string head "40 桁の小文字 hex。merge-closeout のとき"
         string title
         string comment "全文（queue_get だけが出す）"
@@ -162,6 +164,8 @@ erDiagram
         string failed_at "failed のとき"
         string reason "failed のとき。not_accepted・close_failed・interrupted かエラーコード"
         string notify_id "dispatch_task の notify_id（通知先のマスターの ID。Issue #195）。省略は無し（デフォルトの [webhook]）"
+        string plugin_dir "dispatch_task の plugin_dir（検証済みの実パス。Issue #203）。省略は無し。重複の鍵には入れない"
+        bool front "front: true または queue_move_front で先頭へ入れた依頼（Issue #201）。省略は false"
     }
     ACTIVE_REQUEST {
         string key "repo + skill + (pr または 並べ替えた issues)"
@@ -177,9 +181,17 @@ erDiagram
         bool no_autoclose "dispatch_task に autoclose: false を付けて受理した。省略は false（自動クローズの対象にする）。dispatch の受理は active に入れない（P-132）"
         int pr
         string title
+        string cwd "受理した依頼の作業フォルダ（sweep_status が .sweep/ を探す。Issue #200）。古い記録には無い"
+        string plugin_dir "受理した依頼の plugin_dir（Issue #203）。省略は無し"
+    }
+    PLUGIN_PANE {
+        string pane "ペイン ID"
+        string dir "plugin_dir で起動した plugin のフォルダ（実パス）"
+        string server_start "idle に戻った時点の tmux サーバーの起動時刻"
+        int agent_pid "idle に戻った時点のエージェントの pid"
     }
     CLOSABLE_REQUEST {
-        string key "ACTIVE_REQUEST と同じ項目（key・queue_id・session・pane・pane_pos・accepted_at・notify_id・repo・skill・issues・pr・title）"
+        string key "ACTIVE_REQUEST と同じ項目（key・queue_id・session・pane・pane_pos・accepted_at・notify_id・repo・skill・issues・pr・title・cwd・plugin_dir）"
         string server_start "idle に戻った時点の tmux サーバーの起動時刻"
         int agent_pid "idle に戻った時点のエージェントの pid"
         object held "webhook が出さずに置いた pane.idle_report の中身（HELD_REPORT）。置いていなければ無い。wait_timeout の通知を出したあとは外す"
@@ -231,8 +243,10 @@ erDiagram
 | `active` の外し方 | 受理した時刻より新しいスナップショットで、そのペインが `idle`・`shell` になった、またはペインが消えたら外す。受理より前のスナップショットと、ペインの一覧が空のスナップショット（tmux に繋がらない・一覧を取れない）では外さない。`unknown` など判定できない状態でも外さない。`idle` に戻って外れるものは、`closable` に移す（`shell` に戻った・消えたものは移さない） |
 | `closable`（自動クローズの対象。FR-DIS-20） | 受理したペインが `idle` に戻ったときに `active` から移る（`no_autoclose` の受理と、`config.toml` の `[autoclose]` で外したペインは移さない。Issue #180）。閉じるかどうかを決めたら外す（閉じない・失敗と決めたときも外し、次に受理されるまで戻らない）。`dispatch`（ペイン指定）の受理は `active` にも `closable` にも入れない（そのペインの前の `closable` があれば外すだけ。`queue_id` 空の記録は作らない。Issue #180 の追加。P-132）。`dispatch`（ペイン指定）は `active` にあるペインを `invalid_state`（`state: working`）で断る。ペインごとに 1 件で、同じペインへの新しい受理（`active` に入るとき）で置き換わる。`server_start`・`agent_pid` は移した時点のスナップショットのもの。エージェントの pid・tmux サーバーの起動時刻が分からないペインは移さない。外れるのは、ペインが `working`・`asking`・`stalled` になった（新しい作業を始めたペイン。次に `dispatch_task` が受理するまで対象に戻らない。ただし `held` を置いた対象は外さない。下の `held`）・ペインが `shell` になった・エージェントが無くなった・ペインが消えた（ペインの一覧が空のスナップショットは「消えた」と見ない）・tmux サーバーの起動時刻やエージェントの pid が違う（別のペイン）・閉じ終えたとき。idle の経過（5 分）の起点はメモリだけに持ち、`queue.json` には書かない（再起動で数え直す）。重複判定には使わない（重複の鍵は `active` から外れた時点で外れる） |
 | `held`・`resumed`・`timed_out`・`pending_reports`（Issue #180 の追加） | webhook が `closable` のペインの `pane.idle_report` を出さずに置いたら、その中身を `held` に書く（`resumed` は false に戻す）。`held` のある対象が、決める前に外れた（次の受理・`dispatch` の受理・`shell`・消えた・別のペイン）ときは、`pending_reports` に移し、自動クローズが `closed: false`・`close_reason: "superseded"` の `pane.idle_report` を出してから消す（`summary` は状態 `superseded` の要点にして、置いたときの要点は `held_summary` に分ける）。ペインが動き出した（`working`・`asking`・`stalled`。omp の再開など）だけでは外さず `resumed` を true にして通知は出さない。`idle` に戻ったら `resumed` を false に戻し、`held_at` を戻った時刻にして、次の入力待ちで出す通知をその依頼の 1 件にする（再起動をまたいでも残る）。`held_at`（動いている間は数えない）から `[ops] autoclose_hold_limit`（既定 5 分）たっても決まらないとき（閉じている最中は触らない）は、`held` を `pending_reports` に移して `wait_timeout` で出し、`held` を外して `timed_out` を true にする。対象には残るので、閉じてよくなれば閉じて、その通知（`closed: true` など）を別の `event_id` で出す。`timed_out` の対象には通知を置かない。無ければ `pending_reports` は書かない |
+| `plugin_panes`（Issue #203 の追加。省略可。無い `queue.json` はそのまま読める）・`active`・`closable` の `cwd`（Issue #200） | `cwd`：`sweep_status` が `.sweep/` を探す作業フォルダ（受理した依頼の `cwd`。古い記録には無い）。`sweep_status` は `entries`（`waiting`・`starting`・`failed`）・`active`・`closable`（自動クローズを決める前）の依頼を引け、ペインを閉じた・`queue.json` から外れたあとは `not_found`（FR-DIS-27）。`plugin_panes`：`plugin_dir` つきの依頼を受理したペインが `idle` に戻った時点で、そのペインの plugin の置き場・エージェントの pid・tmux サーバーの起動時刻を覚える（同じペインの前の記録は置き換える）。ペインが `shell` に戻る・消える、エージェントの pid か tmux サーバーが違う（別のペイン扱い）ときは外す。`idle` のペインは、依頼の `plugin_dir` と一致するときだけ空きとみなす（`plugin_dir` の無い依頼は、記録の無いペインだけ） |
+| `front`・並び | `entries` の並びが流れる順。`front: true` の依頼は、`waiting` のうち先頭へ入れた依頼（`front: true`）の後ろ・それ以外の `waiting` の前に入る（先頭へ入れた順）。`queue_move_front` は `waiting` の先頭（先頭へ入れた依頼よりも前）へ移し、`front` を立てる。`position` は `starting` を先に、そのあとに `waiting` を `entries` の順に数える（FR-DIS-24） |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
-| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head` は見ない |
+| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `prs`（`pr-batch`）を昇順に並べたもの、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head`・`plugin_dir`・`front` は見ない |
 | 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |
 | 再起動時の `starting` | `sending_at` が無い（予約しただけ）→ `waiting` に戻す。あって、そのペインが `working`・`asking`・`stalled` → 受理済み（`entries` から外し `active` に鍵を持つ）。それ以外（`idle`・`shell`・`unknown`・ペインなし。貼ったか確かめられない）→ `failed`（`reason: interrupted`）。再送はしない（二重送信を避ける） |
 | 再送 | `accepted: false` のとき `resends` を 1 にして書いてからペインを閉じ、`shell` から再送する。`resends` が 1 のときは閉じも再送もせず `failed`（`not_accepted`）。`sending_at` は送り始めるたびに書き直す（書けなければ送らず `waiting` に戻す） |

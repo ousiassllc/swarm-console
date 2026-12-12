@@ -74,7 +74,7 @@ listen_addr = "100.x.y.z:48120"   # tailscale ip -4 の値
 sessions = ["0"]                  # 対象の tmux セッション（分けて運用するなら ["0", "1"]）
 ```
 
-キーの一覧と既定値は [アーキテクチャ：設定ファイルの全体像](docs/architecture/deployment.md#8-設定ファイルの全体像)、型と検証は [ER：config.toml](docs/architecture/er-config.md#5-configtoml) にあります。`denied_paths` は書くと既定（`~/dotfiles`）と入れ替わる点に注意してください。
+`dispatch_task` の `plugin_dir` を置いてよいフォルダは `plugin_dir_roots`（既定 `["~/.nefos-base/skills/"]`。書くと入れ替わります）で決めます。キーの一覧と既定値は [アーキテクチャ：設定ファイルの全体像](docs/architecture/deployment.md#8-設定ファイルの全体像)、型と検証は [ER：config.toml](docs/architecture/er-config.md#5-configtoml) にあります。`denied_paths` は書くと既定（`~/dotfiles`）と入れ替わる点に注意してください。
 
 保存したら `systemctl --user restart swarm-console` で反映します（`setup` は再起動しません）。
 
@@ -179,7 +179,7 @@ timeout = "10s"           # 1 回の送信の上限（1s〜1m）
 | `merge` | `merge` の条件 10 行 → `extra_rules`（**共通の条件は付かない**） | 指定した 1 本の PR を `/merge-closeout` で通常マージする。マージを頼めるのはこの profile だけ |
 
 - 共通の条件の 4 行目は「マージ・Issue の close・デプロイはしない」です。マージを頼むときは、これが付かない `merge` を使います。自由文の `dispatch` で `merge` 以外の profile に `command` の先頭が `/merge-closeout` を書くと、何も送らず `merge_profile_required`（「マージは profile=merge で頼んでね」）になります。`send_text` の `task` は `profile: merge` を受け付けません。
-- `dispatch_task`（`/ops`）は、`repo`・`skill`（`issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個→`investigate`。それ以外はエラー）・`issues`（`merge-closeout` は `pr` と 40 桁の `head`）・`comment` から `command`・`task`・`note` を組み、T1→B4 の順でいちばん若い空きペイン（`shell`・`idle` を区別しない）へ `dispatch` と同じ形で送ります。空きが無ければ順番待ち（`wait` 既定 `true`。`queue.json` に保存）で、`queue_list`・`queue_get` で見て `queue_cancel` で取り消せます（取り消せるのは待ち中（`waiting`）と `failed` だけ。`failed` を消すと、その重複の鍵もすぐ外れます。流れ始めた `starting` と作業中のものは消さず、何も送りません）。ペインが空いたら待ちは自動で流れ（サンプラーの観測と待ちの変化で。起動時にも 1 回）、受理されなかった（`accepted: false`）依頼はそのペインを `pane_close` と同じ経路で閉じて 1 回だけ再送します（それも失敗したら `failed`）。再起動のとき `starting` だった依頼は、送り始めていなければ `waiting` に戻し、作業中なら受理済み、それ以外は再送せず `failed`（`interrupted`）にします。流れ始め（`queue.started`）と `failed`（`queue.failed`）はログに出て、webhook を設定していれば同じ送り先へも届きます（`queue_id`・`pane`・`repo`・`skill`・`issues` か `pr`・`title`・理由コードだけ。`comment` は載りません）。同じ `repo`＋`skill`＋（`pr` または `issues`）は `duplicate_request` です。仕様は [API 仕様 §5.7](docs/api/endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にあります。
+- `dispatch_task`（`/ops`）は、`repo`・`skill`（`issue-sweep`・`refine-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`・`pr-batch`→`merge`、調査系 16 個→`investigate`。それ以外はエラー）・`issues`（`merge-closeout` は `pr` と 40 桁の `head`、`pr-batch` は `prs`（PR 番号 1〜20 個）。`refine-sweep` は省略できる）・`comment` から `command`・`task`・`note` を組み、T1→B4 の順でいちばん若い空きペイン（`shell`・`idle` を区別しない）へ `dispatch` と同じ形で送ります。空きが無ければ順番待ち（`wait` 既定 `true`。`queue.json` に保存）で、`queue_list`・`queue_get` で見て `queue_cancel` で取り消せます（取り消せるのは待ち中（`waiting`）と `failed` だけ。`failed` を消すと、その重複の鍵もすぐ外れます。流れ始めた `starting` と作業中のものは消さず、何も送りません）。ペインが空いたら待ちは自動で流れ（サンプラーの観測と待ちの変化で。起動時にも 1 回）、受理されなかった（`accepted: false`）依頼はそのペインを `pane_close` と同じ経路で閉じて 1 回だけ再送します（それも失敗したら `failed`）。再起動のとき `starting` だった依頼は、送り始めていなければ `waiting` に戻し、作業中なら受理済み、それ以外は再送せず `failed`（`interrupted`）にします。流れ始め（`queue.started`）と `failed`（`queue.failed`）はログに出て、webhook を設定していれば同じ送り先へも届きます（`queue_id`・`pane`・`repo`・`skill`・`issues` か `pr`・`title`・理由コードだけ。`comment` は載りません）。同じ `repo`＋`skill`＋（`pr`・`prs`・`issues` のどれか）は `duplicate_request` です。`front: true` で順番待ちの先頭（先頭へ入れた依頼の後ろ）に入れられ、`queue_move_front`（`/ops` だけ）で待ち中の依頼を先頭（`front` の依頼よりも前）へ回せます（走っている依頼・`starting` は追い越しません）。`issue-sweep`・`refine-sweep` は作業フォルダの `.sweep/lock` で多重起動できないので、同じ `repo` のスイープは 1 本ずつ流し、止められた依頼は `queue_list`・`queue_get` の `held_by`（前の依頼の `queue_id`）つきで順番待ちに残して、後ろのほかの依頼を先に流します。`sweep_status`（`/report`・`/ops`）は、スイープの `.sweep/` を読むだけで、残りのバッチ（`queue`）と終わったバッチ（`done`）を返します。`plugin_dir`（`claude` のときだけ）に Claude Code の plugin のフォルダを渡すと、`shell` から起動するとき `--plugin-dir` を付け、`command` の 1 行目を `/<plugin の name>:<skill>` にします（置き場は `plugin_dir_roots`。既定 `~/.nefos-base/skills/`。同じ `plugin_dir` で起動した `idle` のペインだけ使い回します）。仕様は [API 仕様 §5.7](docs/api/endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にあります。
 - 各 profile が付ける条件の全文は [機能要件 §7.1](docs/requirements/functional-report.md#71-条件の初期値)、設定の形と検証は [ER §6](docs/architecture/er-config.md#6-profilestoml) にあります。
 - `profiles.toml` の `[profile.<name>]` に `inherit_common`（bool、既定 `true`）を書けます。`false` にした profile（`merge` を含む）は共通の条件を付けず、その `rules` だけが条件になります。`false` の profile は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と「## 要点」ブロックの指定。キー「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無いと、`serve` は起動しません。`inherit_common` が bool でない・未知のキーがあるときも起動しません。`merge` は必須ではなく、`profiles.toml` に無ければ組み込みを使います。
 - 最終報告（`{report_path}`）の先頭には「## 要点」ブロックを書かせます（最初の項目は状態行 `- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」。「結果」には PR・head・CI、マージしたならマージ SHA と親）。共通の条件の 9 行目は「状態: 完了と書く前にバックグラウンドのジョブを終わらせる」です。`report_read` はこれを読んだ `summary`（`ok`・`status`・`what_done`・`result`・`ask`・`next`・`truncated`）を `text` に加えて返します。ブロックが無い・キーが壊れている・読み取りの窓（先頭 20,000 字）の外にあるときは `{"ok":false,"error":"missing_block"}` のように固定の語だけを返します（値は作りません）。
@@ -227,8 +227,8 @@ MCP（Streamable HTTP）の URL とトークンをクライアントに設定し
 
 | 窓口 | URL | できること | 使えるトークン |
 |------|-----|-----------|---------------|
-| `/report` | `http://<tailnet-ip>:48120/report` | 見るだけ（12 ツール：`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`） | `report` と `ops` のどちらでも |
-| `/ops` | `http://<tailnet-ip>:48120/ops` | 見る＋操作（上の 12 に、`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list` の 15 を足した 27 ツール） | `ops` だけ |
+| `/report` | `http://<tailnet-ip>:48120/report` | 見るだけ（13 ツール：`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`） | `report` と `ops` のどちらでも |
+| `/ops` | `http://<tailnet-ip>:48120/ops` | 見る＋操作（上の 13 に、`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list` の 16 を足した 29 ツール） | `ops` だけ |
 
 - 定期レポートのように見るだけでよいクライアントは、`report` のトークンで `/report` につなぎます。`report` のトークンで `/ops` を呼ぶと 403（`forbidden_scope`）です
 - `POST` のみ受け付けます（ステートレス運用）。トークンなし・不一致は 401 です
@@ -260,7 +260,7 @@ claude mcp list                                               # swarm-console �
 
 - `${SWARM_CONSOLE_TOKEN}` は展開されないまま `~/.claude.json` に保存されます（`claude mcp get swarm-console` でも `Bearer ${SWARM_CONSOLE_TOKEN}` と出ます）。トークンの実値を `--header` に直接書かないでください
 - 見るだけなら URL を `/report` にし、`report` か `ops` のトークンを使います。`ops` の窓口（`/ops`）には `ops` のトークンが要ります。`report` のトークンで `/ops` につなぐと `Failed to connect — Server rejected the configured Authorization header (HTTP 403) … forbidden_scope` になります
-- つながると、`/report` は 12 ツール、`/ops` は 27 ツールが見えます。`--header` を付けたときは、Claude Code は `GET`・`DELETE`・`/.well-known/*` を送らず（サーバーのログに 405・404 が出ない）、警告も出ません
+- つながると、`/report` は 13 ツール、`/ops` は 29 ツールが見えます。`--header` を付けたときは、Claude Code は `GET`・`DELETE`・`/.well-known/*` を送らず（サーバーのログに 405・404 が出ない）、警告も出ません
 - 確かめた版：Claude Code 2.1.330・2.1.332（`claude mcp add`・`claude mcp list`・`claude -p` からの `report`・`panes_status` の呼び出し）
 
 ### Codex
@@ -273,7 +273,7 @@ url = "http://<tailnet-ip>:48120/ops"          # 見るだけなら /report
 bearer_token_env_var = "SWARM_CONSOLE_TOKEN"   # codex を起動するシェルで export しておく
 ```
 
-- つながると、`/report` は 12 ツール、`/ops` は 27 ツールが見えます。`report` のトークンで `/ops` につなぐと 403 になり、ツールは 0 件のままです。Codex も `GET`・`DELETE` を送りません（405 がログに出ない）
+- つながると、`/report` は 13 ツール、`/ops` は 29 ツールが見えます。`report` のトークンで `/ops` につなぐと 403 になり、ツールは 0 件のままです。Codex も `GET`・`DELETE` を送りません（405 がログに出ない）
 - **`codex exec`（承認ポリシーが `never`）からツールを呼ぶと、そのままでは `MCP tool call requires approval, but approval policy is never` で失敗します。** 呼ぶサーバーの表に `default_tools_approval_mode = "approve"` を足すと通ります。**承認なしでそのサーバーの全ツールを呼べる**ので、`/ops`（ペインへの送信・起動・終了ができる）に付けるのは、そうしてよい自動実行のときだけにしてください。対話の `codex` での承認の出方は確かめていません
 - 固定のヘッダーでも通ります（`http_headers = { Authorization = "Bearer <トークン>" }`）が、トークンの平文が設定ファイルに残るので勧めません。環境変数から渡すなら `env_http_headers = { Authorization = "<環境変数名>" }`（その環境変数の値を `Bearer <トークン>` の形にする）で通ります
 - 確かめた版：codex-cli 0.172.0（`codex exec` からの `report`・`panes_status` の呼び出し、`codex app-server` の `mcpServerStatus/list` でのツール数）

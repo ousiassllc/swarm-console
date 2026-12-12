@@ -54,6 +54,7 @@ func TestLoadDefaults(t *testing.T) {
 		DiskMounts:       []string{"/", "/mnt/nvme"},
 		FileGetRoots:     []string{}, // file_get は追加の根なし・20 MiB が既定
 		FileGetMaxBytes:  20 << 20,
+		PluginRoots:      []string{filepath.Join(home, ".nefos-base", "skills")},
 		ReportDir:        "/tmp/swarm-console/reports",
 		ConfigDir:        conf,
 		TokensPath:       filepath.Join(conf, "tokens.toml"),

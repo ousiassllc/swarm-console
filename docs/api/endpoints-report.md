@@ -1,6 +1,6 @@
 # API 仕様：レポート・指示・prompts・resources・上限
 
-[API 仕様](endpoints.md) の続き。§5 ツールのうち、§5.5 `report`・§5.6 `dispatch`・§5.7 `dispatch_task` と順番待ちのツール、さらに §6 prompts と resources、§7 上限一覧を定める。
+[API 仕様](endpoints.md) の続き。§5 ツールのうち、§5.5 `report`・§5.6 `dispatch`・§5.7 `dispatch_task`（順番待ちのツールは [endpoints-queue.md](endpoints-queue.md)）、さらに §6 prompts と resources、§7 上限一覧を定める。
 
 改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
@@ -180,17 +180,20 @@
 
 #### `dispatch_task`（`/ops` のみ）
 
-`repo`・`skill`・`issues`（`merge-closeout` は `pr`・`head`）・`comment` から、空きペインを選んで `dispatch` と同じ組み立て（`render.Dispatch`）・送信で依頼する。git・worktree はサーバーでは扱わない（NFR-SEC-7 のまま）。
+`repo`・`skill`・`issues`（`merge-closeout` は `pr`・`head`、`pr-batch` は `prs`）・`comment` から、空きペインを選んで `dispatch` と同じ組み立て（`render.Dispatch`）・送信で依頼する。git・worktree はサーバーでは扱わない（NFR-SEC-7 のまま）。
 
 | 引数 | 型 | 必須 | 説明 |
 |------|-----|------|------|
 | `session` | string | 任意 | [API 仕様 §4.1](endpoints.md#41-session-引数と許可セッション)。空きペインを探す・依頼を持つセッション |
 | `repo` | string | 必須 | `owner/name` |
-| `base` | string | 任意 | ベースブランチ。`command` に `--base <base>` として付く（`merge-closeout` には付けられない） |
-| `skill` | string | 必須 | `issue-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`→`merge`、調査系 16 個（`code-review`・`code-review-en`・`code-review-git`・`code-review-git-en`・`doc-drift`・`doc-drift-en`・`doc-drift-git`・`doc-drift-git-en`・`spec-audit`・`spec-audit-en`・`spec-audit-git`・`atomic-review`・`halt-review`・`halt-review-en`・`design-review`・`design-review-en`）→`investigate`。それ以外（`pr-merge`・`merge-chain`・未知）は `invalid_args`（`details.field` は `skill`）。勝手に `merge` にはしない |
-| `issues` | integer[] | `issue-sweep`・`bug-fix-wt` は必須 | Issue 番号（1 以上・重複なし・20 個まで）。調査系は省略できる（リポジトリ全体）。`merge-closeout` に付けると `invalid_args` |
-| `comment` | string | 任意 | 末尾の追加条件になる（1 行 1 条件。`extra_rules` と同じ検証）。先頭に並べた値なしのフラグ（`--single-pr` など）は `command` にも写る。`--base`・`--base=` は、`comment` のどこに書いても `invalid_args`（`details.field = "comment"`。`--baseline` など別の語には当たらない。ベースは `base` 引数）。`wait` の判定には使わない |
-| `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインは同じエージェントが起動しているものだけを空きとみなす（`cwd` も同じときだけ） |
+| `base` | string | 任意 | ベースブランチ。`command` に `--base <base>` として付く（`merge-closeout` には付けられない。`pr-batch` は付けられる） |
+| `skill` | string | 必須 | `issue-sweep`・`refine-sweep`→`sweep`、`bug-fix-wt`→`fix`、`merge-closeout`・`pr-batch`→`merge`、調査系 16 個（`code-review`・`code-review-en`・`code-review-git`・`code-review-git-en`・`doc-drift`・`doc-drift-en`・`doc-drift-git`・`doc-drift-git-en`・`spec-audit`・`spec-audit-en`・`spec-audit-git`・`atomic-review`・`halt-review`・`halt-review-en`・`design-review`・`design-review-en`）→`investigate`。それ以外（`pr-merge`・`merge-chain`・未知）は `invalid_args`（`details.field` は `skill`）。勝手に `merge` にはしない |
+| `issues` | integer[] | `issue-sweep`・`bug-fix-wt` は必須 | Issue 番号（1 以上・重複なし・20 個まで）。`refine-sweep`・調査系は省略できる（リポジトリ全体。`refine-sweep` は付けてもよい）。`merge-closeout`・`pr-batch` に付けると（1 件でもあれば）`invalid_args` |
+| `prs` | integer[] | `pr-batch` は必須 | `pr-batch` の PR 番号（1 以上・重複なし・1〜20 個）。無い・0 個・21 個以上・重複・0 以下は `invalid_args`（`details.field` は `prs`）。`pr-batch` 以外の skill に付けると（空配列でも）`invalid_args`（`field: "prs"`）。`pr-batch` に `pr`・`head`・`close`・`yes` を付けても `invalid_args` |
+| `front` | boolean | 任意 | 既定 `false`。`true` なら、そのセッションの順番待ちの先頭（`waiting` の中でいちばん前。先頭へ入れた依頼があればその後ろ＝先頭へ入れた順）に入れる。走っている依頼・`starting` は追い越さない。`waiting` がほかに無ければ末尾と同じ。同じ `repo` の先のスイープに止められている依頼（[スイープの待ち](endpoints-queue.md#スイープの待ちissue-199)）は、先頭でも前のスイープが終わるまで流れない（Issue #201） |
+| `plugin_dir` | string | 任意 | Claude Code の plugin のフォルダの絶対パス（`.claude-plugin/plugin.json` があること）。`agent` が `claude` のときだけ（ほかは `invalid_args`）。置き場所は `config.toml` の `plugin_dir_roots`（既定 `~/.nefos-base/skills/`）の下だけ。絶対パスでない・制御文字か `'` を含む・無い・ディレクトリでない・`plugin_dir_roots` の外・`denied_paths` の下・`plugin.json` が一般ファイルでない／読めない／`name` が `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` に合わない、はどれも `invalid_args`（`details.field` は `plugin_dir`。理由は出し分けない）。`command` の 1 行目と空きペインの選び方が変わる（[`plugin_dir`](endpoints-queue.md#plugin_dirissue-203)。Issue #203） |
+| `comment` | string | 任意 | 末尾の追加条件になる（1 行 1 条件。`extra_rules` と同じ検証）。先頭に並べた値なしのフラグ（`--single-pr` など）は `command` にも写る。`pr-batch` は、先頭に並べた `--review fix\|ai`・`--max-fix <N>` も `command` に写る（下の組み立て）。`--base`・`--base=` は、`comment` のどこに書いても `invalid_args`（`details.field = "comment"`。`--baseline` など別の語には当たらない。ベースは `base` 引数）。`wait` の判定には使わない |
+| `agent` | string | 必須 | `omp`・`claude`・`codex`。`idle` のペインは同じエージェントが起動しているものだけを空きとみなす（`cwd` も、`plugin_dir` があれば `plugin_dir` も同じときだけ） |
 | `cwd` | string | 必須 | リポジトリ直下の、許可されたフォルダの下の既存ディレクトリ。省略は `invalid_args`（`details.field = "cwd"`）。`idle` のペインは、いまの作業フォルダがこの `cwd` と同じときだけ使う（違えば選ばず次の空きへ。空きが無ければ待つ。`cd` は送らない）。`pane_start` と同じ `CheckCWD`（無い・許可外は `forbidden_path`。git は走らない）。キューに入れる前に検証する |
 | `title` | string | 任意 | 省略すると `{リポ名} {skill} {PR #n または #issues}`（例 `nefos-spec merge-closeout PR #175`）。省略した既定が 80 字を超えるときは、入らない後ろの Issue を `他 N 件` にまとめる（それでも超えるときは 80 字で切る。省略で `invalid_args` にしない）。渡す title は 80 字まで・制御文字なし |
 | `model`・`thinking` | string | 任意 | 規則は `pane_start` と同じ。`agent` が `omp` のとき、省略すると `anthropic/claude-sonnet-5-5`・`high`。`shell` から起動するときだけ旗になる（`idle` のペインには渡さない） |
@@ -204,10 +207,10 @@
 
 | 項目 | 内容 |
 |------|------|
-| `command` | `issue-sweep` など：`/<skill> #<issue>… <comment 先頭のフラグ>… [--base <base>]`（例 `/issue-sweep #172 #173 --single-pr --base main`）。`merge-closeout`：`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`（スキルの呼び出し。自動の挿入ではない）。`merge-closeout` 以外の `command` に `/merge-closeout` は付かない |
-| `task` | 固定の短い 1 文（`<repo> の #<n>… を <skill> で扱う（ベース <base>）。` または `<repo> の PR #<n> をマージする。`）。人の名前・経緯は足さない |
+| `command` | `issue-sweep` など：`/<skill> #<issue>… <comment 先頭のフラグ>… [--base <base>]`（例 `/issue-sweep #172 #173 --single-pr --base main`。`refine-sweep` は `issues` を省略すると `/refine-sweep <comment 先頭のフラグ>… [--base <base>]`）。`merge-closeout`：`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`（スキルの呼び出し。自動の挿入ではない）。`pr-batch`：`/pr-batch #<pr>… [--review fix\|ai] [--max-fix <N>] [--base <base>]`。`--review`・`--max-fix` は `comment` の先頭に並べた旗（`--review fix`・`--max-fix 3`。書いた順に 1 回ずつ。`--review` は `fix`・`ai`、`--max-fix` は 0〜999）から写し、無ければ付けない。値が不正（`--review x`・`--max-fix abc`・`--review=fix`・値なし）か同じ旗が 2 回あれば `invalid_args`（`field: "comment"`）。`comment` 全文はこれまでどおり末尾の追加条件にもなる。`plugin_dir` があるときは、どの skill も 1 行目の `/<skill>` が `/<plugin.json の name>:<skill>` になる（例 `/nefos-base:issue-sweep #135 #136 --single-pr --base main`。`skill` の検証と `profile` の対応は素の名前のまま）。`merge-closeout` 以外の `command` に `/merge-closeout` は付かない |
+| `task` | 固定の短い 1 文（`<repo> の #<n>… を <skill> で扱う（ベース <base>）。`、`<repo> の PR #<n> をマージする。`、`<repo> の PR #<n>… を pr-batch でマージまで進める（ベース <base>）。`）。人の名前・経緯は足さない |
 | 条件 | 同じ `skill`＋`issues`（または `pr`）＋`comment`＋ペインなら `dispatch` と同じ順・同じ文面（共通 → profile → `comment` の各行）。`merge` は共通を付けない |
-| `note` | `repo` と `items`（`#172`・`PR #175`）。送信後に保存し（P-23）、`shell` から起動したときは `model`・`thinking` も書く |
+| `note` | `repo` と `items`（`#172`・`PR #175`。`pr-batch` は PR ごとに `PR #n`）。送信後に保存し（P-23）、`shell` から起動したときは `model`・`thinking` も書く |
 
 応答はすぐ返る。順番待ちに入れたとき：
 
@@ -215,7 +218,7 @@
 {"ok": true, "queue_id": "q_0123456789abcdef0123456789abcdef", "state": "waiting", "position": 2}
 ```
 
-空きペインへ流したとき（`dispatch` の応答に `queue_id`・`pane` を足した形。`state` はペインの状態、`started` は `shell` から起動したか）：
+空きペインへ流したとき（`dispatch` の応答に `queue_id`・`pane` を足した形。`state` はペインの状態、`started` は `shell` から起動したか。`plugin_dir` つきで `shell` から起動したときは `start_command` の末尾に ` --plugin-dir '<実パス>'` が出る）：
 
 ```json
 {"ok": true, "queue_id": "q_...", "state": "working", "pane": "T2", "accepted": true, "started": false,
@@ -226,66 +229,19 @@
 
 | 拒否 | エラー |
 |------|--------|
-| 引数・指示文・`cwd`・メモの検証に落ちた | `invalid_args`・`forbidden_path`・`forbidden_control_char`・`text_too_long`・`secret_detected` など。何も送らず、キューにも入れない |
+| 引数・指示文・`cwd`・メモの検証に落ちた | `invalid_args`（`details.field` は `skill`・`issues`・`prs`・`comment`・`plugin_dir`・`cwd` など）・`forbidden_path`・`forbidden_control_char`・`text_too_long`・`secret_detected` など。何も送らず、キューにも入れない |
 | 同じ依頼がある | `duplicate_request`（`details.queue_id`・`state`・`pane`）。`comment`・`title`・`base` が違っても同じ依頼 |
 | 空きが無く `wait: false` | `no_free_pane` |
 
 #### 空きペインの選び方と共通のロック
 
-- 空きは `shell` と `idle` を区別せず、`session` のペインを T1→T2→T3→T4→B1→B2→B3→B4 の順に見て最初の 1 つ。`idle` は、`agent` と同じエージェントが起動していて、いまの作業フォルダが依頼の `cwd` と同じものだけ（違うペインは飛ばす。`shell` は `cwd` へ移って起動するので `cwd` を問わない）。予約中（`starting`）と、`dispatch_task` が受理して作業中のペインは除く。順番待ちがあるときは、先に入れた依頼から流す（あとから来た依頼が追い越さない）。
+- 空きは `shell` と `idle` を区別せず、`session` のペインを T1→T2→T3→T4→B1→B2→B3→B4 の順に見て最初の 1 つ。`idle` は、`agent` と同じエージェントが起動していて、いまの作業フォルダが依頼の `cwd` と同じで、`plugin_dir` が依頼と同じもの（依頼に `plugin_dir` が無ければ plugin なしで起動したペインだけ。あれば同じ `plugin_dir` で起動したペインだけ。[`plugin_dir`](endpoints-queue.md#plugin_dirissue-203)）だけ（違うペインは飛ばす。`shell` は `cwd` へ移って起動するので `cwd` を問わず、常に空き）。予約中（`starting`）と、`dispatch_task` が受理して作業中のペインは除く。順番待ちがあるときは、`waiting` の並び（作った順。`front: true`・`queue_move_front` で先頭へ入れた依頼は前）で先に入れた依頼から流す（あとから来た依頼が追い越さない。例外は[スイープの待ち](endpoints-queue.md#スイープの待ちissue-199)だけ）。
 - 空き→予約中→作業中は、サーバーの 1 つのロックで一度に切り替える。tmux への送信はロックを持たずに行い（予約をロック内で確定 → 送信 → 結果をロック内で反映）、送信の間も別のペインの操作は止まらない。
 - 既存の `dispatch`（`pane` 指定）も同じロックの対象で、そのペインが予約中・作業中なら `invalid_state`（§5.6）。
 
-#### `queue_list`（`/report`・`/ops`）
+#### 順番待ちのスイープ・`plugin_dir`・`queue_*`・`sweep_status`
 
-引数なし。許可セッションの依頼を作った順に `{"queue": [...]}` で返す。1 件は `queue_id`・`position`（`waiting`・`starting` の順番。1 から。`failed` は付かない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（`merge-closeout` 以外）または `pr`＋`head`・`title`・`state`。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
-
-#### `queue_get`（`/report`・`/ops`）
-
-`queue_id`（必須。`q_` ＋ 32 桁の小文字 hex。形違いは `invalid_args`）の依頼を 1 件返す。`queue_list` の項目に、`session`・`base`・`comment` 全文・`agent`・`cwd`・`model`・`thinking`・`profile`・`command`・`task`・`pane`（`starting`・`failed` のとき）・`failed_at`・`reason`（`failed` のとき）を足す。無い・許可外のセッションの依頼・受理されて一覧から外れたものは `not_found`。
-
-#### `queue_cancel`（`/ops` のみ）
-
-`queue_id`（必須）の依頼を取り消す。消せるのは `waiting` と `failed`。`failed` を消すと、その鍵はすぐ重複判定から外れる（消していない `failed` は 7 日残る）。
-
-```json
-{"ok": true, "canceled": true, "queue_id": "q_..."}
-{"ok": false, "canceled": false, "queue_id": "q_...", "state": "starting", "pane": "T1"}
-```
-
-`starting`（`state: "starting"`）と、受理されてペインが作業中（`working`・`asking`・`stalled`。`state: "working"`）の依頼は消さず `ok: false`。`pane` は予約中・作業中のペインの位置。動いている omp には何も送らない（Esc も送らない）。無い・許可外のセッションの依頼は `not_found`。
-
-#### 順番待ちの自動消化・再送・再起動
-
-- 空きペインが無いときの `waiting` は、ペインが空いたら（スナップショットを作るたびの観測、または待ちの変化で）自動で流れる。同じセッション・同じエージェントの待ちは作った順で、1 つのペインに流れる依頼は 1 件だけ。サーバーの起動時にも 1 回流す。GitHub には問い合わせない（FR-DIS-16）。
-- `accepted: false` は、そのペインを閉じて 1 回だけ再送する。再送の回数（`resends`）は `queue.json` に保存し、再起動で戻らない。再送も失敗したら `failed` にしてペインを空きに戻し、次の待ちを流す。同じ依頼を並べ直さない。閉じようとしたらペインがもう作業中（`working`・`asking`・`stalled`）なら、重ねて送らず受理として扱う（FR-DIS-17）。
-- 再起動のとき `starting` だった依頼：送り始めていなければ `waiting` に戻し、送り始めていてペインが作業中なら受理済み、それ以外（`idle`・`shell`・`unknown`・ペインなし）は送ったか確かめられないので再送せず `failed`（`reason: interrupted`）にする（FR-DIS-18）。
-
-#### イベント（`queue.started`・`queue.failed`）
-
-流れ始めたとき（ペインを予約して送り始めた。再送では増やさない）に `queue.started`、`failed` になったときに `queue.failed` を出す（FR-DIS-19）。ログには常に出す（`queue_id`・`pane`・`failed` は `reason`）。`[webhook]` を設定していれば、`pane.idle_report`・`pane.asking` と同じ送り先（依頼の `session` の `[webhook.sessions."<名>"]`、無ければ `[webhook]`）・署名・`Authorization`・再送・台帳で、依頼ごと・イベントごとに 1 件 POST する（FR-STATE-14・15。P-128）。`event_id` は `event` と `queue_id` から決まり、再送・再起動後も本文は 1 バイトも変わらない。
-
-```json
-{"event": "queue.failed", "event_id": "evt_…", "session": "0", "pane": "T2", "pane_id": "%3",
- "queue_id": "q_0123456789abcdef0123456789abcdef", "repo": "ousiassllc/swarm-console", "skill": "issue-sweep",
- "issues": [172, 173], "pr": 0, "title": "swarm-console issue-sweep #172 #173", "reason": "not_accepted", "at": "2026-11-29T01:00:00Z"}
-```
-
-| 項目 | 内容 |
-|------|------|
-| `event` | `queue.started` か `queue.failed` |
-| `pane`・`pane_id` | セッション内の位置（`T2`。固定名があればそれ）と tmux のペイン ID（`%3`）。`pane.idle_report` と同じ |
-| `issues`・`pr` | `issues` は `merge-closeout` のとき `[]`、`pr` は `merge-closeout` 以外のとき `0` |
-| `reason` | `queue.failed` の固定の理由コード：`not_accepted`（再送しても受理されない）・`close_failed`（再送の前にペインを閉じられない）・`interrupted`（再起動のとき、送ったか確かめられなかった）・送信のエラーコード（`tmux_error` など）。`queue.started` は `""` |
-| `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
-| 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |
-
-**決定事項（Issue #175・#177。P-130）**：（1）`queue_cancel` は `waiting` と `failed` を消せる（`starting` と、作業中の `working`・`asking`・`stalled` は消さない。前の「待ち中だけ消せる」「`failed` は消さない」は置き換え）。（2）自動クローズの対象のペインが `working`・`asking`・`stalled` になったら対象から外し、次に `dispatch_task` が受理した依頼が新しい対象になる。（3）`cwd` は必須で、`idle` のペインはいまの作業フォルダが `cwd` と同じときだけ空き（違えば次の空きへ。空きが無ければ待つ。`cd` は送らない）。（4）`comment` のどこにあっても単語としての `--base`・`--base=` は `invalid_args`。（5）`command` のトークンのどれかが `/merge-closeout` で `profile` が `merge` 以外ならエラー（`task`・`extra_rules` は見ない）。（6）再送の前の `pane_close` が `working`・`asking`・`stalled` で失敗したら受理として扱う。（7）`merge-closeout` に `base` を付けるとエラー。（8）`issues` は 20 個まで、`comment` 先頭の値なしフラグは 8 個まで。（9）`model`・`thinking` の既定は `agent` が `omp` のときだけ付ける。（10）`idle` のペインは、起動中のエージェントが依頼の `agent` と同じときだけ空き。（11）自動クローズの通知は `pane.idle_report` に足さず、別イベント `queue.closed` にする。（12）自動クローズの「バックグラウンドジョブ無し」は、画面の `waiting on N job(s)` 行で判定する。完了したペインの自動クローズと、閉じるかどうかを決めたあとの `pane.idle_report`（`closed`・理由・控えのパス。`queue.closed` は無い）は [§5.8・§5.9](endpoints-autoclose.md#58-自動クローズissue-177180) にある。
-
-#### 保存・重複・保持
-
-- 待ちは `~/.local/share/swarm-console/queue.json`（600。[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）に保存し、再起動で消えない。GitHub には問い合わせない。
-- 重複の鍵は `repo`＋`skill`＋（`merge-closeout` は `pr`、ほかは `issues` を順序なしで正規化）。`comment`・`title`・`base`・`head` は見ない。待ち中・`starting`・作業中・`failed`（7 日以内）の同じ鍵は入れず `duplicate_request`。作業中の鍵は、受理したペインが `idle`・`shell` に戻る（またはペインが消える）まで持つ。`failed` は 7 日で消える。
+`queue_list`・`queue_get`・`queue_move_front`・`sweep_status`・`queue_cancel`、スイープの待ち（Issue #199）、`plugin_dir`（Issue #203）、順番待ちの自動消化・再送・再起動、イベント、保存・重複・保持は [API 仕様：順番待ちのツール](endpoints-queue.md) に分けた（節番号は §5.7 のまま）。
 
 ## 6. prompts と resources
 

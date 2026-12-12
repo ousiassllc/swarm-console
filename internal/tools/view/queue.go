@@ -19,15 +19,18 @@ type queueItemJSON struct {
 	Skill    string `json:"skill"`
 	Issues   []int  `json:"issues,omitempty"`
 	PR       int    `json:"pr,omitempty"`
+	PRs      []int  `json:"prs,omitempty"` // pr-batch の PR 番号
 	Head     string `json:"head,omitempty"`
 	Title    string `json:"title"`
 	State    string `json:"state"`
+	// HeldBy は waiting のスイープ系の依頼を止めている、同じ repo の先のスイープ系の依頼の queue_id（止められていなければ付かない）。
+	HeldBy string `json:"held_by,omitempty"`
 }
 
 func itemOf(l *queue.Listed) queueItemJSON {
 	return queueItemJSON{
 		QueueID: l.ID, Position: l.Position, QueuedAt: l.QueuedAt.Format(time.RFC3339), Repo: l.Repo, Skill: l.Skill,
-		Issues: l.Issues, PR: l.PR, Head: l.Head, Title: l.Title, State: string(l.State),
+		Issues: l.Issues, PR: l.PR, PRs: l.PRs, Head: l.Head, Title: l.Title, State: string(l.State), HeldBy: l.HeldBy,
 	}
 }
 

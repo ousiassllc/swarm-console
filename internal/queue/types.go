@@ -58,6 +58,7 @@ type Entry struct {
 	Skill    string    `json:"skill"`
 	Issues   []int     `json:"issues,omitempty"`
 	PR       int       `json:"pr,omitempty"`
+	PRs      []int     `json:"prs,omitempty"` // pr-batch の PR 番号（Issue #202。重複判定の鍵は順序なし）
 	Head     string    `json:"head,omitempty"`
 	Title    string    `json:"title"`
 	Comment  string    `json:"comment,omitempty"`
@@ -90,29 +91,38 @@ type Entry struct {
 	// NotifyID は dispatch_task の notify_id（通知先のマスターの ID。Issue #195）。空ならデフォルトの送り先（[webhook]）。
 	// この依頼の queue.started・queue.failed・pane.idle_report は、この送り先だけに届ける。
 	NotifyID string `json:"notify_id,omitempty"`
+	// PluginDir は dispatch_task の plugin_dir（検証済みの実パス。Issue #203）。shell のペインを起動するときだけ --plugin-dir に渡す。重複判定の鍵には入れない。
+	PluginDir string `json:"plugin_dir,omitempty"`
+	// Front は先頭へ入れた（front: true・queue_move_front）依頼。次に先頭へ入れる依頼の位置（先頭へ入れた順）を決める（Issue #201）。
+	Front bool `json:"front,omitempty"`
 }
 
-// Key は重複判定の鍵。repo + skill + （pr があれば pr、なければ issues を順序なしで正規化）。comment・title は見ない。
-func (e *Entry) Key() string { return Key(e.Repo, e.Skill, e.Issues, e.PR) }
+// Key は重複判定の鍵。repo + skill + （pr があれば pr、prs があれば prs、なければ issues を順序なしで正規化）。comment・title は見ない。
+func (e *Entry) Key() string { return Key(e.Repo, e.Skill, e.Issues, e.PR, e.PRs) }
 
 // Key は Entry.Key と同じ規則で鍵を作る。repo は大文字小文字を区別しない（GitHub と同じ）。
-func Key(repo, skill string, issues []int, pr int) string {
-	target := "pr:" + strconv.Itoa(pr)
-	if pr == 0 {
-		sorted := slices.Clone(issues)
-		slices.Sort(sorted)
-		parts := make([]string, len(sorted))
-		for i, n := range sorted {
-			parts[i] = strconv.Itoa(n)
-		}
-		target = "issues:" + strings.Join(parts, ",")
+func Key(repo, skill string, issues []int, pr int, prs []int) string {
+	target := "issues:" + joinSorted(issues)
+	if pr != 0 {
+		target = "pr:" + strconv.Itoa(pr)
+	} else if len(prs) > 0 {
+		target = "prs:" + joinSorted(prs)
 	}
 	return strings.ToLower(repo) + "\x00" + skill + "\x00" + target
+}
+
+func joinSorted(nums []int) string {
+	parts := make([]string, len(nums))
+	for i, n := range slices.Sorted(slices.Values(nums)) {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ",")
 }
 
 func (e *Entry) clone() Entry {
 	c := *e
 	c.Issues = slices.Clone(e.Issues)
+	c.PRs = slices.Clone(e.PRs)
 	c.ExtraRules = slices.Clone(e.ExtraRules)
 	if e.FailedAt != nil {
 		t := *e.FailedAt
@@ -152,6 +162,17 @@ type active struct {
 	NoAutoClose bool `json:"no_autoclose,omitempty"`
 	// NotifyID は受理した依頼の通知先 ID（Entry.NotifyID と同じ。自動クローズの pane.idle_report の送り先）。
 	NotifyID string `json:"notify_id,omitempty"`
+	// Cwd は sweep_status が .sweep/ を探す作業フォルダ（古い記録には無い）。PluginDir は受理した依頼の plugin_dir（idle に戻ったとき panePlugin に覚える）。
+	Cwd       string `json:"cwd,omitempty"`
+	PluginDir string `json:"plugin_dir,omitempty"`
+}
+
+// panePlugin は plugin_dir つきで起動したエージェントが idle にいるペインの記録（Issue #203）。起動し直されたペインを取り違えないよう、そのときの pid と tmux サーバーの起動時刻を持つ。
+type panePlugin struct {
+	Pane        string `json:"pane"`
+	Dir         string `json:"dir"`
+	ServerStart string `json:"server_start"`
+	AgentPID    int    `json:"agent_pid"`
 }
 
 // closable は自動クローズの対象（Issue #177 決定事項 7）：dispatch_task が受理して、ペインが idle に戻った（active から外れた）依頼。

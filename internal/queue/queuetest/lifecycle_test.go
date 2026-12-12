@@ -44,7 +44,7 @@ func TestDuplicateKeyIgnoresOrderAndComment(t *testing.T) {
 		}
 	}
 	up := entry("issue-sweep", 172, 173)
-	up.Repo = "O/R"
+	up.Repo = strings.ToUpper(up.Repo)
 	if _, err := r.Submit(context.Background(), up, true); codeOf(err) != apperr.DuplicateRequest {
 		t.Errorf("repo の大文字小文字違い: %v", err)
 	}

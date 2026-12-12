@@ -2,17 +2,25 @@ package ops
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
+
+// マージを頼むスキル（profile=merge）。merge-closeout は 1 本の PR、pr-batch は開いている PR をまとめて（Issue #202）。
+const (
+	skillMergeCloseout = "merge-closeout"
+	skillPRBatch       = "pr-batch"
+	skillRefineSweep   = "refine-sweep"
+)
+
+// maxTaskPRs は pr-batch の prs の上限。
+const maxTaskPRs = 20
 
 // investigateSkills は profile=investigate になる skill（これだけ。constraints.md）。
 var investigateSkills = []string{
@@ -25,11 +33,11 @@ var investigateSkills = []string{
 // profileForSkill は skill から profile を決める。未知の skill と pr-merge・merge-chain は invalid_args（勝手に merge にしない）。
 func profileForSkill(skill string) (string, error) {
 	switch {
-	case skill == "issue-sweep":
+	case skill == "issue-sweep" || skill == skillRefineSweep:
 		return profileSweep, nil
 	case skill == "bug-fix-wt":
 		return profileFix, nil
-	case skill == "merge-closeout":
+	case skill == skillMergeCloseout || skill == skillPRBatch:
 		return config.MergeProfile, nil
 	case slices.Contains(investigateSkills, skill):
 		return profileInvestigate, nil
@@ -37,9 +45,11 @@ func profileForSkill(skill string) (string, error) {
 	return "", toolkit.InvalidArg("skill")
 }
 
-// rejectMergeOnly は merge-closeout 以外の skill に pr・head・close（空文字以外）・yes（true）が付いていたら invalid_args にする。
+// rejectMergeOnly は merge-closeout 以外の skill に pr・head・close（空文字以外）・yes（true）、pr-batch 以外の skill に prs が付いていたら invalid_args にする。
 func rejectMergeOnly(a *taskArgs) error {
 	switch {
+	case a.PRs != nil:
+		return toolkit.InvalidArg("prs")
 	case a.PR != nil:
 		return toolkit.InvalidArg("pr")
 	case a.Head != nil:
@@ -53,12 +63,13 @@ func rejectMergeOnly(a *taskArgs) error {
 }
 
 // buildIssues は sweep・fix・investigate の command・task を組む。
-// command は /<skill> に Issue 番号・comment の先頭のフラグ・--base <base> を並べたもの。
-func (e *env) buildIssues(a *taskArgs, en *queue.Entry) error {
+// command は slash（/<skill>。plugin_dir があれば /<name>:<skill>）に Issue 番号・comment の先頭のフラグ・--base <base> を並べたもの。
+// refine-sweep はリポジトリ全体なので issues は省略できる（付けてもよい。Issue #202）。
+func (e *env) buildIssues(a *taskArgs, en *queue.Entry, slash string) error {
 	if err := rejectMergeOnly(a); err != nil {
 		return err
 	}
-	if len(a.Issues) > maxTaskIssues || (len(a.Issues) == 0 && en.Profile != profileInvestigate) {
+	if len(a.Issues) > maxTaskIssues || (len(a.Issues) == 0 && en.Profile != profileInvestigate && en.Skill != skillRefineSweep) {
 		return toolkit.InvalidArg("issues")
 	}
 	seen := map[int]bool{}
@@ -71,8 +82,8 @@ func (e *env) buildIssues(a *taskArgs, en *queue.Entry) error {
 		tags[i] = "#" + strconv.Itoa(n)
 	}
 	en.Issues = slices.Clone(a.Issues)
-	flags := leadingFlags(deref(a.Comment))
-	parts := append([]string{"/" + en.Skill}, tags...)
+	flags := taskflag.Leading(deref(a.Comment))
+	parts := append([]string{slash}, tags...)
 	parts = append(parts, flags...)
 	if en.Base != "" {
 		parts = append(parts, "--base", en.Base)
@@ -91,11 +102,13 @@ func (e *env) buildIssues(a *taskArgs, en *queue.Entry) error {
 }
 
 // buildMerge は skill=merge-closeout の command・task を組む。
-// command は /merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]（これはスキルの呼び出しで、サーバーが勝手に足すのではない）。
-func (e *env) buildMerge(a *taskArgs, en *queue.Entry) error {
+// command は /merge-closeout（plugin_dir があれば /<name>:merge-closeout）<pr> --head <sha> [--close "#N #M"] [--yes]（これはスキルの呼び出しで、サーバーが勝手に足すのではない）。
+func (e *env) buildMerge(a *taskArgs, en *queue.Entry, slash string) error {
 	switch {
 	case len(a.Issues) > 0:
 		return toolkit.InvalidArg("issues")
+	case a.PRs != nil:
+		return toolkit.InvalidArg("prs")
 	case en.Base != "":
 		return toolkit.InvalidArg("base")
 	case a.PR == nil || *a.PR < 1:
@@ -104,7 +117,7 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry) error {
 		return toolkit.InvalidArg("head") // 40 桁の完全 SHA だけ。短い SHA は受け付けない
 	}
 	en.PR, en.Head = *a.PR, *a.Head
-	parts := []string{mergeCommand, strconv.Itoa(en.PR), "--head", en.Head}
+	parts := []string{slash, strconv.Itoa(en.PR), "--head", en.Head}
 	if a.Close != nil && *a.Close != "" {
 		if !closeRE.MatchString(*a.Close) {
 			return toolkit.InvalidArg("close")
@@ -119,37 +132,50 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry) error {
 	return nil
 }
 
-// baseFlagRE は単語として現れる --base / --base=（前後が英数字・_・- でない。--baseline や --base-dir には当たらない）。
-var baseFlagRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])--base(?:$|[^A-Za-z0-9_-])`)
-
-// rejectBaseInComment は comment のどこかに --base（--base=）があれば invalid_args（field=comment）にする。
-// ベースは base 引数だけで渡す（command に付く --base と二重にならない）。
-func rejectBaseInComment(comment string) error {
-	if baseFlagRE.MatchString(comment) {
+// buildPRBatch は skill=pr-batch の command・task を組む（Issue #202）。PR は issues ではなく prs で渡す（1〜20 個・重複なし）。
+// command は /pr-batch（plugin_dir があれば /<name>:pr-batch）#<pr>… [--review <fix|ai>] [--max-fix <N>] [--base <base>]。
+// --review・--max-fix は comment の先頭に並べた値つきの旗から写す（comment 全文もそのまま末尾の条件に残る）。
+func (e *env) buildPRBatch(a *taskArgs, en *queue.Entry, slash string) error {
+	switch {
+	case len(a.Issues) > 0:
+		return toolkit.InvalidArg("issues")
+	case a.PR != nil:
+		return toolkit.InvalidArg("pr")
+	case a.Head != nil:
+		return toolkit.InvalidArg("head")
+	case a.Close != nil && *a.Close != "":
+		return toolkit.InvalidArg("close")
+	case a.Yes != nil && *a.Yes:
+		return toolkit.InvalidArg("yes")
+	case len(a.PRs) == 0 || len(a.PRs) > maxTaskPRs:
+		return toolkit.InvalidArg("prs")
+	}
+	seen := map[int]bool{}
+	tags := make([]string, len(a.PRs))
+	for i, n := range a.PRs {
+		if n < 1 || seen[n] {
+			return toolkit.InvalidArg("prs")
+		}
+		seen[n] = true
+		tags[i] = "#" + strconv.Itoa(n)
+	}
+	flags, ok := taskflag.PRBatch(deref(a.Comment))
+	if !ok {
 		return toolkit.InvalidArg("comment")
 	}
-	return nil
-}
-
-// leadingFlags は comment の先頭に並んだ値なしのフラグ（--single-pr など）を、maxCommentFlags 個まで取り出す。
-// フラグは「--」＋小文字英数字とハイフンで、直後が行末・空白・ASCII 以外の字のときだけ（--a=b や --a_b は止まる）。
-// 取り出したフラグも comment 全文も、そのまま末尾の条件に残る。
-func leadingFlags(comment string) []string {
-	var flags []string
-	rest := comment
-	for len(flags) < maxCommentFlags {
-		m := flagRE.FindStringSubmatchIndex(rest)
-		if m == nil {
-			break
-		}
-		end := m[3]
-		if r, _ := utf8.DecodeRuneInString(rest[end:]); end < len(rest) && !unicode.IsSpace(r) && r < utf8.RuneSelf {
-			break
-		}
-		flags = append(flags, rest[m[2]:end])
-		rest = rest[end:]
+	en.PRs = slices.Clone(a.PRs)
+	parts := append([]string{slash}, tags...)
+	parts = append(parts, flags...)
+	if en.Base != "" {
+		parts = append(parts, "--base", en.Base)
 	}
-	return flags
+	en.Command = strings.Join(parts, " ")
+	en.Task = en.Repo + " の PR " + strings.Join(tags, " ") + " を pr-batch でマージまで進める"
+	if en.Base != "" {
+		en.Task += "（ベース " + en.Base + "）"
+	}
+	en.Task += "。"
+	return nil
 }
 
 func deref(p *string) string {
