@@ -17,7 +17,7 @@ func (s *Scheduler) pluginOfLocked(snap *pane.Snapshot, p *pane.PaneState) strin
 	return ""
 }
 
-// notePluginLocked は idle に戻った a のペイン p を、a が plugin_dir つきなら plugin つきのペインとして覚える（前の記録は置き換える）。
+// notePluginLocked は（pid・tmux サーバーの起動時刻が分からないペインは、別のペインと取り違えないと確かめられないので覚えない）idle に戻った a のペイン p を、a が plugin_dir つきなら plugin つきのペインとして覚える（前の記録は置き換える）。
 func (s *Scheduler) notePluginLocked(snap *pane.Snapshot, a active, p *pane.PaneState) {
 	if a.PluginDir == "" || p == nil || p.AgentPID == 0 || snap.ServerStart == "" { // 別のペインと取り違えないと確かめられないものは覚えない（closable と同じ）
 		return
@@ -32,7 +32,7 @@ func (s *Scheduler) prunePluginsLocked(snap *pane.Snapshot) bool {
 	if len(snap.Panes) > 0 {
 		s.plugins = slices.DeleteFunc(s.plugins, func(r panePlugin) bool {
 			_, ok := snap.Find(r.Pane)
-			return !ok || r.ServerStart != snap.ServerStart
+			return !ok || (snap.ServerStart != "" && r.ServerStart != snap.ServerStart) // 起動時刻を読めなかったときは外さない
 		})
 	}
 	return len(s.plugins) != n

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -164,7 +165,15 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, errors.New("sweepstatus: 一般ファイルではありません")
 	}
-	return root.Open(name)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) // 確かめたあとに FIFO へ差し替えられても、書き手を待って止まらない
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, errors.New("sweepstatus: 一般ファイルではありません")
+	}
+	return f, nil
 }
 
 // readFile は root の中の name（一般ファイルだけ）を最大 max バイト読む。超えたらエラー。

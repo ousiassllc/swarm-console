@@ -142,3 +142,25 @@ func TestPluginRecordDroppedWhenPaneReturnsToShell(t *testing.T) {
 		t.Errorf("plugin なしの依頼は流れるはず: %q", pos)
 	}
 }
+
+// tmux サーバーの起動時刻を一時的に読めなくても（ServerStart が空）、plugin つきペインの記録は外れない
+// （plugin なしの依頼に再利用させない）。読めるようになれば、同じサーバーとして引き続き有効。
+func TestPluginRecordSurvivesUnreadableServerStart(t *testing.T) {
+	r := newRig(t, map[string]agent.State{"T1": agent.StateShell})
+	r.serverStart("srv-1")
+	r.accept(t, withPlugin(entry("bug-fix-wt", 1), pluginA))
+	r.become("T1", agent.StateWorking)
+	r.idleAs("T1", 100)
+	if pos := r.pick(t, withPlugin(entry("bug-fix-wt", 2), pluginA)); pos != "T1" { // idle に戻ったことをここで見て、plugin つきのペインとして記録する
+		t.Fatalf("前提: 同じ plugin で流れません: %q", pos)
+	}
+	r.serverStart("")
+	r.Claimable(r.Reg.get()) // 起動時刻なしのスナップショットで記録の整理が走る
+	r.serverStart("srv-1")
+	if pos := r.pick(t, withPlugin(entry("bug-fix-wt", 2), pluginA)); pos != "T1" {
+		t.Errorf("一時的に起動時刻を読めなかっただけで記録が消えました: %q", pos)
+	}
+	if pos := r.pick(t, entry("bug-fix-wt", 3)); pos != "" {
+		t.Errorf("plugin つきのペインへ plugin なしの依頼が流れました: %q", pos)
+	}
+}
