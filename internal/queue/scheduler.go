@@ -60,6 +60,7 @@ type Scheduler struct {
 	entries    []*Entry          // 作った順。waiting・starting・failed
 	active     []active          // 受理済み（ペインが作業中）の重複判定用
 	closable   []closable        // 受理したペインが idle に戻った依頼（自動クローズの対象。ペインごとに 1 件）
+	plugins    []panePlugin      // plugin_dir つきで起動して idle にいるペイン（Issue #203。ペインごとに 1 件）
 	pending    []pendingReport   // 決める前に対象から外れた、置いていた pane.idle_report の出す待ち（FlushHeldReports が出す）
 	reserved   map[string]string // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
 	restored   []string          // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
@@ -74,8 +75,9 @@ type fileData struct {
 	Entries []*Entry `json:"entries"`
 	Active  []active `json:"active"`
 	// Closable は自動クローズの対象。再起動しても、idle に戻ったペインを閉じ忘れない（idle の経過時間は持たず、起動し直したら数え直す）。
-	Closable []closable      `json:"closable"`
-	Pending  []pendingReport `json:"pending_reports,omitempty"` // 置いていた pane.idle_report の出す待ち（落ちても次の起動で出す）
+	Closable    []closable      `json:"closable"`
+	Pending     []pendingReport `json:"pending_reports,omitempty"` // 置いていた pane.idle_report の出す待ち（落ちても次の起動で出す）
+	PluginPanes []panePlugin    `json:"plugin_panes,omitempty"`    // plugin_dir つきで起動した idle のペイン（古い queue.json には無い）
 }
 
 // New は opts.Path の queue.json を開く。無ければ空で始める。壊れていれば queue.json.corrupt-<時刻> に退避して空で始める
@@ -126,12 +128,8 @@ func (s *Scheduler) Claimable(snap *pane.Snapshot) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
-	for _, e := range s.entries {
-		if e.State == StateWaiting && s.freePaneLocked(snap, e.Session, e.Agent, e.Cwd) != nil {
-			return true
-		}
-	}
-	return false
+	e, _ := s.nextLocked(snap)
+	return e != nil
 }
 
 func (s *Scheduler) load() error {
@@ -151,7 +149,7 @@ func (s *Scheduler) load() error {
 		s.log.Warn("queue.json が壊れているため退避して空で開始します", "path", s.path, "moved_to", dest, "reason", perr.Error())
 		return nil
 	}
-	s.entries, s.active, s.closable, s.pending = d.Entries, d.Active, d.Closable, d.Pending
+	s.entries, s.active, s.closable, s.pending, s.plugins = d.Entries, d.Active, d.Closable, d.Pending, d.PluginPanes
 	for _, e := range s.entries {
 		if e.State == StateStarting {
 			s.reserved[e.Pane] = e.ID
@@ -214,7 +212,7 @@ func (s *Scheduler) quarantine() (string, error) {
 
 // saveLocked は現在の状態を書き出す。
 func (s *Scheduler) saveLocked() error {
-	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active, Closable: s.closable, Pending: s.pending}
+	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active, Closable: s.closable, Pending: s.pending, PluginPanes: s.plugins}
 	if d.Entries == nil {
 		d.Entries = []*Entry{}
 	}
@@ -274,6 +272,7 @@ func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
 		}
 		changed = true
 		if fate == fateIdle {
+			s.notePluginLocked(snap, a, p)
 			s.addClosableLocked(snap, a, p)
 		}
 	}

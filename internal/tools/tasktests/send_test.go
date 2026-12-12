@@ -70,14 +70,14 @@ func TestPaneSelectionOrderIgnoresShellVsIdle(t *testing.T) {
 	})
 	var got []string
 	for i := 1; i <= 5; i++ {
-		m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[`+string(rune('0'+i))+`]`))
+		m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[`+string(rune('0'+i))+`]`))
 		p, _ := m["pane"].(string)
 		got = append(got, p)
 	}
 	if want := "T2 T4 B1 B3 B4"; strings.Join(got, " ") != want {
 		t.Errorf("選ばれた順 = %v, want %s", got, want)
 	}
-	if m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[6]`)); m["state"] != "waiting" {
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[6]`)); m["state"] != "waiting" {
 		t.Errorf("6 件目 = %v", m)
 	}
 }

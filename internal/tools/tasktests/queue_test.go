@@ -210,7 +210,7 @@ func TestConcurrentDispatchTaskNeverSharesAPane(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			m := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[`+itoa(i)+`]`))
+			m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[`+itoa(i)+`]`))
 			mu.Lock()
 			defer mu.Unlock()
 			if p, ok := m["pane"].(string); ok {

@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -27,6 +28,7 @@ type Submission struct {
 // Submit は検証済みの依頼 e を受け付ける。重複なら何も入れず duplicate_request（既存の queue_id つき）。
 // 空きペインがあり、先に流すべき待ちが無ければ、そのペインを予約して starting にし Claim を返す（空き→予約中を 1 回のロックで）。
 // 無ければ wait のとき waiting で入れ、wait: false ならすぐ no_free_pane（何も入れない）。
+// e.Front なら waiting の先頭（先頭へ入れた依頼の後ろ）に入れる（Issue #201。starting は追い越さない）。
 // e の ID・QueuedAt・State・Pane は上書きする。
 func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission, error) {
 	id, err := s.newID()
@@ -44,15 +46,15 @@ func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission,
 	}
 	ne := e.clone()
 	ne.ID, ne.QueuedAt, ne.State, ne.Pane, ne.PanePos = id, s.clk.Now(), StateWaiting, "", ""
-	s.entries = append(s.entries, &ne)
+	at := s.insertWaitingLocked(&ne)
 	claim := s.claimLocked(snap, id)
 	if claim == nil && !wait {
-		s.removeLocked(len(s.entries) - 1)
+		s.removeLocked(at)
 		s.mu.Unlock()
 		return Submission{}, apperr.New(apperr.NoFreePane)
 	}
 	if err := s.saveLocked(); err != nil {
-		s.removeLocked(len(s.entries) - 1)
+		s.removeLocked(at)
 		if claim != nil {
 			delete(s.reserved, claim.Ref.ID)
 		}
@@ -109,25 +111,43 @@ func (s *Scheduler) lockFresh(ctx context.Context) (*pane.Snapshot, error) {
 	}
 }
 
-// claimLocked は順番待ち（作った順）の最初の「空きペインがある」1 件を starting にして予約する。
-// only が空でなければ、その件を流すときだけ予約する（先に流せる別の待ちがあれば何もしない。その待ちが先）。
-func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
-	for _, e := range s.entries {
-		if e.State != StateWaiting {
-			continue
+// insertWaitingLocked は新しい待ち e を entries に入れ、入れた位置を返す。e.Front なら先頭へ入れた待ちの後ろ・ほかの待ちの前、そうでなければ末尾。
+func (s *Scheduler) insertWaitingLocked(e *Entry) int {
+	at := len(s.entries)
+	if e.Front {
+		for i, o := range s.entries {
+			if o.State == StateWaiting && !o.Front {
+				at = i
+				break
+			}
 		}
-		p := s.freePaneLocked(snap, e.Session, e.Agent, e.Cwd)
-		if p == nil {
-			continue
-		}
-		if only != "" && e.ID != only {
-			return nil
-		}
-		e.State, e.Pane, e.PanePos, e.PaneLocal = StateStarting, p.ID, p.ReportPos(), p.LocalPos()
-		s.reserved[p.ID] = e.ID
-		return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 	}
-	return nil
+	s.entries = slices.Insert(s.entries, at, e)
+	return at
+}
+
+// nextLocked は waiting の並び順で最初の「流せる」1 件と、その空きペインを返す（無ければ nil）。空きの無い待ちと、先のスイープに止められた待ちは飛ばす。
+func (s *Scheduler) nextLocked(snap *pane.Snapshot) (*Entry, *pane.PaneState) {
+	for _, e := range s.entries {
+		if e.State != StateWaiting || s.sweepHolderLocked(e) != "" {
+			continue
+		}
+		if p := s.freePaneLocked(snap, e); p != nil {
+			return e, p
+		}
+	}
+	return nil, nil
+}
+
+// claimLocked は nextLocked の 1 件を starting にして予約する。only が空でなければ、その件を流すときだけ予約する（先に流せる別の待ちがあれば何もしない）。
+func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
+	e, p := s.nextLocked(snap)
+	if e == nil || (only != "" && e.ID != only) {
+		return nil
+	}
+	e.State, e.Pane, e.PanePos, e.PaneLocal = StateStarting, p.ID, p.ReportPos(), p.LocalPos()
+	s.reserved[p.ID] = e.ID
+	return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 }
 
 func (s *Scheduler) undoClaimLocked(c *Claim) {
@@ -137,16 +157,17 @@ func (s *Scheduler) undoClaimLocked(c *Claim) {
 	delete(s.reserved, c.Ref.ID)
 }
 
-// freePaneLocked は session のペインを位置順（T1→T2→…→B4）に見て、最初の空きを返す。無ければ nil。
+// freePaneLocked は e.Session のペインを位置順（T1→T2→…→B4）に見て、最初の空きを返す。無ければ nil。
 // 空きは shell と idle（shell と idle は区別しない）で、予約中・受理済みで作業中のものは除く。
-// idle は agentName のエージェントが起動していて、いまの作業フォルダが cwd と同じものだけ（違うペインは選ばず、次の空きへ）。
-func (s *Scheduler) freePaneLocked(snap *pane.Snapshot, session, agentName, cwd string) *pane.PaneState {
+// idle は e.Agent が起動していて、作業フォルダが e.Cwd と同じで、plugin_dir が e.PluginDir と同じ（どちらも無いか同じ plugin_dir で起動した）ものだけ
+// （違うペインは選ばず次の空きへ。plugin は起動してから読ませられない。Issue #203）。
+func (s *Scheduler) freePaneLocked(snap *pane.Snapshot, e *Entry) *pane.PaneState {
 	for i := range snap.Panes {
 		p := &snap.Panes[i]
-		if p.Session != session || s.busyLocked(p.ID) {
+		if p.Session != e.Session || s.busyLocked(p.ID) {
 			continue
 		}
-		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == agentName && sameDir(p.Cwd, cwd)) {
+		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == e.Agent && sameDir(p.Cwd, e.Cwd) && s.pluginOfLocked(snap, p) == e.PluginDir) {
 			return p
 		}
 	}
@@ -190,20 +211,21 @@ func (s *Scheduler) duplicateLocked(key string) error {
 	return nil
 }
 
-// positionLocked は id の順番（1 始まり。順番待ちと starting を作った順に数える）。failed は 0。
-func (s *Scheduler) positionLocked(id string) int {
-	n := 0
-	for _, e := range s.entries {
-		if e.State == StateFailed {
-			continue
-		}
-		n++
-		if e.ID == id {
-			return n
+// positionsLocked は queue_id ごとの順番（1 始まり。starting を先に、waiting を並び順に。failed は無い）。
+func (s *Scheduler) positionsLocked() map[string]int {
+	out := make(map[string]int, len(s.entries))
+	for _, state := range []State{StateStarting, StateWaiting} {
+		for _, e := range s.entries {
+			if e.State == state {
+				out[e.ID] = len(out) + 1
+			}
 		}
 	}
-	return 0
+	return out
 }
+
+// positionLocked は id の順番（positionsLocked）。failed は 0。
+func (s *Scheduler) positionLocked(id string) int { return s.positionsLocked()[id] }
 
 // Guard は、queue_id を持たない通常の dispatch（ペイン指定）が使うペインを予約する。
 // そのペインがすでに予約中（starting）・dispatch_task が受理して作業中なら invalid_state（何も予約しない）。

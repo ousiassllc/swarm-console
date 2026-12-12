@@ -14,10 +14,10 @@ import (
 )
 
 var viewTools = []string{
-	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history", "queue_list", "queue_get",
+	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history", "queue_list", "queue_get", "sweep_status",
 }
 
-var opsTools = []string{"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "notify_add", "notify_list", "notify_remove", "note_set", "note_log", "file_get", "dir_list"}
+var opsTools = []string{"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "note_set", "note_log", "file_get", "dir_list"}
 
 func sorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
 
@@ -34,7 +34,7 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 	return out
 }
 
-// /report の tools/list は 12 個で操作を含まず、/ops は 27 個（FR-SAFE-6・NFR-SEC-10）。
+// /report の tools/list は 13 個で操作を含まず、/ops は 29 個（FR-SAFE-6・NFR-SEC-10）。
 func TestToolsListPerEndpoint(t *testing.T) {
 	e := newEnv(t)
 	got := toolNames(t, e.connect(t, "/report", "viewer"))
@@ -46,11 +46,11 @@ func TestToolsListPerEndpoint(t *testing.T) {
 			t.Errorf("/report に操作ツール %s が載っています", n)
 		}
 	}
-	if got := toolNames(t, e.connect(t, "/report", "boss")); len(got) != 12 {
-		t.Errorf("ops トークンの /report のツール数 = %d, want 12", len(got))
+	if got := toolNames(t, e.connect(t, "/report", "boss")); len(got) != 13 {
+		t.Errorf("ops トークンの /report のツール数 = %d, want 13", len(got))
 	}
 	got = toolNames(t, e.connect(t, "/ops", "boss"))
-	if !slices.Equal(sorted(got), sorted(append(slices.Clone(viewTools), opsTools...))) || len(got) != 27 {
+	if !slices.Equal(sorted(got), sorted(append(slices.Clone(viewTools), opsTools...))) || len(got) != 29 {
 		t.Errorf("/ops のツール = %v", got)
 	}
 }

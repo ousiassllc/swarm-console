@@ -5,7 +5,7 @@
 | 区分 | 実体 | 置き場 | 権限 |
 |------|------|--------|------|
 | 永続（書き込み） | メモと履歴 `notes.json` | `~/.local/share/swarm-console/notes.json` | 600 |
-| 永続（書き込み） | `dispatch_task` の順番待ち `queue.json`（待ち中・予約中・失敗した依頼と、作業中の重複判定の記録） | `~/.local/share/swarm-console/queue.json` | 600 |
+| 永続（書き込み） | `dispatch_task` の順番待ち `queue.json`（待ち中・予約中・失敗した依頼と、作業中の重複判定の記録・plugin つきで起動したペインの記録） | `~/.local/share/swarm-console/queue.json` | 600 |
 | 永続（書き込み: CLI のみ） | トークン `tokens.toml` | `~/.config/swarm-console/tokens.toml` | 600（違えば起動拒否） |
 | 永続（書き込み: CLI のみ。ロック専用で中身なし） | `tokens.toml` のロックファイル `tokens.toml.lock`（`token add`・`token revoke`・`pair`・`setup` が書く前に `flock` する。`token list` は作らない・開かない） | `~/.config/swarm-console/tokens.toml.lock` | 600 |
 | 永続（人が編集。`setup` も書く） | 設定 `config.toml` | `~/.config/swarm-console/config.toml` | 644 以下（`setup` が新規に作るときは 600） |
@@ -284,3 +284,4 @@ erDiagram
 | 1.38 | 2026-12-05 | §10 `queue.json`（er-runtime.md）：`closable` に `resumed`・`timed_out`。置いた通知は動き出しただけでは外さない。`wait_timeout` は対象に残す。§5 `autoclose_hold_limit`・config.toml.example の説明を合わせた | PR #181（Issue #180） |
 | 1.39 | 2026-12-05 | §5 `config.toml`（er-config.md）：`[ops] autoclose_hold_limit` の下限 `30s`（`30s` ちょうどは通し、より短い値は起動拒否）。deployment.md §8・config.toml.example も合わせた | PR #181（Issue #180） |
 | 1.39 | 2026-12-09 | §11 通知先のマスター `swarm-console.db`（er-runtime.md。SQLite。`notify_destinations`）。§10 `queue.json`：`entries[]`・`active[]` に `notify_id`。§2.2 PANE_NOTE：`notify_to`（サーバーだけが書く）。§9（er-config.md）：outbox の件に `dest` | Issue #195 |
+| 1.40 | 2026-12-12 | §5 `config.toml`（er-config.md）：`plugin_dir_roots`（`dispatch_task` の `plugin_dir` を置いてよい根。既定 `~/.nefos-base/skills/`）。§10 `queue.json`（er-runtime.md）：`entries[]` に `prs`・`plugin_dir`・`front`、`active[]` に `cwd`・`plugin_dir`、トップに `plugin_panes`（plugin つきで起動したペイン）、`closable[]` も `cwd`・`plugin_dir` を持つ。重複の鍵に `prs`（`pr-batch`）。いずれも省略可で、無い `queue.json` はそのまま読める | Issue #199〜#203 |

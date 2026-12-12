@@ -23,7 +23,14 @@ const (
 		"鍵・トークンの中身は返さない。"
 	descNoteGet     = "1 ペインのメモを全項目返す。メモがなければ note は null。"
 	descNoteHistory = "閉じたペインのメモを新しい順に返す。repo・from・origin・started_by・items（指定したものをすべて含む）で絞り込める。"
-	descQueueList   = "dispatch_task の順番待ちを作った順に返す（queue_id・position・queued_at・repo・skill・issues または pr と head・title・state）。" +
+	descQueueList   = "dispatch_task の順番待ちを、流れる順（starting を先に、そのあとに waiting。waiting は先頭へ入れた依頼が前）に返す（queue_id・position・queued_at・repo・skill・issues または pr と head または prs・title・state・held_by）。" +
+		"held_by は、同じ repo のスイープ系（issue-sweep・refine-sweep）の先の依頼が starting・作業中のため止められている waiting の依頼に付く、その先の依頼の queue_id（前のスイープが終わるまで流れない。止められていなければ付かない）。" +
 		"state は waiting・starting（予約から受理まで）・failed（7 日残る）だけ。受理されて作業中のものは載せない（ペインの state が working）。comment 全文は載せない（queue_get で見る）。"
-	descQueueGet = "queue_id の依頼を 1 件返す。一覧の項目に、comment 全文と、送る内容（profile・command・task・agent・cwd・model・thinking）、failed の理由を足す。無ければ not_found。"
+	descQueueGet    = "queue_id の依頼を 1 件返す。一覧の項目に、comment 全文と、送る内容（profile・command・task・agent・cwd・model・thinking）、failed の理由を足す。held_by も出る。無ければ not_found。"
+	descSweepStatus = "スイープ系（issue-sweep・refine-sweep）の依頼の、作業フォルダのメインのリポジトリ（git rev-parse --git-common-dir の親）の .sweep/ を読んで、進み具合を返す。読むだけで書かない。" +
+		"読むのは .sweep/ の state.json・queue.txt・metrics.jsonl だけ（metrics.jsonl は末尾 1,000 行まで）。" +
+		"応答は {ok, found, phase, mode, parallel, queue_total, processed_count, queue, done, pr, updated_at}。queue は queue.txt の残り（進める順。1 バッチ 1 要素の Issue 番号の配列）、" +
+		"done は metrics.jsonl のうち state.json の started_at 以後の行（issues・status・pr・at）、pr は --single-pr の最後の PR（まだ無ければ null）。" +
+		"まだ流れていない（waiting）依頼・.sweep/ が無い・読めない・形が違う（壊れた JSON を含む）ときは {ok: true, found: false}。" +
+		"スイープ系でない依頼は invalid_args、無い queue_id は not_found。作業を終えた（ペインが idle・shell に戻った）スイープも 7 日（最大 32 件）は引ける。"
 )

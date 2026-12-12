@@ -16,6 +16,7 @@ type Policy struct {
 	allowedRoots []string
 	deniedPaths  []string
 	fileRoots    []string
+	pluginRoots  []string
 	// secretPaths は file_get が名前によらず断る、swarm-console 自身の設定・データのファイル（tokens・profiles・notes）。
 	secretPaths []string
 	// beforeOpen はテスト用。ReadFile の CheckFile のあと、open の直前に呼ばれる（途中のディレクトリの差し替えを起こす）。
@@ -28,6 +29,7 @@ func NewPolicy(cfg *config.Config) *Policy {
 		allowedRoots: append([]string(nil), cfg.AllowedRoots...),
 		deniedPaths:  append([]string(nil), cfg.DeniedPaths...),
 		fileRoots:    append([]string(nil), cfg.FileRoots...),
+		pluginRoots:  append([]string(nil), cfg.PluginRoots...),
 	}
 	for _, s := range []string{cfg.TokensPath, cfg.ProfilesPath, cfg.NotesPath} {
 		if s != "" {

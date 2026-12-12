@@ -95,7 +95,7 @@ func startNotifyRig(t *testing.T, defaultCfg string) *notifyRig {
 // task は session に issue の dispatch_task を流す（受理されるまで）。返すのは queue_id。
 func (n *notifyRig) task(session string, issue int, extra map[string]any) string {
 	n.t.Helper()
-	args := map[string]any{"session": session, "repo": "ousiassllc/swarm-console", "skill": "issue-sweep", "issues": []int{issue}, "agent": "omp", "cwd": n.wd}
+	args := map[string]any{"session": session, "repo": "ousiassllc/swarm-console", "skill": "bug-fix-wt", "issues": []int{issue}, "agent": "omp", "cwd": n.wd}
 	for k, v := range extra {
 		args[k] = v
 	}

@@ -55,6 +55,10 @@ type Config struct {
 	FileGetRoots    []string
 	FileGetMaxBytes int64
 
+	// PluginRoots は dispatch_task の plugin_dir（Claude Code の plugin のフォルダ。Issue #203）を置いてよいフォルダ（その下だけ受ける）。
+	// 既定は ~/.nefos-base/skills/。シンボリックリンク解決済み。
+	PluginRoots []string
+
 	// PaneNames は固定名。キーは "<セッション>:<ウィンドウ>.<ペイン番号>"、値は名前。
 	PaneNames map[string]string
 	// Agents は [agents.<name>] の上書き。キーは omp・claude・codex。

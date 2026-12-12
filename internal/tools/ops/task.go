@@ -40,24 +40,27 @@ func (e *env) dispatchTaskTool() toolkit.Tool {
 		Description: descDispatchTask,
 		Scope:       toolkit.ScopeOps,
 		Schema: toolkit.Object([]string{"repo", "skill", "agent", "cwd"}, toolkit.Props{
-			"session":   toolkit.SessionProp(),
-			"repo":      toolkit.StrProp("リポジトリ（owner/name）"),
-			"base":      toolkit.StrProp("ベースブランチ（任意。command に --base <base> として付く。merge-closeout には付けない）"),
-			"skill":     toolkit.StrProp("使うスキル。issue-sweep・bug-fix-wt・merge-closeout・調査系 16 個（code-review・doc-drift・spec-audit・atomic-review・halt-review・design-review の系列）だけ。pr-merge・merge-chain・未知はエラー"),
-			"issues":    map[string]any{"type": "array", "description": "対応する Issue 番号の配列（merge-closeout 以外。issue-sweep・bug-fix-wt は 1 件以上）", "items": map[string]any{"type": "integer", "minimum": 1}},
-			"comment":   toolkit.StrProp("そのほかのコメント。そのまま末尾の追加条件（1 行ごとに 1 条件）になる。先頭に並べた値なしのフラグ（--single-pr など。8 個まで）は command にも付く。--base（--base=）はどこに書いても invalid_args（base 引数を使う）。wait の判定には使わない"),
-			"agent":     toolkit.EnumProp("エージェント", agent.Builtin()...),
-			"cwd":       toolkit.StrProp("作業フォルダの絶対パス（必須。リポジトリ直下。許可されたフォルダの下の既存ディレクトリ。worktree はサーバーでは作らない。idle のペインは、いまの作業フォルダがこれと同じときだけ使う）"),
-			"title":     toolkit.StrProp("タイトル（80 字まで、制御文字なし）。省略すると {リポ名} {skill} {PR #n または #issues}"),
-			"model":     toolkit.StrProp(modelPropDesc + "。omp のとき省略すると anthropic/claude-sonnet-5-5"),
-			"thinking":  toolkit.StrProp(thinkingPropDesc + "。omp のとき省略すると high"),
-			"wait":      toolkit.BoolProp("空きペインが無いとき、true（既定）なら順番待ちに入れる。false ならすぐ no_free_pane（キューに残さない）"),
-			"pr":        map[string]any{"type": "integer", "description": "PR 番号（merge-closeout のとき必須）", "minimum": 1},
-			"head":      toolkit.StrProp("PR の head の 40 桁の完全 SHA（小文字。merge-closeout のとき必須。短い SHA はエラー）"),
-			"close":     toolkit.StrProp("close する Issue 番号（文字列だけ。例 \"#120 #121\"。merge-closeout のとき任意。省略・空文字は 1 件も close しない）"),
-			"yes":       toolkit.BoolProp("true なら command に --yes を付ける（merge-closeout のとき任意）"),
-			"autoclose": toolkit.BoolProp(autoclosePropDesc),
-			"notify_id": toolkit.StrProp("完了通知の送り先（notify_add の id）。指すと、この依頼の通知（queue.started・queue.failed・pane.idle_report）はその送り先だけに届き、デフォルトの [webhook] には送らない。省略すると [webhook]。マスターに無い id は not_found"),
+			"session":    toolkit.SessionProp(),
+			"repo":       toolkit.StrProp("リポジトリ（owner/name）"),
+			"base":       toolkit.StrProp("ベースブランチ（任意。command に --base <base> として付く。merge-closeout には付けない）"),
+			"skill":      toolkit.StrProp("使うスキル。issue-sweep・refine-sweep・bug-fix-wt・merge-closeout・pr-batch・調査系 16 個（code-review・doc-drift・spec-audit・atomic-review・halt-review・design-review の系列）だけ。pr-merge・merge-chain・未知はエラー。issue-sweep・refine-sweep は同じ repo では 1 本ずつ流す（先のスイープが作業中のあいだは順番待ちに残る）"),
+			"issues":     map[string]any{"type": "array", "description": "対応する Issue 番号の配列（merge-closeout・pr-batch 以外。issue-sweep・bug-fix-wt は 1 件以上。refine-sweep は省略＝リポジトリ全体）", "items": map[string]any{"type": "integer", "minimum": 1}},
+			"prs":        map[string]any{"type": "array", "description": "PR 番号の配列（pr-batch のとき必須。1〜20 個・重複なし）。pr-batch の command は /pr-batch #<pr>… に、comment の先頭に並べた --review <fix|ai>・--max-fix <N> と base の --base <base> が付く", "items": map[string]any{"type": "integer", "minimum": 1}},
+			"comment":    toolkit.StrProp("そのほかのコメント。そのまま末尾の追加条件（1 行ごとに 1 条件）になる。先頭に並べた値なしのフラグ（--single-pr など。8 個まで）は command にも付く。--base（--base=）はどこに書いても invalid_args（base 引数を使う）。wait の判定には使わない"),
+			"agent":      toolkit.EnumProp("エージェント", agent.Builtin()...),
+			"cwd":        toolkit.StrProp("作業フォルダの絶対パス（必須。リポジトリ直下。許可されたフォルダの下の既存ディレクトリ。worktree はサーバーでは作らない。idle のペインは、いまの作業フォルダがこれと同じときだけ使う）"),
+			"title":      toolkit.StrProp("タイトル（80 字まで、制御文字なし）。省略すると {リポ名} {skill} {PR #n または #issues}"),
+			"model":      toolkit.StrProp(modelPropDesc + "。omp のとき省略すると anthropic/claude-sonnet-5-5"),
+			"thinking":   toolkit.StrProp(thinkingPropDesc + "。omp のとき省略すると high"),
+			"wait":       toolkit.BoolProp("空きペインが無いとき、true（既定）なら順番待ちに入れる。false ならすぐ no_free_pane（キューに残さない）"),
+			"front":      toolkit.BoolProp(frontPropDesc),
+			"plugin_dir": toolkit.StrProp(pluginDirPropDesc),
+			"pr":         map[string]any{"type": "integer", "description": "PR 番号（merge-closeout のとき必須）", "minimum": 1},
+			"head":       toolkit.StrProp("PR の head の 40 桁の完全 SHA（小文字。merge-closeout のとき必須。短い SHA はエラー）"),
+			"close":      toolkit.StrProp("close する Issue 番号（文字列だけ。例 \"#120 #121\"。merge-closeout のとき任意。省略・空文字は 1 件も close しない）"),
+			"yes":        toolkit.BoolProp("true なら command に --yes を付ける（merge-closeout のとき任意）"),
+			"autoclose":  toolkit.BoolProp(autoclosePropDesc),
+			"notify_id":  toolkit.StrProp("完了通知の送り先（notify_add の id）。指すと、この依頼の通知（queue.started・queue.failed・pane.idle_report）はその送り先だけに届き、デフォルトの [webhook] には送らない。省略すると [webhook]。マスターに無い id は not_found"),
 		}),
 		Handler: e.dispatchTask,
 	}
@@ -146,8 +149,8 @@ type sentTask struct {
 }
 
 // sendTask は予約済みの 1 件を、既存の dispatch と同じ経路（Ops.Dispatch）で送る。ロックは持たない。
-// shell のペインへは cwd・title・model・thinking で起動してから送り、idle のペインへはそのまま送る
-// （起動済みのペインに起動時の指定は効かないので、idle には model・thinking を渡さない）。
+// shell のペインへは cwd・title・model・thinking・plugin_dir で起動してから送り、idle のペインへはそのまま送る
+// （起動済みのペインに起動時の指定は効かないので、idle には model・thinking・plugin_dir を渡さない。plugin_dir のある依頼が idle を使えるのは同じ plugin_dir で起動したペインだけ）。
 // メモは送信後に保存する（P-23。既存の dispatch と同じ）。
 func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
 	var out sentTask
@@ -159,7 +162,7 @@ func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
 	out.text = text
 	args := pane.DispatchArgs{Agent: en.Agent, Text: text, Cwd: en.Cwd, Title: en.Title}
 	if cl.PaneState == agent.StateShell {
-		args.Start = agent.StartOptions{Model: en.Model, Thinking: en.Thinking}
+		args.Start = agent.StartOptions{Model: en.Model, Thinking: en.Thinking, PluginDir: en.PluginDir}
 	}
 	out.opts = args.Start
 	if out.res, err = e.Ops.Dispatch(ctx, cl.Ref, args); err != nil {

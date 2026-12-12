@@ -12,6 +12,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/config/panenames"
 )
 
 const maxConfigBytes = 1 << 20
@@ -59,6 +60,7 @@ type rawConfig struct {
 	FileRoots        []string                   `toml:"file_roots"`
 	FileGetRoots     []string                   `toml:"file_get_roots"`
 	FileGetMaxBytes  *int64                     `toml:"file_get_max_bytes"`
+	PluginDirRoots   []string                   `toml:"plugin_dir_roots"`
 	DiskMounts       []string                   `toml:"disk_mounts"`
 	ReportDir        string                     `toml:"report_dir"`
 	PaneNames        map[string]string          `toml:"pane_names"`
@@ -166,7 +168,7 @@ func build(r *rawConfig, home string) (*Config, error) {
 	if err = buildPaths(r, c, home); err != nil {
 		return nil, err
 	}
-	if c.PaneNames, err = checkPaneNames(r.PaneNames, c.Sessions); err != nil {
+	if c.PaneNames, err = panenames.Check(r.PaneNames, c.Sessions); err != nil {
 		return nil, err
 	}
 	if c.Agents, err = checkAgents(r.Agents, home); err != nil {
