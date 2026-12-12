@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/sweepstatus"
 )
@@ -52,7 +53,7 @@ func put(t *testing.T, dir, name, body string) {
 
 func read(t *testing.T, cwd string) sweepstatus.Status {
 	t.Helper()
-	return sweepstatus.Read(t.Context(), cwd)
+	return sweepstatus.Read(t.Context(), cwd, time.Time{})
 }
 
 func wantNotFound(t *testing.T, got sweepstatus.Status) {

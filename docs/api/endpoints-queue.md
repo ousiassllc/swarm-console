@@ -68,7 +68,7 @@
 | `done` | 終わったバッチ。`issues`・`status`・`pr`（`pr_number`。無ければ `null`）・`at`（`ts`） |
 | `pr` | `--single-pr` の最後の PR（`state.json` の `pr_number`。まだ無ければ `null`） |
 
-`{"ok": true, "found": false}` を返すとき：その依頼がまだ流れていない（`waiting`）・`cwd` が記録に無い（この項目を持つ前に受理した古い記録）・`cwd` が git のリポジトリでない・`.sweep/` が無い・読めない・形が違う。エラーは、スイープ系でない依頼が `invalid_args`（`details.field` は `queue_id`）、無い・許可外のセッションの依頼が `not_found`。引けるのは、`queue.json` の `entries`（`waiting`・`starting`・`failed`）・受理済みで作業中（`active`）・`idle` に戻って自動クローズを決める前（`closable`）の依頼で、ペインを閉じた（自動クローズ・手で閉じた）あと・`queue.json` から外れたあとは `not_found`。
+`{"ok": true, "found": false}` を返すとき：その依頼がまだ受理されていない（`waiting`・`starting`・`failed`）・前のスイープの残り（`state.json` の `started_at` が、その依頼を受理した時刻の 1 分前より前）・`cwd` が記録に無い（この項目を持つ前に受理した古い記録）・`cwd` が git のリポジトリでない・`.sweep/` が無い・読めない・形が違う。エラーは、スイープ系でない依頼が `invalid_args`（`details.field` は `queue_id`）、無い・許可外のセッションの依頼が `not_found`。引けるのは、`queue.json` の `entries`（`waiting`・`starting`・`failed`）・受理済みで作業中（`active`）・`idle` に戻って自動クローズを決める前（`closable`）の依頼で、ペインを閉じた（自動クローズ・手で閉じた）あと・`queue.json` から外れたあとは `not_found`。
 
 #### `queue_cancel`（`/ops` のみ）
 
@@ -101,7 +101,7 @@
 |------|------|
 | `event` | `queue.started` か `queue.failed` |
 | `pane`・`pane_id` | セッション内の位置（`T2`。固定名があればそれ）と tmux のペイン ID（`%3`）。`pane.idle_report` と同じ |
-| `issues`・`pr` | `issues` は `merge-closeout` のとき `[]`、`pr` は `merge-closeout` 以外のとき `0` |
+| `issues`・`pr` | `issues` は `merge-closeout`・`pr-batch` のとき `[]`、`pr` は `merge-closeout` 以外のとき `0`（`pr-batch` の対象の PR（`prs`）は通知に載せない。呼び出し側が `queue_id` で覚える） |
 | `reason` | `queue.failed` の固定の理由コード：`not_accepted`（再送しても受理されない）・`close_failed`（再送の前にペインを閉じられない）・`interrupted`（再起動のとき、送ったか確かめられなかった）・送信のエラーコード（`tmux_error` など）。`queue.started` は `""` |
 | `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
 | 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |

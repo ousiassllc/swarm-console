@@ -31,6 +31,6 @@ const (
 		"読むのは .sweep/ の state.json・queue.txt・metrics.jsonl だけ（metrics.jsonl は末尾 1,000 行まで）。" +
 		"応答は {ok, found, phase, mode, parallel, queue_total, processed_count, queue, done, pr, updated_at}。queue は queue.txt の残り（進める順。1 バッチ 1 要素の Issue 番号の配列）、" +
 		"done は metrics.jsonl のうち state.json の started_at 以後の行（issues・status・pr・at）、pr は --single-pr の最後の PR（まだ無ければ null）。" +
-		"まだ流れていない（waiting）依頼・.sweep/ が無い・読めない・形が違う（壊れた JSON を含む）ときは {ok: true, found: false}。" +
-		"スイープ系でない依頼は invalid_args、無い queue_id は not_found。作業を終えた（ペインが idle・shell に戻った）スイープも 7 日（最大 32 件）は引ける。"
+		"まだ受理されていない（waiting・starting・failed）依頼・.sweep/ が無い・読めない・形が違う（壊れた JSON を含む）・前のスイープの残り（state.json の started_at が受理の 1 分前より前）のときは {ok: true, found: false}。" +
+		"スイープ系でない依頼は invalid_args、無い queue_id は not_found。引けるのは、順番待ち・starting・failed・受理済みで作業中・idle に戻って自動クローズを決める前の依頼まで（ペインを閉じたあとは not_found）。"
 )

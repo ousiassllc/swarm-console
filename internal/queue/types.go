@@ -112,10 +112,8 @@ func Key(repo, skill string, issues []int, pr int, prs []int) string {
 }
 
 func joinSorted(nums []int) string {
-	sorted := slices.Clone(nums)
-	slices.Sort(sorted)
-	parts := make([]string, len(sorted))
-	for i, n := range sorted {
+	parts := make([]string, len(nums))
+	for i, n := range slices.Sorted(slices.Values(nums)) {
 		parts[i] = strconv.Itoa(n)
 	}
 	return strings.Join(parts, ",")

@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,13 +61,14 @@ type Status struct {
 
 // Read は cwd（作業フォルダ）のメインのリポジトリの .sweep/ を読む。メインのリポジトリは git rev-parse --git-common-dir の親
 // （スキル側の SWEEP_DIR と同じ決め方。worktree の cwd でもメインのリポジトリを指す）。
-func Read(ctx context.Context, cwd string) Status {
+// state.json の started_at が notBefore より前なら、前のスイープの残りなので「無い」とする（ゼロなら見ない）。
+func Read(ctx context.Context, cwd string, notBefore time.Time) Status {
 	notFound := Status{OK: true}
 	main, ok := mainRepo(ctx, cwd)
 	if !ok {
 		return notFound
 	}
-	d, ok := readDir(filepath.Join(main, sweepDir))
+	d, ok := readDir(filepath.Join(main, sweepDir), notBefore)
 	if !ok {
 		return notFound
 	}
@@ -78,7 +80,7 @@ func mainRepo(ctx context.Context, cwd string) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir") //nolint:gosec // 引数は固定。cwd は dispatch_task が検証済みの作業フォルダ
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(gitFreeEnv(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")                                           // GIT_DIR などが -C cwd を上書きして別のリポジトリを指さないように
 	out, err := cmd.Output()
 	if err != nil {
 		return "", false
@@ -88,6 +90,11 @@ func mainRepo(ctx context.Context, cwd string) (string, bool) {
 		return "", false
 	}
 	return filepath.Dir(filepath.Clean(common)), true
+}
+
+// gitFreeEnv は GIT_ で始まる変数を除いた環境変数。
+func gitFreeEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
 }
 
 type stateFile struct {
@@ -113,7 +120,7 @@ var queueLineRE = regexp.MustCompile(`^[0-9]+(?:,[0-9]+)*$`)
 
 // readDir は dir（.sweep/）の 3 つのファイルを読む。dir がリンク・ディレクトリでない、state.json が無い・壊れている、queue.txt の形が違うときは ok が false。
 // queue.txt・metrics.jsonl が無いのは「空」（スイープが終わったあと・まだ 1 バッチも終わっていない）。
-func readDir(dir string) (*Detail, bool) {
+func readDir(dir string, notBefore time.Time) (*Detail, bool) {
 	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
 		return nil, false
 	}
@@ -132,7 +139,7 @@ func readDir(dir string) (*Detail, bool) {
 		return nil, false
 	}
 	since, err := time.Parse(time.RFC3339, *st.StartedAt)
-	if err != nil {
+	if err != nil || since.Before(notBefore) {
 		return nil, false
 	}
 	d := &Detail{
@@ -148,16 +155,25 @@ func readDir(dir string) (*Detail, bool) {
 	return d, true
 }
 
+// openRegular は root の中の name を、一般ファイルのときだけ開く（FIFO は開いた時点で書き手を待って止まるので、開く前に種類を見る）。無ければ os.ErrNotExist。
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	fi, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, errors.New("sweepstatus: 一般ファイルではありません")
+	}
+	return root.Open(name)
+}
+
 // readFile は root の中の name（一般ファイルだけ）を最大 max バイト読む。超えたらエラー。
 func readFile(root *os.Root, name string, limit int64) ([]byte, error) {
-	f, err := root.Open(name)
+	f, err := openRegular(root, name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return nil, errors.New("sweepstatus: 一般ファイルではありません")
-	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
@@ -226,14 +242,14 @@ func readDone(root *os.Root, since time.Time) ([]Done, error) {
 // tailLines は name の末尾（最大 maxMetricsBytes バイト）から、最後の MaxMetricsLines 行（空行を除く）を返す。
 // 末尾から読んだときの先頭の行は途中で切れているので捨てる。
 func tailLines(root *os.Root, name string) ([][]byte, error) {
-	f, err := root.Open(name)
+	f, err := openRegular(root, name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		return nil, errors.New("sweepstatus: 一般ファイルではありません")
+	if err != nil {
+		return nil, err
 	}
 	cut := fi.Size() > maxMetricsBytes
 	if cut {

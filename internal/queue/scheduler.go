@@ -278,7 +278,7 @@ func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
 	}
 	clear(s.active[len(keptActive):])
 	s.active = keptActive
-	if s.pruneClosableLocked(snap) {
+	if s.pruneClosableLocked(snap) || s.prunePluginsLocked(snap) {
 		changed = true
 	}
 	if changed {

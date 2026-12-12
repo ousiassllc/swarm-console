@@ -16,7 +16,7 @@ import (
 const (
 	skillMergeCloseout = "merge-closeout"
 	skillPRBatch       = "pr-batch"
-	skillRefineSweep   = queue.SkillRefineSweep
+	skillRefineSweep   = "refine-sweep"
 )
 
 // maxTaskPRs は pr-batch の prs の上限。
@@ -33,7 +33,7 @@ var investigateSkills = []string{
 // profileForSkill は skill から profile を決める。未知の skill と pr-merge・merge-chain は invalid_args（勝手に merge にしない）。
 func profileForSkill(skill string) (string, error) {
 	switch {
-	case skill == queue.SkillIssueSweep || skill == skillRefineSweep:
+	case skill == "issue-sweep" || skill == skillRefineSweep:
 		return profileSweep, nil
 	case skill == "bug-fix-wt":
 		return profileFix, nil

@@ -114,13 +114,8 @@ func (s *Scheduler) lockFresh(ctx context.Context) (*pane.Snapshot, error) {
 // insertWaitingLocked は新しい待ち e を entries に入れ、入れた位置を返す。e.Front なら先頭へ入れた待ちの後ろ・ほかの待ちの前、そうでなければ末尾。
 func (s *Scheduler) insertWaitingLocked(e *Entry) int {
 	at := len(s.entries)
-	if e.Front {
-		for i, o := range s.entries {
-			if o.State == StateWaiting && !o.Front {
-				at = i
-				break
-			}
-		}
+	if i := slices.IndexFunc(s.entries, func(o *Entry) bool { return o.State == StateWaiting && !o.Front }); e.Front && i >= 0 {
+		at = i
 	}
 	s.entries = slices.Insert(s.entries, at, e)
 	return at
@@ -223,9 +218,7 @@ func (s *Scheduler) positionsLocked() map[string]int {
 	}
 	return out
 }
-
-// positionLocked は id の順番（positionsLocked）。failed は 0。
-func (s *Scheduler) positionLocked(id string) int { return s.positionsLocked()[id] }
+func (s *Scheduler) positionLocked(id string) int { return s.positionsLocked()[id] } // failed は 0
 
 // Guard は、queue_id を持たない通常の dispatch（ペイン指定）が使うペインを予約する。
 // そのペインがすでに予約中（starting）・dispatch_task が受理して作業中なら invalid_state（何も予約しない）。

@@ -10,19 +10,19 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 )
 
-func (r *rig) wantRef(t *testing.T, name string, e queue.Entry, id string, started bool) {
+func (r *rig) wantRef(t *testing.T, name string, e queue.Entry, id string, accepted bool) {
 	t.Helper()
 	ref, err := r.Lookup(id, all)
 	if err != nil {
 		t.Errorf("%s: Lookup: %v", name, err)
 		return
 	}
-	if ref.QueueID != id || ref.Session != "0" || ref.Repo != e.Repo || ref.Skill != e.Skill || ref.Cwd != e.Cwd || ref.Started != started {
-		t.Errorf("%s: ref = %+v（entry %s %s %s, started=%v）", name, ref, e.Repo, e.Skill, e.Cwd, started)
+	if ref.QueueID != id || ref.Session != "0" || ref.Repo != e.Repo || ref.Skill != e.Skill || ref.Cwd != e.Cwd || !ref.Accepted.IsZero() != accepted {
+		t.Errorf("%s: ref = %+v（entry %s %s %s, accepted=%v）", name, ref, e.Repo, e.Skill, e.Cwd, accepted)
 	}
 }
 
-// Lookup は waiting・starting・failed・受理済み（作業中）・作業を終えたスイープを引ける。Started は waiting だけ false。
+// Lookup は waiting・starting・failed・受理済み（作業中）・作業を終えたスイープを引ける。Accepted（受理した時刻）は受理済みだけ。
 func TestLookupEachState(t *testing.T) {
 	r := newRig(t, map[string]agent.State{"T1": agent.StateIdle, "T2": agent.StateIdle, "T3": agent.StateIdle})
 	ctx := context.Background()
@@ -44,8 +44,8 @@ func TestLookupEachState(t *testing.T) {
 		t.Fatal(acc, err)
 	}
 	r.wantRef(t, "waiting", waitingE, subWaiting.Entry.ID, false)
-	r.wantRef(t, "starting", starting, subStarting.Entry.ID, true)
-	r.wantRef(t, "failed", failedE, subFailed.Entry.ID, true)
+	r.wantRef(t, "starting", starting, subStarting.Entry.ID, false)
+	r.wantRef(t, "failed", failedE, subFailed.Entry.ID, false)
 	r.wantRef(t, "accepted", acceptedE, subAccepted.Entry.ID, true) // 受理済み。一覧には出ない
 	if len(r.List(all)) != 3 {
 		t.Fatalf("一覧 = %+v", r.List(all))

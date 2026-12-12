@@ -160,6 +160,11 @@ func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
 		return out, err
 	}
 	out.text = text
+	if en.PluginDir != "" { // 順番待ちのあいだに差し替わっていないこと（受付のときと同じ検証）を、起動の直前にもう一度確かめる
+		if _, _, err := e.Safety.CheckPluginDir(en.PluginDir); err != nil {
+			return out, apperr.As(err)
+		}
+	}
 	args := pane.DispatchArgs{Agent: en.Agent, Text: text, Cwd: en.Cwd, Title: en.Title}
 	if cl.PaneState == agent.StateShell {
 		args.Start = agent.StartOptions{Model: en.Model, Thinking: en.Thinking, PluginDir: en.PluginDir}
