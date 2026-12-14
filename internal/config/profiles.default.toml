@@ -46,3 +46,15 @@ rules = [
   "リリース・タグ・デプロイを手で起こさない。",
   "マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
 ]
+
+# 複数の PR をまとめてマージする `pr-batch` の profile（Issue #211）。omit_common は merge と同じで、rules は渡された複数の PR 向け。必須ではない（profiles.toml に無ければこの定義を使う）。
+[profile.pr-batch]
+omit_common = ["マージ・Issue の close・デプロイはしない。", "CI が緑になったら止める。"]
+rules = [
+  "このペインの仕事は、command に並べた複数の PR（`#<pr>…`）を `/pr-batch` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。",
+  "対象は command に並べた PR だけ。並べていない PR には触らない。",
+  "競合がある（CLEAN でない）・必須の CI が pass でない PR は、マージせず理由を報告する。そのあと残りの PR をどう進めるかは `/pr-batch` の手順に従う。",
+  "`--delete-branch` は付けない。リモートブランチは消さない。リリース・タグ・デプロイを手で起こさない。",
+  "Issue は close しない。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
+  "マージの後は、PR ごとにマージコミットの SHA・親・main の CI の結果を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
+]

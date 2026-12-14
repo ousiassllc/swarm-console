@@ -162,7 +162,7 @@ func (s *Scheduler) freePaneLocked(snap *pane.Snapshot, e *Entry) *pane.PaneStat
 		if p.Session != e.Session || s.busyLocked(p.ID) {
 			continue
 		}
-		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == e.Agent && sameDir(p.Cwd, e.Cwd) && s.pluginOfLocked(snap, p) == e.PluginDir) {
+		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == e.Agent && sameDir(p.Cwd, e.Cwd) && s.plugins.Of(snap, p) == e.PluginDir) {
 			return p
 		}
 	}

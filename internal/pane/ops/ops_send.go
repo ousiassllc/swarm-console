@@ -92,7 +92,7 @@ func (o *Operator) pasteLocked(ctx context.Context, ref pane.Ref, text string) (
 		return res, p, nil, start, err
 	}
 	start = o.deps.Clock.Now()
-	sent, accepted, err := o.pasteAndAccept(ctx, p.ID, ad, text, p.State, o.deps.Cfg.AcceptTimeout)
+	sent, accepted, err := o.pasteAndAccept(ctx, p.ID, ad, text, p.State, o.deps.Cfg.AcceptTimeout, false)
 	if err != nil {
 		return res, p, nil, start, err
 	}
@@ -112,11 +112,12 @@ func (o *Operator) pasteLocked(ctx context.Context, ref pane.Ref, text string) (
 // メニューを閉じる待ちと受理待ちは 1 つの期限（固定の 1 秒のあと window）を分け合う（NFR-PERF-4: 決着は 1 秒 + window 以内）。
 // window は通常 accept_timeout。dispatch が omp を起動した直後は acceptWindowAfterStart（Issue #103）。
 // Enter を送り直したら、回数と最初の Enter からの経過時間をログに残す（依頼文は出さない）。
+// slash が true で、エージェントが SlashTyper（claude）なら、text の 1 行目が /スキル名 のとき、その 1 行を貼らずに打ち、残りを貼る（Issue #213。dispatch だけ）。
 // 貼り付けに成功した後は、クライアントの切断・キャンセルで途中にならないよう ctx から切り離して Enter まで送る
 // （入力欄に半端な本文を残さない。NFR-AVL-7）。sent は貼り付けに成功したか。
-func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapter, text string, prior agent.State, window time.Duration) (sent, accepted bool, err error) {
-	if err := o.deps.Tmux.Paste(ctx, id, text); err != nil {
-		return false, false, pane.TmuxError(err)
+func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapter, text string, prior agent.State, window time.Duration, slash bool) (sent, accepted bool, err error) {
+	if sent, err := o.input(ctx, id, ad, text, slash); err != nil {
+		return sent, false, pane.TmuxError(err)
 	}
 	ctx = context.WithoutCancel(ctx)
 	if err := o.sleep(ctx, fixedWait); err != nil {
@@ -161,6 +162,31 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 		return true, false, retryErr
 	}
 	return true, accepted, err
+}
+
+// input は text を入力欄へ載せる（Enter は送らない）。sent は 1 文字でも入力欄へ送ったか。
+// 通常は 1 回の bracketed paste。slash のとき（pasteAndAccept）は、claude が長い貼り付けを塊にまとめて先頭の /スキル名 を展開しないので、
+// 1 行目（/スキル名 引数…）を send-keys -l で打ち、そのあとに続く本文（改行から後ろ）を貼る。1 行目しか無い短い指示は、これまでどおり貼る。
+// 打ったあとの貼り付けが失敗したときは、1 行目が入力欄に残る（sent は true）。
+func (o *Operator) input(ctx context.Context, id string, ad agent.Adapter, text string, slash bool) (sent bool, err error) {
+	if _, ok := ad.(agent.SlashTyper); ok && slash {
+		if first, rest, ok := splitSlashCommand(text); ok {
+			if err := o.deps.Tmux.SendLiteral(ctx, id, first+" "); err != nil {
+				return false, err
+			}
+			return true, o.deps.Tmux.Paste(ctx, id, rest)
+		}
+	}
+	return false, o.deps.Tmux.Paste(ctx, id, text)
+}
+
+// splitSlashCommand は text が /スキル名 で始まり、2 行目以降に本文があるとき、1 行目と、改行から後ろ（改行を含む）に分ける。
+func splitSlashCommand(text string) (first, rest string, ok bool) {
+	first, body, found := strings.Cut(text, "\n")
+	if !found || len(first) < 2 || first[0] != '/' || strings.TrimSpace(body) == "" {
+		return "", "", false
+	}
+	return first, "\n" + body, true
 }
 
 // logResendOutcome は Enter を送り直した操作の結末を 1 行残す。受理されたなら Info、されなかったなら Warn。

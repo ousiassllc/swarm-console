@@ -95,6 +95,14 @@ type PasteMenu interface {
 	PasteMenuClose() Key
 }
 
+// SlashTyper は、大きな貼り付けを `<pasted_content>` のような塊にまとめ、先頭の `/スキル名` をスラッシュコマンドとして展開しなくなるエージェントのアダプタが、
+// Adapter に加えて実装する（claude。Issue #213）。dispatch の指示文の 1 行目（/スキル名 引数…）は貼らずに入力として打ち、残りだけを貼る。
+// 打った 1 行目が先頭に残るので、貼った本文はそのスキルへの依頼（引数）として渡る。
+type SlashTyper interface {
+	// TypesLeadingSlash は常に true（実装しているだけで有効になる印）。
+	TypesLeadingSlash() bool
+}
+
 // Submitter は、選択肢を選んだあとに回答の確定（Submit）の Enter がもう 1 回要る質問フォームを出すエージェントのアダプタが、
 // Adapter に加えて実装する（omp v19。Issue #111）。
 type Submitter interface {

@@ -162,17 +162,9 @@ type active struct {
 	NoAutoClose bool `json:"no_autoclose,omitempty"`
 	// NotifyID は受理した依頼の通知先 ID（Entry.NotifyID と同じ。自動クローズの pane.idle_report の送り先）。
 	NotifyID string `json:"notify_id,omitempty"`
-	// Cwd は sweep_status が .sweep/ を探す作業フォルダ（古い記録には無い）。PluginDir は受理した依頼の plugin_dir（idle に戻ったとき panePlugin に覚える）。
+	// Cwd は sweep_status が .sweep/ を探す作業フォルダ（古い記録には無い）。PluginDir は受理した依頼の plugin_dir（idle に戻ったとき pluginpane.Records に覚える）。
 	Cwd       string `json:"cwd,omitempty"`
 	PluginDir string `json:"plugin_dir,omitempty"`
-}
-
-// panePlugin は plugin_dir つきで起動したエージェントが idle にいるペインの記録（Issue #203）。起動し直されたペインを取り違えないよう、そのときの pid と tmux サーバーの起動時刻を持つ。
-type panePlugin struct {
-	Pane        string `json:"pane"`
-	Dir         string `json:"dir"`
-	ServerStart string `json:"server_start"`
-	AgentPID    int    `json:"agent_pid"`
 }
 
 // closable は自動クローズの対象（Issue #177 決定事項 7）：dispatch_task が受理して、ペインが idle に戻った（active から外れた）依頼。

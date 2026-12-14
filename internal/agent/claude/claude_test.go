@@ -195,3 +195,10 @@ func TestSpinnerLineIsNarrow(t *testing.T) {
 		t.Errorf("括弧なしのスピナー行が残りました:\n%s", clean)
 	}
 }
+
+// claude は長い貼り付けの先頭の /スキル名 を展開しないので、dispatch は 1 行目を打つ（SlashTyper。Issue #213）。
+func TestSlashTyper(t *testing.T) {
+	if st, ok := agenttest.New(t, "claude").(agent.SlashTyper); !ok || !st.TypesLeadingSlash() {
+		t.Fatal("claude のアダプタが agent.SlashTyper を実装していません")
+	}
+}

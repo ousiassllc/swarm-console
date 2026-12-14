@@ -135,3 +135,40 @@ func TestOpsToolReachesOps(t *testing.T) {
 		t.Errorf("send_escape = %v %s ref=%+v", isErr, text, e.f.Ops.LastRef)
 	}
 }
+
+// Issue #212: tools/list の dispatch_task の inputSchema に、受け付ける skill の名前が enum で全部載る（Nefos Base が読む）。
+// 前回載っていなかった 10 個（code-review-en・code-review-git など）も含む。
+func TestDispatchTaskSkillEnumPublished(t *testing.T) {
+	e := newEnv(t)
+	res, err := e.connect(t, "/ops", "boss").ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name != "dispatch_task" {
+			continue
+		}
+		b, _ := json.Marshal(tool.InputSchema)
+		var schema struct {
+			Properties struct {
+				Skill struct {
+					Enum []string `json:"enum"`
+				} `json:"skill"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(b, &schema); err != nil {
+			t.Fatal(err)
+		}
+		enum := schema.Properties.Skill.Enum
+		if len(enum) != 21 {
+			t.Errorf("skill の enum が %d 個: %v", len(enum), enum)
+		}
+		for _, s := range []string{"code-review-en", "code-review-git", "code-review-git-en", "doc-drift-en", "doc-drift-git", "doc-drift-git-en", "spec-audit-en", "spec-audit-git", "halt-review-en", "design-review-en", "pr-batch", "refine-sweep"} {
+			if !slices.Contains(enum, s) {
+				t.Errorf("tools/list の dispatch_task の skill に %s がありません", s)
+			}
+		}
+		return
+	}
+	t.Fatal("/ops の tools/list に dispatch_task がありません")
+}

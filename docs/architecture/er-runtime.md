@@ -151,7 +151,7 @@ erDiagram
         string cwd "検証済みの実パス"
         string model "任意"
         string thinking "任意"
-        string profile "sweep | fix | investigate | merge"
+        string profile "sweep | fix | investigate | merge | pr-batch"
         string command "組み立て済みの 1 行目"
         string task "組み立て済みの本文"
         array extra_rules "comment の各行"

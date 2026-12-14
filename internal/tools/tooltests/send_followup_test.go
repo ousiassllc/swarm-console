@@ -109,3 +109,16 @@ func TestSendTextRejectsMergeProfile(t *testing.T) {
 		t.Errorf("貼り付けが行われました: %v", f.Ops.Calls)
 	}
 }
+
+// Issue #211: pr-batch の profile も merge と同じく dispatch・dispatch_task だけ。send_text は受け付けず、何も貼らない。
+func TestSendTextRejectsPRBatchProfile(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.Send = pane.SendResult{OK: true, State: agent.StateWorking, Accepted: true}
+	_, err := call(t, f, "send_text", `{"pane":"T1","task":"マージして","profile":"pr-batch"}`)
+	if d := wantCode(t, err, apperr.InvalidArgs); d["field"] != "profile" {
+		t.Errorf("details = %v", d)
+	}
+	if f.Ops.Called() {
+		t.Errorf("貼り付けが行われました: %v", f.Ops.Calls)
+	}
+}

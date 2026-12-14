@@ -9,7 +9,8 @@ const (
 	descSessionsList = "tmux セッションの一覧を返す。既定は呼び出し元に許可されたセッションだけで、" +
 		"セッションごとに layout・ペインの位置・操作できるか（operable）を持つ。all=true なら許可外のセッションも id だけで含める。"
 	descPanesStatus = "対象セッションの全ペインを 1 回で返す（位置・ID・エージェント・状態・タイトル・cwd・経過・活動・" +
-		"画面変化からの時間・メモ要約）。ホスト負荷・並びの警告・layout も返す。"
+		"画面変化からの時間・メモ要約）。ホスト負荷・並びの警告・layout も返す。" +
+		"plugin_dir つき（dispatch_task の plugin_dir）で起動した claude のペインには、その plugin_dir（検証済みの実パス）が付く。plugin なしで起動した・shell・このサーバーが起動を覚えていないペインには plugin_dir のキーが無い。"
 	descPaneTail = "1 ペインの最後の n 行を、枠線・TODO 表示・ステータス行を取り除いた本文だけで返す。" +
 		"raw=true なら飾りも残す。unknown のペインは飾りの除去をしない。"
 	descAskCard = "ペインの質問カード（質問・選択肢・カーソル・自由入力の可否）を返す。質問中でなければ {\"asking\":false}。" +
