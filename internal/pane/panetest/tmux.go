@@ -35,6 +35,7 @@ type FakeTmux struct {
 	screens     map[string]string
 	captureErr  map[string]error
 	listErr     error
+	pasteErr    error
 	serverStart string
 	version     string
 	ops         []Op
@@ -205,10 +206,19 @@ func (f *FakeTmux) SendLiteral(_ context.Context, id, text string) error {
 	return nil
 }
 
-// Paste は記録する。
+// FailPaste は Paste を err で失敗させる（nil で戻す）。失敗した貼り付けも記録する。
+func (f *FakeTmux) FailPaste(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pasteErr = err
+}
+
+// Paste は記録する。FailPaste があれば、記録したうえでそのエラーを返す。
 func (f *FakeTmux) Paste(_ context.Context, id, text string) error {
 	f.record(Op{Kind: "paste", ID: id, Text: text})
-	return nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pasteErr
 }
 
 // SetTitle は記録する。

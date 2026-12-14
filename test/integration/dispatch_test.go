@@ -1,6 +1,9 @@
 package integration
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -65,10 +68,14 @@ func TestDispatchFromShell(t *testing.T) {
 	}
 }
 
-// dispatch（idle へ）: cwd・title は無視され、started は false。指示文の中の {report_path} は送り先の位置で決まる。
+// dispatch（claude の idle へ）: cwd・title は無視され、started は false。指示文の中の {report_path} は送り先の位置で決まる。
+// claude には、1 行目の /スキル名 を貼らずに打ち、2 行目以降だけを貼る（長い貼り付けは先頭の /スキル名 が展開されない。Issue #213）。
+// sent は指示文の全文のまま。実 tmux 経由で、擬似エージェントが受け取った入力（--raw）が「打った 1 行目 → 貼り付け」の順になっている。
 func TestDispatchToIdle(t *testing.T) {
 	h := harness.Start(t, harness.Options{})
-	id := h.NewAgent("claude", "idle")
+	rawFile := filepath.Join(h.Logs, "claude-idle-raw.bin")
+	id := h.NewWindow("exec " + h.FakeCommand("claude", "idle") + fmt.Sprintf(" --raw %q", rawFile))
+	h.TM.WaitForText(id, "READY")
 	h.WaitState(id, "idle")
 	args := dispatchArgs(id)
 	args["agent"], args["profile"] = "claude", "sweep"
@@ -79,8 +86,13 @@ func TestDispatchToIdle(t *testing.T) {
 		t.Fatalf("dispatch = %v\nwant sent = %q", res, want)
 	}
 	ev := h.WaitEvents(id, "貼り付けと Enter", func(ev []fakeEvent) bool { return len(ev) >= 2 })
-	if ev[0].Text != want {
-		t.Errorf("貼られた本文 = %q, want %q", ev[0].Text, want)
+	raw, err := os.ReadFile(rawFile) //nolint:gosec // テストが作った記録ファイル
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, rest, _ := strings.Cut(want, "\n")
+	if ev[0].Text != "\n"+rest || !strings.HasPrefix(string(raw), first+" \x1b[200~") {
+		t.Errorf("貼られた本文 = %q, 受け取った入力の先頭 = %.80q\nwant 打った 1 行目 %q のあとに 2 行目以降の貼り付け", ev[0].Text, raw, first)
 	}
 	if pos := h.PosOf(id); want != expectedDispatch(t, h, pos, args) || !strings.Contains(want, pane.ReportPath(h.Reports, pos)) {
 		t.Errorf("指示文に最終報告のパス（%s）が入っていない:\n%s", pane.ReportPath(h.Reports, pos), want)

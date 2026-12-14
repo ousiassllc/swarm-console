@@ -136,3 +136,13 @@ func TestSpinnerCharsOverride(t *testing.T) {
 		t.Error("spinner_chars を ✻ だけにしても ✢ が除かれている")
 	}
 }
+
+// SlashTyper（先頭の /スキル名 を打つ。Issue #213）は claude だけ。omp・codex は全文を貼ったまま（動きを変えない）。
+func TestOnlyClaudeTypesLeadingSlash(t *testing.T) {
+	for _, name := range agent.Names() {
+		_, ok := agenttest.New(t, name).(agent.SlashTyper)
+		if want := name == "claude"; ok != want {
+			t.Errorf("%s: SlashTyper = %v, want %v", name, ok, want)
+		}
+	}
+}
