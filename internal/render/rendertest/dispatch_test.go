@@ -213,7 +213,7 @@ func TestDispatchOmitCommonDropsOnlyMatchingRule(t *testing.T) {
 }
 
 // Issue #208: 組み込みの profiles.default.toml で合成した指示文の「## 条件」。
-// 共通 16 行のうち、新しい 7 行（決まり）は全 profile に付く。「マージ・Issue の close・デプロイはしない。」は merge だけに付かず、
+// 共通 16 行のうち、新しい 7 行（決まり）は全 profile に付く。「マージ・Issue の close・デプロイはしない。」「CI が緑になったら止める。」は merge だけに付かず、
 // merge には代わりに「head 不一致・競合・必須 CI が pass でなければ止まる」「--close に無い Issue は close しない」が付く。
 func TestDispatchBuiltinCompositionPerProfile(t *testing.T) {
 	profiles, err := config.LoadProfiles("")
@@ -230,6 +230,7 @@ func TestDispatchBuiltinCompositionPerProfile(t *testing.T) {
 		"調べるための workflow を push しない・動かさない。",
 	}
 	const forbidden = "マージ・Issue の close・デプロイはしない。"
+	const stopAtGreen = "CI が緑になったら止める。" // merge はマージ後に main の CI を待って報告するので外す
 	mergeStops := []string{"head が指定された SHA と一致しない", "競合", "必須の CI が pass でない", "`--close` に無い Issue は close しない。"}
 	path := pane.ReportPath("/r", "T1")
 	for _, profile := range []string{"sweep", "fix", "investigate", "merge"} {
@@ -246,9 +247,12 @@ func TestDispatchBuiltinCompositionPerProfile(t *testing.T) {
 		if got := slices.Contains(conds, "- "+forbidden); got == (profile == "merge") {
 			t.Errorf("%s: 「マージしない」が付いている = %v", profile, got)
 		}
+		if got := slices.Contains(conds, "- "+stopAtGreen); got == (profile == "merge") {
+			t.Errorf("%s: 「CI が緑になったら止める」が付いている = %v", profile, got)
+		}
 		var want []string
 		for _, c := range profiles.Common {
-			if profile == "merge" && c == forbidden {
+			if profile == "merge" && (c == forbidden || c == stopAtGreen) {
 				continue
 			}
 			want = append(want, "- "+strings.ReplaceAll(c, "{report_path}", path))
@@ -260,8 +264,8 @@ func TestDispatchBuiltinCompositionPerProfile(t *testing.T) {
 			t.Errorf("%s: 条件 = %q\nwant %q", profile, conds, want)
 		}
 		if profile == "merge" {
-			if len(conds) != 15+7 {
-				t.Errorf("merge の条件は 22 行（共通 15 + merge 7）のはず: %d", len(conds))
+			if len(conds) != 14+7 {
+				t.Errorf("merge の条件は 21 行（共通 14 + merge 7）のはず: %d", len(conds))
 			}
 			for _, w := range mergeStops {
 				if !strings.Contains(sent, w) {

@@ -7,7 +7,6 @@ Issue #982 を実装する。
 - リモートブランチは作業用でも消さない（削除はローカルだけ）。
 - トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。
 - オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。
-- CI が緑になったら止める。
 - pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める。
 - push は `git push origin HEAD:refs/heads/<ブランチ>` で行う。
 - `core.hooksPath` を上書きしない。

@@ -162,7 +162,7 @@ flowchart TD
 |----|------|
 | FR-DIS-1 | 引数：`session`（任意。許可が 1 つなら省略可。FR-SESS-5）、`pane`、`agent`、`cwd`、`title`、`command`（1 行目のスラッシュコマンド）、`task`（本文）、`profile`（`sweep`・`fix`・`investigate`・`merge`。マージを頼めるのは `merge` だけ。FR-DIS-10）、`extra_rules`（追加の条件）、`note`（メモ。一緒に保存する）。`pane` を呼び出し側が決めない短い入り口は `dispatch_task`（FR-DIS-11〜15）。`pane` は決めたセッションの中で解決する（FR-SESS-6）。`{report_path}` のファイル名は全体の位置から付ける（FR-SESS-7） |
 | FR-DIS-2 | 指示文は `command` ＋ `task` ＋ 条件（共通の条件 → プロファイル固有の条件 → `extra_rules`。`inherit_common = false` のプロファイルは共通の条件を付けず、プロファイル固有の条件 → `extra_rules`。`omit_common` に完全一致する共通の行は外す。FR-DIS-3）の決まった形に組み立てる（API 仕様 §5.6）。`task` と `extra_rules` 以外にサーバーが足すのは、固定の見出しとプロファイルの条件文だけ。人の名前・経緯は足さない |
-| FR-DIS-3 | 条件のひな形は `profiles.toml` に置く。初期値は元の omp-dispatch の条件そのまま（下表。§7.1。最終報告の行だけ Issue #176 で `## 要点` ブロックの指定に変えた）。`[profile.<name>]` の `omit_common`（文字列の配列。共通の条件と文面が完全に一致する行をそのプロファイルでは付けない。一致しない行は何もしない。`merge` が共通の「マージ・Issue の close・デプロイはしない」を外すのに使う。Issue #208。`inherit_common = false` とは併用できず起動時エラー）と、`inherit_common`（bool、既定 `true`）が `false` のプロファイルは、共通の条件を付けず、そのプロファイルの `rules` だけを条件にする（Issue #175）。bool 以外・未知のキーは起動時エラー。`inherit_common = false` のプロファイル（`merge` を含む）は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と `## 要点` ブロックの指定。キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無ければ起動時エラー（判定基準は [ER §6](../architecture/er-config.md#6-profilestoml)）。`merge` は組み込みで持ち、必須のプロファイルにはしない（`profiles.toml` に無ければ組み込みを使う） |
+| FR-DIS-3 | 条件のひな形は `profiles.toml` に置く。初期値は元の omp-dispatch の条件そのまま（下表。§7.1。最終報告の行だけ Issue #176 で `## 要点` ブロックの指定に変えた）。`[profile.<name>]` の `omit_common`（文字列の配列。共通の条件と文面が完全に一致する行をそのプロファイルでは付けない。一致しない行は何もしない。`merge` が共通の「マージ・Issue の close・デプロイはしない」「CI が緑になったら止める」を外すのに使う。Issue #208。`inherit_common = false` とは併用できず起動時エラー）と、`inherit_common`（bool、既定 `true`）が `false` のプロファイルは、共通の条件を付けず、そのプロファイルの `rules` だけを条件にする（Issue #175）。bool 以外・未知のキーは起動時エラー。`inherit_common = false` のプロファイル（`merge` を含む）は、`rules` に「秘密を書かない」条件と、最終報告の条件（`{report_path}` と `## 要点` ブロックの指定。キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）が無ければ起動時エラー（判定基準は [ER §6](../architecture/er-config.md#6-profilestoml)）。`merge` は組み込みで持ち、必須のプロファイルにはしない（`profiles.toml` に無ければ組み込みを使う） |
 | FR-DIS-4 | ペインが `shell` なら `pane_start` してから送り、`idle` ならそのまま送る。`working`・`asking` ほかは拒否（何も送らない） |
 | FR-DIS-5 | 返り値は送った指示文の全文と、受け付けたか。同じ引数なら、どのクライアントから送っても、ペインに入る指示文は同じ |
 | FR-DIS-6 | `note` は送信後に `note_set` と同じ検証・マージ規則で保存する（P-23）。保存したかを返り値の `note_saved` に入れる |
@@ -212,7 +212,7 @@ flowchart TD
 | 4 | マージ・Issue の close・デプロイはしない（`merge` だけ `omit_common` で外す。Issue #208） |
 | 5 | トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない |
 | 6 | オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する |
-| 7 | CI が緑になったら止める |
+| 7 | CI が緑になったら止める（`merge` だけ `omit_common` で外す。マージ後に main の CI を待って報告するため） |
 | 8 | pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める（Issue #208） |
 | 9 | push は `git push origin HEAD:refs/heads/<ブランチ>` で行う |
 | 10 | `core.hooksPath` を上書きしない |
@@ -231,7 +231,7 @@ flowchart TD
 | `fix` | PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる |
 | `investigate` | 調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する |
 
-`merge`（Issue #175・#208。共通の条件を付け、共通の 4「マージ・Issue の close・デプロイはしない」だけ `omit_common` で外す。共通の 15 行 → 次の 7 行 → `extra_rules` の順に「## 条件」へ入る。秘密・最終報告・ジョブの条件は共通のものを使い、merge では複製しない）：
+`merge`（Issue #175・#208。共通の条件を付け、共通の 4「マージ・Issue の close・デプロイはしない」と 7「CI が緑になったら止める」だけ `omit_common` で外す。共通の 14 行 → 次の 7 行 → `extra_rules` の順に「## 条件」へ入る。秘密・最終報告・ジョブの条件は共通のものを使い、merge では複製しない）：
 
 | # | 条件 |
 |---|------|
@@ -252,7 +252,7 @@ profile の一覧：
 | `sweep` | 付く | 共通 1〜16 → `sweep` の条件 → `extra_rules` | Issue を実装して PR を出す |
 | `fix` | 付く | 共通 1〜16 → `fix` の条件 → `extra_rules` | バグを直して PR を出す |
 | `investigate` | 付く | 共通 1〜16 → `investigate` の条件 → `extra_rules` | 調査だけ |
-| `merge` | 付く（4 だけ外す） | 共通 15 行 → 上の 7 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
+| `merge` | 付く（4・7 だけ外す） | 共通 14 行 → 上の 7 行 → `extra_rules` | 1 本の PR を通常マージする（マージを頼めるのはこの profile だけ） |
 | 利用者が足したもの | `inherit_common` による（既定は付く） | `profiles.toml` の `rules` | — |
 
 ## 8. 受け入れ確認（元仕様 §10）

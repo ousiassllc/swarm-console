@@ -155,7 +155,7 @@
 - <extra_rules の各行>
 ```
 
-- 共通の条件 → プロファイルの条件 → `extra_rules` の順。ただし `inherit_common = false` のプロファイルは共通の条件を付けず、プロファイルの条件 → `extra_rules` の順（Issue #175）。プロファイルの `omit_common` に文面が完全一致する共通の行は外す（組み込みの `merge` は共通の 4「マージ・Issue の close・デプロイはしない」だけ外し、順は変わらない。Issue #208）。`{report_path}` は最終報告ファイルの実パス（`/tmp/swarm-console/reports/<位置>.md`）に置換。`<位置>` はセッション内の位置ではなく全体の位置（既定セッションは `T1`、それ以外は `1:T1`）で、`:`・`/`・`\` は `_` にする（例 `1:T1` → `1_T1.md`。別のセッションのファイルが衝突しない。[er-config §7](../architecture/er-config.md#7-最終報告ファイル)）。
+- 共通の条件 → プロファイルの条件 → `extra_rules` の順。ただし `inherit_common = false` のプロファイルは共通の条件を付けず、プロファイルの条件 → `extra_rules` の順（Issue #175）。プロファイルの `omit_common` に文面が完全一致する共通の行は外す（組み込みの `merge` は共通の 4「マージ・Issue の close・デプロイはしない」と 7「CI が緑になったら止める」だけ外し、順は変わらない。Issue #208）。`{report_path}` は最終報告ファイルの実パス（`/tmp/swarm-console/reports/<位置>.md`）に置換。`<位置>` はセッション内の位置ではなく全体の位置（既定セッションは `T1`、それ以外は `1:T1`）で、`:`・`/`・`\` は `_` にする（例 `1:T1` → `1_T1.md`。別のセッションのファイルが衝突しない。[er-config §7](../architecture/er-config.md#7-最終報告ファイル)）。
 - 見出し（`## やること`・`## 条件`）と `profiles.toml` の条件文以外の文は足さない。人の名前・経緯は入れない。
 - 組み立て後の全文は 8000 字以内。`forbidden_control_char`（`\n`・`\t` 以外）・`text_too_long`・`secret_detected`（`note`）はここで検出し、何も送らない。
 

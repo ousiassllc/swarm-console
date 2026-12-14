@@ -112,6 +112,9 @@ func TestLoadProfilesUnreadable(t *testing.T) {
 // 共通の「マージ・Issue の close・デプロイはしない。」。merge だけが omit_common で外す（Issue #208）。
 const mergeForbiddenRule = "マージ・Issue の close・デプロイはしない。"
 
+// 共通の「CI が緑になったら止める。」。merge はマージ後に main の CI を待って報告するので、これも omit_common で外す。
+const stopAtGreenRule = "CI が緑になったら止める。"
+
 // 秘密と最終報告の条件（inherit_common = false の profile に必須。固定の判定基準は profiles.go の secretRuleWords・reportRuleWords）。
 const (
 	secretRule = "秘密を書かない。" //nolint:gosec // G101 の誤検知（条件の文面）
@@ -143,11 +146,15 @@ func TestLoadProfilesBuiltinMerge(t *testing.T) {
 		if !ok || m.Name != "merge" || m.NoCommon || len(m.Rules) != 7 {
 			t.Fatalf("%s: merge = %+v", name, m)
 		}
-		if !reflect.DeepEqual(m.OmitCommon, []string{mergeForbiddenRule}) {
+		if !reflect.DeepEqual(m.OmitCommon, []string{mergeForbiddenRule, stopAtGreenRule}) {
 			t.Errorf("%s: omit_common = %q", name, m.OmitCommon)
 		}
-		if name == "既定" && !slices.Contains(p.Common, mergeForbiddenRule) {
-			t.Errorf("%s: omit_common の文面が共通の条件と一致しない（merge に「マージしない」が戻る）: %q", name, p.Common)
+		if name == "既定" {
+			for _, r := range []string{mergeForbiddenRule, stopAtGreenRule} {
+				if !slices.Contains(p.Common, r) {
+					t.Errorf("%s: omit_common の文面が共通の条件と一致しない（merge に %q が戻る）: %q", name, r, p.Common)
+				}
+			}
 		}
 		if !strings.HasPrefix(m.Rules[0], "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。") {
 			t.Errorf("%s: rules[0] = %q", name, m.Rules[0])
@@ -231,7 +238,7 @@ func TestLoadProfilesDefaultTextUnchangedExceptReport(t *testing.T) {
 		mergeForbiddenRule,
 		"トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
 		"オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
-		"CI が緑になったら止める。",
+		stopAtGreenRule,
 		"pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める。",
 		"push は `git push origin HEAD:refs/heads/<ブランチ>` で行う。",
 		"`core.hooksPath` を上書きしない。",

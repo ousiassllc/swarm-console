@@ -168,11 +168,11 @@ rules = [
   "分かったこと・根拠・残りの判断を報告する。",
 ]
 
-# マージだけを頼む profile（Issue #175・#208）。共通の条件を付け、共通の「マージ・Issue の close・デプロイはしない。」だけ omit_common で外す。
+# マージだけを頼む profile（Issue #175・#208）。共通の条件を付け、共通の「マージ・Issue の close・デプロイはしない。」と「CI が緑になったら止める。」だけ omit_common で外す。
 # omit_common は共通の条件と文面が完全に一致する行を外す（一致しない行は何もしない。組み込みの文面の一致はテストで固定）。
 # 必須ではない: profiles.toml に [profile.merge] が無ければ、この定義を使う。
 [profile.merge]
-omit_common = ["マージ・Issue の close・デプロイはしない。"]
+omit_common = ["マージ・Issue の close・デプロイはしない。", "CI が緑になったら止める。"]
 rules = [
   "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。",
   "`pr` と `head`（40 桁の完全 SHA）は必須。短い SHA は受け付けない。",
