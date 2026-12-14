@@ -191,7 +191,8 @@ func (n *Notifier) enqueueAskingLocked(p *pane.PaneState, id string, at time.Tim
 //
 //	working・stalled → 回を始める（そのときの最終報告を Base に覚える）。done の回のあとでも、新しい回。
 //	                   done の回のあとは、件を作ったときの最終報告（Sent）を Base にする（その後に書き直されていれば、この回の idle で送る）
-//	idle（回あり）   → 待ちに移る。最終報告が Base から変わっていれば項目を作って送る（回は done）
+//	                   waiting の回のあとは、その回の Base を引き継ぐ（idle のあとに書かれた最終報告を、この回の idle で送る。Issue #206）
+//	idle（回あり）   → 待ちに移る。最終報告が Base から変わっていれば項目を作って送る（回は done）。変わっていなければ、変わるまで待つ
 //	idle（done の回） → 最終報告が Sent から変わったまま、IdleSettle の間 idle が続き、その間に変わらなければ、新しい event_id で送る（stepRewritten）
 //	shell            → 回を捨てる
 //	asking・unknown  → 変えない（質問や一時的な判定不能をはさんでも、同じ回）
@@ -240,14 +241,22 @@ func (n *Notifier) stepRound(snap *pane.Snapshot, p *pane.PaneState) bool {
 	return false
 }
 
-// newRound は working を見て回を始める。前の回が done（件を作った）で、同じパスの最終報告なら、そのとき（Sent）を Base にする。
-// working を最初に見る前に最終報告が書き直されていても、「書き直された」と読むため（Issue #115）。
+// newRound は working を見て回を始める。前の回が同じパスの最終報告を比べる元（Base）を持っていれば、それを引き継ぐ。
+//   - done（件を作った）：そのとき（Sent）。working を最初に見る前に最終報告が書き直されていても、「書き直された」と読むため（Issue #115）。
+//   - waiting（idle になって、最終報告が書かれるのを待っていた）：その回の Base。idle を見てから次の working を見るまでの間に
+//     最終報告が書かれても、今の最終報告で取り直して「書かれていない」と読まないため（Issue #206）。
+//
 // Sent の無い done（#115 より前の台帳）・前の回が無い・パスが違うときは、今の最終報告を Base にする。
 func (n *Notifier) newRound(p *pane.PaneState, prev *entry) *entry {
 	path := n.reportPath(p)
 	base := n.stat(p)
-	if prev != nil && prev.Phase == phaseDone && prev.Sent != nil && prev.BasePath == path {
-		base = *prev.Sent
+	if prev != nil && prev.BasePath == path {
+		switch {
+		case prev.Phase == phaseDone && prev.Sent != nil:
+			base = *prev.Sent
+		case prev.Phase == phaseWaiting:
+			base = prev.Base
+		}
 	}
 	return &entry{Phase: phaseWorking, Base: base, BasePath: path}
 }
