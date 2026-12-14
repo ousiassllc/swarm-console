@@ -18,7 +18,7 @@ func TestLoadProfilesDefault(t *testing.T) {
 		if len(p.Common) != 16 || !strings.Contains(p.Common[14], "{report_path}") || !strings.Contains(p.Common[14], "## 要点") || !strings.Contains(p.Common[14], "- 状態: 完了") || !strings.Contains(p.Common[15], "バックグラウンド") {
 			t.Fatalf("common = %v", p.Common)
 		}
-		if got := len(p.Profiles); got != 4 {
+		if got := len(p.Profiles); got != 5 { // sweep・fix・investigate と、組み込みの merge・pr-batch
 			t.Fatalf("profiles = %v", p.Profiles)
 		}
 		if inv := p.Profiles["investigate"]; inv.Name != "investigate" || len(inv.Rules) != 2 {
@@ -48,7 +48,7 @@ func TestLoadProfilesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 5 ||
+	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 6 ||
 		!reflect.DeepEqual(p.Profiles["docs"], Profile{Name: "docs", Rules: []string{"d {report_path}"}}) {
 		t.Fatalf("%+v", p)
 	}

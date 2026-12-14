@@ -6,44 +6,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
-)
-
-// マージを頼むスキル（profile=merge）。merge-closeout は 1 本の PR、pr-batch は開いている PR をまとめて（Issue #202）。
-const (
-	skillMergeCloseout = "merge-closeout"
-	skillPRBatch       = "pr-batch"
-	skillRefineSweep   = "refine-sweep"
 )
 
 // maxTaskPRs は pr-batch の prs の上限。
 const maxTaskPRs = 20
-
-// investigateSkills は profile=investigate になる skill（これだけ。constraints.md）。
-var investigateSkills = []string{
-	"code-review", "code-review-en", "code-review-git", "code-review-git-en",
-	"doc-drift", "doc-drift-en", "doc-drift-git", "doc-drift-git-en",
-	"spec-audit", "spec-audit-en", "spec-audit-git",
-	"atomic-review", "halt-review", "halt-review-en", "design-review", "design-review-en",
-}
-
-// profileForSkill は skill から profile を決める。未知の skill と pr-merge・merge-chain は invalid_args（勝手に merge にしない）。
-func profileForSkill(skill string) (string, error) {
-	switch {
-	case skill == "issue-sweep" || skill == skillRefineSweep:
-		return profileSweep, nil
-	case skill == "bug-fix-wt":
-		return profileFix, nil
-	case skill == skillMergeCloseout || skill == skillPRBatch:
-		return config.MergeProfile, nil
-	case slices.Contains(investigateSkills, skill):
-		return profileInvestigate, nil
-	}
-	return "", toolkit.InvalidArg("skill")
-}
 
 // rejectMergeOnly は merge-closeout 以外の skill に pr・head・close（空文字以外）・yes（true）、pr-batch 以外の skill に prs が付いていたら invalid_args にする。
 func rejectMergeOnly(a *taskArgs) error {
@@ -69,7 +39,7 @@ func (e *env) buildIssues(a *taskArgs, en *queue.Entry, slash string) error {
 	if err := rejectMergeOnly(a); err != nil {
 		return err
 	}
-	if len(a.Issues) > maxTaskIssues || (len(a.Issues) == 0 && en.Profile != profileInvestigate && en.Skill != skillRefineSweep) {
+	if len(a.Issues) > maxTaskIssues || (len(a.Issues) == 0 && en.Profile != taskskill.ProfileInvestigate && en.Skill != taskskill.RefineSweep) {
 		return toolkit.InvalidArg("issues")
 	}
 	seen := map[int]bool{}

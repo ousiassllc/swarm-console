@@ -2,11 +2,13 @@ package tasktests_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -19,7 +21,7 @@ func queued(t *testing.T, extra string) (command, profile string) {
 	return g["command"].(string), g["profile"].(string)
 }
 
-// pr-batch は profile merge。command は /pr-batch #<pr>… に、comment の先頭に並べた --review・--max-fix（書いた順）と --base <base> が付く。
+// pr-batch は profile pr-batch（Issue #211。複数の PR 向けの条件）。command は /pr-batch #<pr>… に、comment の先頭に並べた --review・--max-fix（書いた順）と --base <base> が付く。
 func TestPRBatchCommand(t *testing.T) {
 	cases := []struct{ name, extra, want string }{
 		{"本文の例", `"prs":[12,7],"base":"main","comment":"--review fix --max-fix 3"`, "/pr-batch #12 #7 --review fix --max-fix 3 --base main"},
@@ -36,8 +38,8 @@ func TestPRBatchCommand(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cmd, profile := queued(t, `"skill":"pr-batch",`+c.extra)
-			if cmd != c.want || profile != "merge" {
-				t.Errorf("command = %q, profile = %q; want %q, merge", cmd, profile, c.want)
+			if cmd != c.want || profile != "pr-batch" {
+				t.Errorf("command = %q, profile = %q; want %q, pr-batch", cmd, profile, c.want)
 			}
 		})
 	}
@@ -47,6 +49,28 @@ func TestPRBatchCommand(t *testing.T) {
 	sent := m["sent"].(string)
 	if !strings.HasPrefix(sent, "/pr-batch #12 #7 --review fix --max-fix 3 --base main\n\n## やること\n") || !strings.HasSuffix(sent, "- --review fix --max-fix 3\n") {
 		t.Errorf("sent = %q", sent)
+	}
+}
+
+// Issue #211: pr-batch の指示文の条件は複数の PR 向け。merge-closeout の指示文（1 本の PR 向けの条件）は今までと同じ。
+func TestPRBatchSentBodyHasMultiPRConditions(t *testing.T) {
+	const oneOnly, multi = "指定された 1 本の PR を `/merge-closeout`", "複数の PR（`#<pr>…`）を `/pr-batch`"
+	e := newEnv(t, allFree())
+	sent := e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[12,7],"base":"main","comment":"--review fix"`))["sent"].(string)
+	want, err := render.Dispatch(render.DispatchInput{
+		Command: "/pr-batch #12 #7 --review fix --base main", Task: "ousiassllc/swarm-console の PR #12 #7 を pr-batch でマージまで進める（ベース main）。",
+		Profile: "pr-batch", ExtraRules: []string{"--review fix"}, Profiles: *e.Deps.Profiles, ReportDir: e.Cfg.ReportDir, Pos: "T1",
+	})
+	if err != nil || sent != want {
+		t.Errorf("sent = %q\nwant %q (err=%v)", sent, want, err)
+	}
+	if !strings.Contains(sent, multi) || strings.Contains(sent, oneOnly) || strings.Contains(sent, "`pr` と `head`") {
+		t.Errorf("pr-batch の条件が複数の PR 向けではない:\n%s", sent)
+	}
+	e = newEnv(t, allFree())
+	sent = e.must(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":175,"head":"`+strings.Repeat("a", 40)+`"`))["sent"].(string)
+	if !strings.Contains(sent, oneOnly) || strings.Contains(sent, multi) {
+		t.Errorf("merge-closeout の条件が変わっている:\n%s", sent)
 	}
 }
 
@@ -167,8 +191,9 @@ func TestDispatchTaskSchemaMentionsNewArgs(t *testing.T) {
 	}
 	var schema struct {
 		Properties map[string]struct {
-			Type        string `json:"type"`
-			Description string `json:"description"`
+			Type        string   `json:"type"`
+			Description string   `json:"description"`
+			Enum        []string `json:"enum"`
 		} `json:"properties"`
 	}
 	if err := json.Unmarshal(raw, &schema); err != nil {
@@ -180,8 +205,8 @@ func TestDispatchTaskSchemaMentionsNewArgs(t *testing.T) {
 		}
 	}
 	for _, skill := range []string{"pr-batch", "refine-sweep"} {
-		if !strings.Contains(schema.Properties["skill"].Description, skill) {
-			t.Errorf("skill の説明に %s がありません: %s", skill, schema.Properties["skill"].Description)
+		if !slices.Contains(schema.Properties["skill"].Enum, skill) { // 受け付ける skill の名前は enum に並ぶ（Issue #212）
+			t.Errorf("skill の enum に %s がありません: %v", skill, schema.Properties["skill"].Enum)
 		}
 	}
 	if !strings.Contains(tool.Description, "pr-batch") && !strings.Contains(schema.Properties["prs"].Description, "pr-batch") {

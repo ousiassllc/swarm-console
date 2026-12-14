@@ -12,6 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/session"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -43,7 +44,7 @@ func (e *env) dispatchTaskTool() toolkit.Tool {
 			"session":    toolkit.SessionProp(),
 			"repo":       toolkit.StrProp("リポジトリ（owner/name）"),
 			"base":       toolkit.StrProp("ベースブランチ（任意。command に --base <base> として付く。merge-closeout には付けない）"),
-			"skill":      toolkit.StrProp("使うスキル。issue-sweep・refine-sweep・bug-fix-wt・merge-closeout・pr-batch・調査系 16 個（code-review・doc-drift・spec-audit・atomic-review・halt-review・design-review の系列）だけ。pr-merge・merge-chain・未知はエラー。issue-sweep・refine-sweep は同じ repo では 1 本ずつ流す（先のスイープが作業中のあいだは順番待ちに残る）"),
+			"skill":      toolkit.EnumProp("使うスキル（受け付ける名前の全部が enum に並ぶ。これ以外は invalid_args）。pr-merge・merge-chain は受け付けない。issue-sweep・refine-sweep は同じ repo では 1 本ずつ流す（先のスイープが作業中のあいだは順番待ちに残る）", taskskill.Names()...),
 			"issues":     map[string]any{"type": "array", "description": "対応する Issue 番号の配列（merge-closeout・pr-batch 以外。issue-sweep・bug-fix-wt は 1 件以上。refine-sweep は省略＝リポジトリ全体）", "items": map[string]any{"type": "integer", "minimum": 1}},
 			"prs":        map[string]any{"type": "array", "description": "PR 番号の配列（pr-batch のとき必須。1〜20 個・重複なし）。pr-batch の command は /pr-batch #<pr>… に、comment の先頭に並べた --review <fix|ai>・--max-fix <N> と base の --base <base> が付く", "items": map[string]any{"type": "integer", "minimum": 1}},
 			"comment":    toolkit.StrProp("そのほかのコメント。そのまま末尾の追加条件（1 行ごとに 1 条件）になる。先頭に並べた値なしのフラグ（--single-pr など。8 個まで）は command にも付く。--base（--base=）はどこに書いても invalid_args（base 引数を使う）。wait の判定には使わない"),

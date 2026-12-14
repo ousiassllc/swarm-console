@@ -13,6 +13,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -20,13 +21,6 @@ import (
 const (
 	defaultTaskModel    = "anthropic/claude-sonnet-5-5"
 	defaultTaskThinking = "high"
-)
-
-// 組み込みの profile 名（profiles.toml の必須の 3 つと、組み込みの merge）。
-const (
-	profileSweep       = "sweep"
-	profileFix         = "fix"
-	profileInvestigate = "investigate"
 )
 
 var (
@@ -83,8 +77,9 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 	if en.Skill, err = toolkit.RequireStr(a.Skill, "skill"); err != nil {
 		return en, err
 	}
-	if en.Profile, err = profileForSkill(en.Skill); err != nil {
-		return en, err
+	var known bool
+	if en.Profile, known = taskskill.Profile(en.Skill); !known {
+		return en, toolkit.InvalidArg("skill")
 	}
 	if _, ok := e.Profiles.Profiles[en.Profile]; !ok {
 		return en, toolkit.InvalidArg("skill")
@@ -104,9 +99,9 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 		return en, err
 	}
 	switch en.Skill {
-	case skillMergeCloseout:
+	case taskskill.MergeCloseout:
 		err = e.buildMerge(a, &en, slash)
-	case skillPRBatch:
+	case taskskill.PRBatch:
 		err = e.buildPRBatch(a, &en, slash)
 	default:
 		err = e.buildIssues(a, &en, slash)

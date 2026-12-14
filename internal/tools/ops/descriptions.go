@@ -26,7 +26,7 @@ const (
 	descDispatchTask = "リポジトリ・スキル・Issue 番号（merge-closeout は PR と head の 40 桁 SHA）・コメントから、profile・command・やること・メモを組み立てて空きペインへ流す（dispatch と同じ送信。git・worktree はサーバーでは扱わない）。" +
 		"空きは shell と idle を区別せず、T1→T2→T3→T4→B1→B2→B3→B4 の順でいちばん若いものを選ぶ。空きが無ければ順番待ち（wait 既定 true。件数・期限の上限なし。ディスクに保存）に入れ、wait: false ならすぐ no_free_pane。" +
 		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、pr-batch は prs（順序なし）、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
-		"skill は issue-sweep・refine-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout・pr-batch→merge。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
+		"skill は issue-sweep・refine-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge、pr-batch→pr-batch（複数の PR 向けの条件）。受け付ける skill の名前の全部は、inputSchema の skill の enum に並ぶ。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
 		"受理したペインのメモの accepted_via は task。" +
 		"issue-sweep・refine-sweep（スイープ系）は、同じ repo のスイープ系が starting・作業中のあいだ流さず順番待ちに残し（queue_list・queue_get の held_by に前の queue_id）、後ろのほかの依頼（スイープ系でない・別の repo）は先に流す。" +
 		"front: true で順番待ちの先頭（waiting の先頭。先頭へ入れた順）に入れる（走っている依頼・starting は追い越さない）。pr-batch は prs で PR を渡し（profile=merge）、plugin_dir で Claude Code の plugin（claude のとき）を渡して起動できる。"

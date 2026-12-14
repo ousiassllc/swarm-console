@@ -123,7 +123,7 @@ erDiagram
     PROFILE ||--o{ RULE : "rules"
 
     PROFILE {
-        string name PK "sweep | fix | investigate | merge（追加可）"
+        string name PK "sweep | fix | investigate | merge | pr-batch（追加可）"
         bool inherit_common "既定 true。false なら共通の条件を付けない"
         array omit_common "共通の条件のうち、この profile では付けない行（文面が完全一致するもの）"
         array rules "共通の条件に足す条件（inherit_common = false ならこれだけ）"
@@ -182,14 +182,27 @@ rules = [
   "リリース・タグ・デプロイを手で起こさない。",
   "マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
 ]
+
+# 複数の PR をまとめてマージする `pr-batch` の profile（Issue #211）。merge と同じ omit_common で、rules は渡された複数の PR 向け。
+# 必須ではない: profiles.toml に [profile.pr-batch] が無ければ、この定義を使う。
+[profile.pr-batch]
+omit_common = ["マージ・Issue の close・デプロイはしない。", "CI が緑になったら止める。"]
+rules = [
+  "このペインの仕事は、command に並べた複数の PR（`#<pr>…`）を `/pr-batch` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。",
+  "対象は command に並べた PR だけ。並べていない PR には触らない。",
+  "競合がある（CLEAN でない）・必須の CI が pass でない PR は、マージせず理由を報告する。そのあと残りの PR をどう進めるかは `/pr-batch` の手順に従う。",
+  "`--delete-branch` は付けない。リモートブランチは消さない。リリース・タグ・デプロイを手で起こさない。",
+  "Issue は close しない。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
+  "マージの後は、PR ごとにマージコミットの SHA・親・main の CI の結果を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
+]
 ```
 
-組み込みの初期値の正本は `internal/config/profiles.default.toml` の 1 つだけ（`[profile.merge]` もここ。コード側に文面を重複して持たない）。
+組み込みの初期値の正本は `internal/config/profiles.default.toml` の 1 つだけ（`[profile.merge]`・`[profile.pr-batch]` もここ。コード側に文面を重複して持たない）。
 
 | 検証 | 内容 |
 |------|------|
-| 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可）。`merge` は必須にしない（Issue #175） |
-| `merge` | `profiles.toml` に `[profile.merge]` が無ければ、組み込みの `merge`（上記の初期値）を使う。書いてあればそれを使う（組み込みで上書きしない） |
+| 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可）。`merge`・`pr-batch` は必須にしない（Issue #175・#211） |
+| `merge`・`pr-batch` | `profiles.toml` に `[profile.merge]`（`[profile.pr-batch]`）が無ければ、組み込みの `merge`（`pr-batch`）（上記の初期値）を使う。書いてあればそれを使う（組み込みで上書きしない。`merge` を書き換えても `pr-batch` には効かない） |
 | 規則 | 各 `rules` は空でない 1 行の文字列（改行不可）。プレースホルダーは `{report_path}` だけ。他の `{...}` は起動時エラー |
 | `inherit_common` | 任意の bool（既定 `true`）。`true` を省略した今までの `profiles.toml` はそのまま動く。bool 以外（文字列・数値）・綴り違いなどの未知のキーは起動時エラー。`common` には書けない（未知のキー） |
 | `omit_common` | 任意の文字列の配列。共通の条件と文面が完全に一致する行を、その profile では付けない（順は変えない）。一致する行が無ければ何もしない（共通を書き換えた `profiles.toml` でも組み込みの `merge` が起動できる）。各行は `rules` と同じ規則（空でない 1 行）。`inherit_common = false` の profile では意味が無いので起動時エラー。組み込みの `merge` の文面が組み込みの共通と一致することは `profiles_test.go` で固定する（Issue #208） |

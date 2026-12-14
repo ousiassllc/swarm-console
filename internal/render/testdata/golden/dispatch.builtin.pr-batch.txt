@@ -1,0 +1,27 @@
+/pr-batch #12 #7 --review fix --base main
+
+## やること
+ousiassllc/swarm-console の PR #12 #7 を pr-batch でマージまで進める（ベース main）。
+
+## 条件
+- コミットは必ず `git commit -s` で行う（cherry-pick も `-s`）。マージは `git merge --signoff`。
+- force push・rebase・amend・squash・reset・`--no-verify` はしない。フックが落ちたら止めて報告する。
+- リモートブランチは作業用でも消さない（削除はローカルだけ）。
+- トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。
+- オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。
+- pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める。
+- push は `git push origin HEAD:refs/heads/<ブランチ>` で行う。
+- `core.hooksPath` を上書きしない。
+- CI・ジョブの再実行をしない。落ちたら直すか、止めて報告する。
+- テストを消す・skip する・期待値を緩めるだけで進めない。
+- テスト用の HOME やプロセスを立てたら、止める前に `/proc/<pid>/environ` の HOME を確かめ、PID を指定して止める。
+- 調べるための workflow を push しない・動かさない。
+- 最終報告を /tmp/swarm-console/reports/B4.md にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。
+- 「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。
+- このペインの仕事は、command に並べた複数の PR（`#<pr>…`）を `/pr-batch` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。
+- 対象は command に並べた PR だけ。並べていない PR には触らない。
+- 競合がある（CLEAN でない）・必須の CI が pass でない PR は、マージせず理由を報告する。そのあと残りの PR をどう進めるかは `/pr-batch` の手順に従う。
+- `--delete-branch` は付けない。リモートブランチは消さない。リリース・タグ・デプロイを手で起こさない。
+- Issue は close しない。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。
+- マージの後は、PR ごとにマージコミットの SHA・親・main の CI の結果を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。
+- --review fix

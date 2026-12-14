@@ -25,6 +25,9 @@ const reportPathPlaceholder = "{report_path}"
 // MergeProfile はマージを頼む組み込みの profile 名（Issue #175）。必須ではなく、設定に無ければ組み込みの定義を使う。
 const MergeProfile = "merge"
 
+// PRBatchProfile は複数の PR をまとめてマージする pr-batch の組み込みの profile 名（Issue #211）。MergeProfile と同じく必須ではない。
+const PRBatchProfile = "pr-batch"
+
 type rawRules struct {
 	Rules []string `toml:"rules"`
 }
@@ -45,7 +48,7 @@ type rawProfiles struct {
 // 検証（ER §6）: common と sweep・fix・investigate が必須。各 rules は空でない 1 行。
 // プレースホルダーは {report_path} だけ。他の {...} はエラー。未知のキーも拒否。
 // inherit_common（bool、既定 true）が false の profile は、rules に秘密と最終報告の条件が必要（checkStandalone）。
-// merge は必須ではなく、設定に無ければ組み込みの定義（profiles.default.toml）を足す。
+// 組み込みの merge・pr-batch は必須ではなく、設定に無ければ初期値（profiles.default.toml）の定義を足す（初期値に書いた profile のうち、設定に無いもの）。
 func LoadProfiles(path string) (*Profiles, error) {
 	data := defaultProfilesTOML
 	if path != "" {
@@ -91,12 +94,17 @@ func buildProfiles(raw *rawProfiles) (*Profiles, error) {
 		}
 		out.Profiles[name] = p
 	}
-	if _, ok := out.Profiles[MergeProfile]; !ok {
-		p, err := builtinMerge()
-		if err != nil {
-			return nil, err
+	var def rawProfiles // 設定に無い組み込みの profile（merge・pr-batch）を、初期値から足す
+	err := decodeStrict(defaultProfilesTOML, &def)
+	if err != nil {
+		return nil, fmt.Errorf("組み込みの profiles.default.toml を読めません: %w", err)
+	}
+	for name, r := range def.Profile {
+		if _, ok := out.Profiles[name]; !ok {
+			if out.Profiles[name], err = buildProfile(name, r); err != nil {
+				return nil, err
+			}
 		}
-		out.Profiles[MergeProfile] = p
 	}
 	return out, nil
 }
@@ -119,19 +127,6 @@ func buildProfile(name string, r rawProfile) (Profile, error) {
 		}
 	}
 	return p, nil
-}
-
-// builtinMerge は組み込みの merge profile。profiles.default.toml の [profile.merge] が唯一の定義（Go 側に文面を重複して持たない）。
-func builtinMerge() (Profile, error) {
-	var raw rawProfiles
-	if err := decodeStrict(defaultProfilesTOML, &raw); err != nil {
-		return Profile{}, fmt.Errorf("組み込みの profiles.default.toml を読めません: %w", err)
-	}
-	r, ok := raw.Profile[MergeProfile]
-	if !ok {
-		return Profile{}, errors.New("組み込みの profiles.default.toml に [profile.merge] がありません")
-	}
-	return buildProfile(MergeProfile, r)
 }
 
 // 共通の条件を付けない profile（inherit_common = false）が rules に必ず持つ条件の判定基準（Issue #175 決定事項 2・Issue #176）。
