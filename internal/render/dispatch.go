@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -27,8 +28,26 @@ const followUpHeading = "## 追加の指示（いまの作業への追記。条�
 
 const reportPathVar = "{report_path}"
 
+// commonRules は prof に付く共通の条件。inherit_common = false なら付けず、omit_common に文面が完全一致する行は外す（順は変えない）。
+func commonRules(common []string, prof config.Profile) []string {
+	if prof.NoCommon {
+		return nil
+	}
+	if len(prof.OmitCommon) == 0 {
+		return common
+	}
+	kept := make([]string, 0, len(common))
+	for _, r := range common {
+		if !slices.Contains(prof.OmitCommon, r) {
+			kept = append(kept, r)
+		}
+	}
+	return kept
+}
+
 // Dispatch は指示文を組み立てる。見出しと profiles.toml の条件文以外の文は足さない。
 // 条件は共通 → profile → extra_rules の順。profile が inherit_common = false なら共通を付けず、profile → extra_rules の順。
+// profile の omit_common に完全一致する共通の行は外す（merge の「マージ・Issue の close・デプロイはしない。」。Issue #208）。
 // 未知の Profile は apperr.InvalidArgs（details.field = "profile"）。
 // {report_path} は条件（共通・プロファイル・extra_rules）の中だけ実パスに置換する。
 func Dispatch(in DispatchInput) (string, error) {
@@ -46,10 +65,7 @@ func Dispatch(in DispatchInput) (string, error) {
 	}
 	b.WriteString(heading + "\n" + in.Task + "\n\n## 条件\n")
 	path := pane.ReportPath(in.ReportDir, in.Pos)
-	groups := [][]string{in.Profiles.Common, prof.Rules, in.ExtraRules}
-	if prof.NoCommon {
-		groups = groups[1:] // inherit_common = false（merge など）は共通の条件を付けない。profile の条件 → extra_rules の順
-	}
+	groups := [][]string{commonRules(in.Profiles.Common, prof), prof.Rules, in.ExtraRules}
 	for _, group := range groups {
 		for _, r := range group {
 			b.WriteString("- " + strings.ReplaceAll(r, reportPathVar, path) + "\n")

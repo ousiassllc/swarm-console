@@ -201,12 +201,15 @@ func testProfiles() config.Profiles {
 			"sweep":       {Name: "sweep", Rules: []string{"`--single-pr` で PR は 1 本まで。PR を出して CI が緑になったら止まる"}},
 			"fix":         {Name: "fix", Rules: []string{"PR は 1 本まで。バグの再現確認と回帰テストを含める。PR を出して CI が緑になったら止まる"}},
 			"investigate": {Name: "investigate", Rules: []string{"調査だけを行い、ファイルの変更・コミット・push・PR 作成はしない。分かったこと・根拠・残りの判断を報告する"}},
-			// merge は共通の条件を付けない（inherit_common = false）。
-			"merge": {Name: "merge", NoCommon: true, Rules: []string{
+			// merge は共通の条件を付け、共通の「マージしない」だけ外す（omit_common。Issue #208）。
+			"merge": {Name: "merge", OmitCommon: []string{"マージ・Issue の close・デプロイはしない"}, Rules: []string{
 				"このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること",
-				"close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない",
-				"トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない",
-				"最終報告を `{report_path}` にも書く。先頭に「## 要点」ブロック（キーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」）を置く",
+				"`--close` に無い Issue は close しない。引数が無ければ 1 件も close しない",
+			}},
+			// solo は共通の条件を付けない（inherit_common = false）。
+			"solo": {Name: "solo", NoCommon: true, Rules: []string{
+				"この条件だけを付ける",
+				"報告先は `{report_path}`",
 			}},
 		},
 	}

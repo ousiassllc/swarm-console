@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -32,6 +33,7 @@ type rawRules struct {
 type rawProfile struct {
 	Rules         []string `toml:"rules"`
 	InheritCommon *bool    `toml:"inherit_common"`
+	OmitCommon    []string `toml:"omit_common"`
 }
 
 type rawProfiles struct {
@@ -104,7 +106,13 @@ func buildProfile(name string, r rawProfile) (Profile, error) {
 	if err := checkRules(where, r.Rules); err != nil {
 		return Profile{}, err
 	}
-	p := Profile{Name: name, Rules: append([]string{}, r.Rules...), NoCommon: r.InheritCommon != nil && !*r.InheritCommon}
+	if err := checkRules(where+".omit_common", r.OmitCommon); err != nil {
+		return Profile{}, err
+	}
+	p := Profile{Name: name, Rules: append([]string{}, r.Rules...), NoCommon: r.InheritCommon != nil && !*r.InheritCommon, OmitCommon: slices.Clone(r.OmitCommon)}
+	if p.NoCommon && len(p.OmitCommon) > 0 {
+		return Profile{}, fmt.Errorf("%s は inherit_common = false なので omit_common は使えません（共通の条件を付けない profile で外す行はありません）", where)
+	}
 	if p.NoCommon {
 		if err := checkStandalone(where, p.Rules); err != nil {
 			return Profile{}, err

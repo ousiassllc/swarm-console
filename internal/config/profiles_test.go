@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestLoadProfilesDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", path, err)
 		}
-		if len(p.Common) != 9 || !strings.Contains(p.Common[7], "{report_path}") || !strings.Contains(p.Common[7], "## 要点") || !strings.Contains(p.Common[7], "- 状態: 完了") || !strings.Contains(p.Common[8], "バックグラウンド") {
+		if len(p.Common) != 16 || !strings.Contains(p.Common[14], "{report_path}") || !strings.Contains(p.Common[14], "## 要点") || !strings.Contains(p.Common[14], "- 状態: 完了") || !strings.Contains(p.Common[15], "バックグラウンド") {
 			t.Fatalf("common = %v", p.Common)
 		}
 		if got := len(p.Profiles); got != 4 {
@@ -108,6 +109,9 @@ func TestLoadProfilesUnreadable(t *testing.T) {
 	}
 }
 
+// 共通の「マージ・Issue の close・デプロイはしない。」。merge だけが omit_common で外す（Issue #208）。
+const mergeForbiddenRule = "マージ・Issue の close・デプロイはしない。"
+
 // 秘密と最終報告の条件（inherit_common = false の profile に必須。固定の判定基準は profiles.go の secretRuleWords・reportRuleWords）。
 const (
 	secretRule = "秘密を書かない。" //nolint:gosec // G101 の誤検知（条件の文面）
@@ -123,7 +127,8 @@ func writeProfiles(t *testing.T, body string) string {
 	return path
 }
 
-// 組み込みの merge profile（Issue #175）: inherit_common = false で、文面は Issue の 8 行と、最終報告・ジョブの 2 行（Issue #176・#180）。profiles.default.toml が唯一の定義。
+// 組み込みの merge profile（Issue #175・#208）: 共通の条件を付け（inherit_common 既定）、共通の「マージ・Issue の close・デプロイはしない。」だけ omit_common で外す。
+// 秘密・最終報告・ジョブの行は共通から来るので merge の rules には複製しない。profiles.default.toml が唯一の定義。
 func TestLoadProfilesBuiltinMerge(t *testing.T) {
 	for name, path := range map[string]string{
 		"既定":              "",
@@ -135,8 +140,14 @@ func TestLoadProfilesBuiltinMerge(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		m, ok := p.Profiles[MergeProfile]
-		if !ok || m.Name != "merge" || !m.NoCommon || len(m.Rules) != 10 {
+		if !ok || m.Name != "merge" || m.NoCommon || len(m.Rules) != 7 {
 			t.Fatalf("%s: merge = %+v", name, m)
+		}
+		if !reflect.DeepEqual(m.OmitCommon, []string{mergeForbiddenRule}) {
+			t.Errorf("%s: omit_common = %q", name, m.OmitCommon)
+		}
+		if name == "既定" && !slices.Contains(p.Common, mergeForbiddenRule) {
+			t.Errorf("%s: omit_common の文面が共通の条件と一致しない（merge に「マージしない」が戻る）: %q", name, p.Common)
 		}
 		if !strings.HasPrefix(m.Rules[0], "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。") {
 			t.Errorf("%s: rules[0] = %q", name, m.Rules[0])
@@ -146,13 +157,37 @@ func TestLoadProfilesBuiltinMerge(t *testing.T) {
 				t.Errorf("%s: 共通の「マージしない」が入っている: %q", name, r)
 			}
 		}
-		report, last := m.Rules[len(m.Rules)-2], m.Rules[len(m.Rules)-1]
-		if !strings.Contains(report, "{report_path}") || !strings.Contains(report, "## 要点") || !strings.Contains(report, "マージ SHA と親") || !strings.Contains(report, "- 状態: 完了") {
-			t.Errorf("%s: 最終報告の rule = %q", name, report)
+		for _, r := range m.Rules {
+			if strings.Contains(r, "{report_path}") || strings.Contains(r, "バックグラウンドのジョブ") || strings.Contains(r, "秘密") {
+				t.Errorf("%s: 共通と重複する rule が merge に残っている: %q", name, r)
+			}
 		}
-		if !strings.Contains(last, "バックグラウンドのジョブ") { // 共通の条件 9 と同じ文（Issue #180）
-			t.Errorf("%s: 最後の rule = %q", name, last)
+		if !strings.Contains(m.Rules[2], "head が指定された SHA と一致しない") || !strings.Contains(m.Rules[2], "競合") || !strings.Contains(m.Rules[2], "必須の CI が pass でない") {
+			t.Errorf("%s: 止まる条件の rule = %q", name, m.Rules[2])
 		}
+		if !strings.HasPrefix(m.Rules[4], "`--close` に無い Issue は close しない。") {
+			t.Errorf("%s: close の rule = %q", name, m.Rules[4])
+		}
+	}
+}
+
+// omit_common は inherit_common = false の profile では意味が無いのでエラー。omit_common の各行も空でない 1 行。
+func TestLoadProfilesOmitCommonValidation(t *testing.T) {
+	for name, extra := range map[string]string{
+		"NoCommon と併用": "[profile.a]\ninherit_common = false\nomit_common = [\"x\"]\nrules=[\"" + secretRule + "\", \"" + reportRule + "\"]\n",
+		"空の行":          "[profile.a]\nomit_common = [\" \"]\nrules=[\"a\"]\n",
+		"配列でない":        "[profile.a]\nomit_common = \"x\"\nrules=[\"a\"]\n",
+	} {
+		if _, err := LoadProfiles(writeProfiles(t, profilesBody(`"x"`, extra))); err == nil {
+			t.Errorf("%s: エラーのはず", name)
+		}
+	}
+	p, err := LoadProfiles(writeProfiles(t, profilesBody(`"x", "y"`, "[profile.a]\nomit_common = [\"y\", \"無い行\"]\nrules=[\"a\"]\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := p.Profiles["a"]; a.NoCommon || !reflect.DeepEqual(a.OmitCommon, []string{"y", "無い行"}) {
+		t.Errorf("a = %+v", a)
 	}
 }
 
@@ -176,7 +211,7 @@ func TestLoadProfilesInheritCommon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]bool{"a": false, "b": false, "c": true, "sweep": false, "fix": false, "investigate": false, "merge": true} {
+	for name, want := range map[string]bool{"a": false, "b": false, "c": true, "sweep": false, "fix": false, "investigate": false, "merge": false} {
 		if got := p.Profiles[name].NoCommon; got != want {
 			t.Errorf("%s.NoCommon = %v, want %v", name, got, want)
 		}
@@ -193,10 +228,17 @@ func TestLoadProfilesDefaultTextUnchangedExceptReport(t *testing.T) {
 		"コミットは必ず `git commit -s` で行う（cherry-pick も `-s`）。マージは `git merge --signoff`。",
 		"force push・rebase・amend・squash・reset・`--no-verify` はしない。フックが落ちたら止めて報告する。",
 		"リモートブランチは作業用でも消さない（削除はローカルだけ）。",
-		"マージ・Issue の close・デプロイはしない。",
+		mergeForbiddenRule,
 		"トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
 		"オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
 		"CI が緑になったら止める。",
+		"pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める。",
+		"push は `git push origin HEAD:refs/heads/<ブランチ>` で行う。",
+		"`core.hooksPath` を上書きしない。",
+		"CI・ジョブの再実行をしない。落ちたら直すか、止めて報告する。",
+		"テストを消す・skip する・期待値を緩めるだけで進めない。",
+		"テスト用の HOME やプロセスを立てたら、止める前に `/proc/<pid>/environ` の HOME を確かめ、PID を指定して止める。",
+		"調べるための workflow を push しない・動かさない。",
 		"最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
 		"「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。",
 	}
