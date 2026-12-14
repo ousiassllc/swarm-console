@@ -134,7 +134,7 @@ func TestDispatchTaskGoldenMatchesDispatch(t *testing.T) {
 	}
 }
 
-func TestMergeCloseoutCommandAndNoCommonRules(t *testing.T) {
+func TestMergeCloseoutCommandAndOmitCommonRules(t *testing.T) {
 	prof, err := config.LoadProfiles("")
 	if err != nil {
 		t.Fatal(err)
@@ -154,9 +154,11 @@ func TestMergeCloseoutCommandAndNoCommonRules(t *testing.T) {
 		if got := strings.SplitN(sent, "\n", 2)[0]; got != c.command {
 			t.Errorf("command = %q, want %q", got, c.command)
 		}
+		merge := prof.Profiles["merge"]
 		for _, common := range prof.Common {
-			if !slices.Contains(prof.Profiles["merge"].Rules, common) && strings.Contains(sent, "- "+common+"\n") {
-				t.Errorf("merge に共通の条件が入っています: %q", common)
+			has := strings.Contains(sent, "- "+strings.ReplaceAll(common, "{report_path}", e.Cfg.ReportDir+"/T1.md")+"\n")
+			if omitted := slices.Contains(merge.OmitCommon, common); has == omitted {
+				t.Errorf("merge の共通の条件 %q: 付いている = %v, 外す対象 = %v", common, has, omitted)
 			}
 		}
 		for _, r := range prof.Profiles["merge"].Rules {
@@ -206,7 +208,7 @@ func TestMergeCloseoutValidation(t *testing.T) {
 	if e.ops.total() != 0 || len(e.list(t)) != 0 {
 		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
 	}
-	// close の省略と空文字は close しない: --close が command に出ない（TestMergeCloseoutCommandAndNoCommonRules の 1・4 件目）。
+	// close の省略と空文字は close しない: --close が command に出ない（TestMergeCloseoutCommandAndOmitCommonRules の 1・4 件目）。
 }
 
 // merge 以外の skill に merge 用の引数を付けるとエラー（空の close と false の yes は付けていないのと同じ）。

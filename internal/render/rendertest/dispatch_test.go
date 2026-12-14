@@ -2,6 +2,7 @@ package rendertest
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,7 +134,8 @@ func TestDispatchFollowUpDiffersOnlyInHeading(t *testing.T) {
 }
 
 // 組み込みの profiles.default.toml（実際の文面）で組み立てた指示文。共通条件 8（Issue #176）以外の sweep・fix・investigate の文面は
-// 変わらないことを、ゴールデンで固定する。merge は共通の条件を付けず、組み込みの 10 行だけが「## 条件」に入る（Issue #175）。
+// 変わらないことを、ゴールデンで固定する。merge は共通の条件から「マージ・Issue の close・デプロイはしない。」だけ外し、
+// そのあとに merge の条件 7 行が続く（Issue #175・#208）。
 func TestDispatchBuiltinProfilesGolden(t *testing.T) {
 	profiles, err := config.LoadProfiles("")
 	if err != nil {
@@ -153,27 +155,130 @@ func TestDispatchBuiltinProfilesGolden(t *testing.T) {
 	}
 }
 
+// conditionsOf は指示文の「## 条件」の各行（先頭の「- 」付き）。
+func conditionsOf(t *testing.T, sent string) []string {
+	t.Helper()
+	_, after, ok := strings.Cut(sent, "## 条件\n")
+	if !ok {
+		t.Fatalf("条件が無い:\n%s", sent)
+	}
+	return strings.Split(strings.TrimSuffix(after, "\n"), "\n")
+}
+
 // Issue #175: inherit_common = false の profile は共通の条件を付けず、profile の条件 → extra_rules の順。
 // 共通の条件を付ける profile と、条件の本数・順序がはっきり違う。
 func TestDispatchNoCommonOmitsCommonRules(t *testing.T) {
+	profiles := testProfiles()
+	solo, err := render.Dispatch(render.DispatchInput{Task: "T", Profile: "solo", ExtraRules: []string{"E"}, Profiles: profiles, ReportDir: "/r", Pos: "T1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"- この条件だけを付ける", "- 報告先は `/r/T1.md`", "- E"}
+	if got := conditionsOf(t, solo); !slices.Equal(got, want) {
+		t.Errorf("条件 = %q, want %q", got, want)
+	}
+}
+
+// Issue #208: merge は共通の条件から omit_common に完全一致する行だけ外し、順は変えない（共通 → merge の条件 → extra_rules）。
+func TestDispatchOmitCommonDropsOnlyMatchingRule(t *testing.T) {
 	profiles := testProfiles()
 	merge, err := render.Dispatch(render.DispatchInput{Task: "T", Profile: "merge", ExtraRules: []string{"E"}, Profiles: profiles, ReportDir: "/r", Pos: "T1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, common := range profiles.Common {
-		if strings.Contains(merge, "- "+strings.ReplaceAll(common, "{report_path}", "/r/T1.md")) {
-			t.Errorf("merge に共通の条件が入っています: %q", common)
+	var want []string
+	for _, c := range profiles.Common {
+		if c != "マージ・Issue の close・デプロイはしない" {
+			want = append(want, "- "+strings.ReplaceAll(c, "{report_path}", "/r/T1.md"))
 		}
 	}
-	if strings.Contains(merge, "マージ・Issue の close・デプロイはしない") {
-		t.Error("merge に共通の「マージしない」が入っています")
+	for _, r := range profiles.Profiles["merge"].Rules {
+		want = append(want, "- "+r)
 	}
-	conds := strings.Split(strings.TrimSuffix(strings.SplitN(merge, "## 条件\n", 2)[1], "\n"), "\n")
-	if len(conds) != len(profiles.Profiles["merge"].Rules)+1 || conds[len(conds)-1] != "- E" || !strings.HasPrefix(conds[0], "- このペインの仕事は") {
-		t.Errorf("条件の順序・本数: %q", conds)
+	want = append(want, "- E")
+	if got := conditionsOf(t, merge); !slices.Equal(got, want) {
+		t.Errorf("条件 = %q\nwant %q", got, want)
 	}
-	if strings.Contains(merge, "{report_path}") {
-		t.Error("置換漏れ")
+	if len(want) != len(profiles.Common)-1+len(profiles.Profiles["merge"].Rules)+1 {
+		t.Fatalf("外れたのが 1 行ではない: %d", len(want))
+	}
+	// 同じ共通の条件でも、omit_common の無い profile には外れない。
+	fix, err := render.Dispatch(render.DispatchInput{Task: "T", Profile: "fix", Profiles: profiles, ReportDir: "/r", Pos: "T1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fix, "- マージ・Issue の close・デプロイはしない\n") {
+		t.Errorf("fix に共通の「マージしない」が無い:\n%s", fix)
+	}
+}
+
+// Issue #208: 組み込みの profiles.default.toml で合成した指示文の「## 条件」。
+// 共通 16 行のうち、新しい 7 行（決まり）は全 profile に付く。「マージ・Issue の close・デプロイはしない。」「CI が緑になったら止める。」は merge だけに付かず、
+// merge には代わりに「head 不一致・競合・必須 CI が pass でなければ止まる」「--close に無い Issue は close しない」が付く。
+func TestDispatchBuiltinCompositionPerProfile(t *testing.T) {
+	profiles, err := config.LoadProfiles("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newCommon := []string{
+		"pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める。",
+		"push は `git push origin HEAD:refs/heads/<ブランチ>` で行う。",
+		"`core.hooksPath` を上書きしない。",
+		"CI・ジョブの再実行をしない。落ちたら直すか、止めて報告する。",
+		"テストを消す・skip する・期待値を緩めるだけで進めない。",
+		"テスト用の HOME やプロセスを立てたら、止める前に `/proc/<pid>/environ` の HOME を確かめ、PID を指定して止める。",
+		"調べるための workflow を push しない・動かさない。",
+	}
+	const forbidden = "マージ・Issue の close・デプロイはしない。"
+	const stopAtGreen = "CI が緑になったら止める。" // merge はマージ後に main の CI を待って報告するので外す
+	mergeStops := []string{"head が指定された SHA と一致しない", "競合", "必須の CI が pass でない", "`--close` に無い Issue は close しない。"}
+	path := pane.ReportPath("/r", "T1")
+	for _, profile := range []string{"sweep", "fix", "investigate", "merge"} {
+		sent, err := render.Dispatch(render.DispatchInput{Task: "T", Profile: profile, Profiles: *profiles, ReportDir: "/r", Pos: "T1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conds := conditionsOf(t, sent)
+		for _, r := range newCommon {
+			if !slices.Contains(conds, "- "+r) {
+				t.Errorf("%s: 共通の決まりが付いていない: %q", profile, r)
+			}
+		}
+		if got := slices.Contains(conds, "- "+forbidden); got == (profile == "merge") {
+			t.Errorf("%s: 「マージしない」が付いている = %v", profile, got)
+		}
+		if got := slices.Contains(conds, "- "+stopAtGreen); got == (profile == "merge") {
+			t.Errorf("%s: 「CI が緑になったら止める」が付いている = %v", profile, got)
+		}
+		var want []string
+		for _, c := range profiles.Common {
+			if profile == "merge" && (c == forbidden || c == stopAtGreen) {
+				continue
+			}
+			want = append(want, "- "+strings.ReplaceAll(c, "{report_path}", path))
+		}
+		for _, r := range profiles.Profiles[profile].Rules {
+			want = append(want, "- "+r)
+		}
+		if !slices.Equal(conds, want) {
+			t.Errorf("%s: 条件 = %q\nwant %q", profile, conds, want)
+		}
+		if profile == "merge" {
+			if len(conds) != 14+7 {
+				t.Errorf("merge の条件は 21 行（共通 14 + merge 7）のはず: %d", len(conds))
+			}
+			for _, w := range mergeStops {
+				if !strings.Contains(sent, w) {
+					t.Errorf("merge に %q が付いていない", w)
+				}
+			}
+		} else if len(conds) != 16+len(profiles.Profiles[profile].Rules) {
+			t.Errorf("%s: 条件の本数 = %d", profile, len(conds))
+		}
+		for _, w := range mergeStops[:3] {
+			if profile != "merge" && strings.Contains(sent, w) {
+				t.Errorf("%s に merge の条件 %q が付いている", profile, w)
+			}
+		}
 	}
 }

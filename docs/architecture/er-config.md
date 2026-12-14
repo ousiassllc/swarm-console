@@ -125,6 +125,7 @@ erDiagram
     PROFILE {
         string name PK "sweep | fix | investigate | merge（追加可）"
         bool inherit_common "既定 true。false なら共通の条件を付けない"
+        array omit_common "共通の条件のうち、この profile では付けない行（文面が完全一致するもの）"
         array rules "共通の条件に足す条件（inherit_common = false ならこれだけ）"
     }
     RULE {
@@ -132,7 +133,7 @@ erDiagram
     }
 ```
 
-初期値（正本 `internal/config/profiles.default.toml` と同じ。共通の条件の最後の 2 つは Issue #180 の状態行とジョブの条件）：
+初期値（正本 `internal/config/profiles.default.toml` と同じ。共通の条件の 8〜14 番目は Issue #208 の決まり、最後の 2 つは Issue #180 の状態行とジョブの条件）：
 
 ```toml
 [common]
@@ -144,6 +145,13 @@ rules = [
   "トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
   "オーナーの checkout と `~/dotfiles` には触らず、worktree で作業する。",
   "CI が緑になったら止める。",
+  "pkill・killall などパターンでプロセスを止めない。止めるのは自分で起動したものだけで、PID を指定して止める。",
+  "push は `git push origin HEAD:refs/heads/<ブランチ>` で行う。",
+  "`core.hooksPath` を上書きしない。",
+  "CI・ジョブの再実行をしない。落ちたら直すか、止めて報告する。",
+  "テストを消す・skip する・期待値を緩めるだけで進めない。",
+  "テスト用の HOME やプロセスを立てたら、止める前に `/proc/<pid>/environ` の HOME を確かめ、PID を指定して止める。",
+  "調べるための workflow を push しない・動かさない。",
   "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
   "「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。",
 ]
@@ -160,22 +168,19 @@ rules = [
   "分かったこと・根拠・残りの判断を報告する。",
 ]
 
-# マージだけを頼む profile（Issue #175）。共通の条件を付けず（inherit_common = false）、この条件だけを付ける。
+# マージだけを頼む profile（Issue #175・#208）。共通の条件を付け、共通の「マージ・Issue の close・デプロイはしない。」と「CI が緑になったら止める。」だけ omit_common で外す。
+# omit_common は共通の条件と文面が完全に一致する行を外す（一致しない行は何もしない。組み込みの文面の一致はテストで固定）。
 # 必須ではない: profiles.toml に [profile.merge] が無ければ、この定義を使う。
-# inherit_common = false の profile は、秘密を書かない条件と、最終報告（{report_path} と「## 要点」ブロック）の条件が必要（無ければ起動しない）。
 [profile.merge]
-inherit_common = false
+omit_common = ["マージ・Issue の close・デプロイはしない。", "CI が緑になったら止める。"]
 rules = [
   "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。",
   "`pr` と `head`（40 桁の完全 SHA）は必須。短い SHA は受け付けない。",
-  "マージする前に、PR の head が指定された SHA と一致し、CI が緑で、マージ可能（CLEAN）なことを確かめる。1 つでも違えばマージせず、理由を報告して止まる。",
+  "PR の head が指定された SHA と一致しない・競合がある（CLEAN でない）・必須の CI が pass でないときは、マージせず理由を報告して止まる。",
   "`--delete-branch` は付けない。リモートブランチは消さない。",
-  "close 引数に書いた番号以外の Issue は close しない。引数が無ければ 1 件も close しない。それ以外を閉じようとしたら、何も続けず止まって報告する。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
+  "`--close` に無い Issue は close しない。引数が無ければ 1 件も close しない。それ以外を閉じようとしたら、何も続けず止まって報告する。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
   "リリース・タグ・デプロイを手で起こさない。",
   "マージの後は、マージコミットの SHA・親・main の CI の結果・close した Issue を調べて報告する。それを理由に、頼まれていない操作（追加の close・修正・追加の PR など）はしない。",
-  "トークン・パスワードなどの秘密をコード・ログ・PR・Issue に書かない。",
-  "最終報告を {report_path} にも書く。先頭に「## 要点」ブロック（最初の項目は状態行で、`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか 1 つをそのまま書く。続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」。無いときは「なし」）を置き、「結果」には PR・head・CI を書く。マージしたなら、同じ「結果」にマージ SHA と親も書く。",
-  "「状態: 完了」と書く前に、自分で始めたバックグラウンドのジョブ・サービスをすべて終わらせる（終わらせられないなら「状態: 判断待ち」にする）。",
 ]
 ```
 
@@ -187,10 +192,11 @@ rules = [
 | `merge` | `profiles.toml` に `[profile.merge]` が無ければ、組み込みの `merge`（上記の初期値）を使う。書いてあればそれを使う（組み込みで上書きしない） |
 | 規則 | 各 `rules` は空でない 1 行の文字列（改行不可）。プレースホルダーは `{report_path}` だけ。他の `{...}` は起動時エラー |
 | `inherit_common` | 任意の bool（既定 `true`）。`true` を省略した今までの `profiles.toml` はそのまま動く。bool 以外（文字列・数値）・綴り違いなどの未知のキーは起動時エラー。`common` には書けない（未知のキー） |
-| 必須条件 | `inherit_common = false` の profile（`merge` を含む）は、`rules` に次の 2 つの条件が無ければ起動時エラー（警告ではない。FR-DIS-3） |
+| `omit_common` | 任意の文字列の配列。共通の条件と文面が完全に一致する行を、その profile では付けない（順は変えない）。一致する行が無ければ何もしない（共通を書き換えた `profiles.toml` でも組み込みの `merge` が起動できる）。各行は `rules` と同じ規則（空でない 1 行）。`inherit_common = false` の profile では意味が無いので起動時エラー。組み込みの `merge` の文面が組み込みの共通と一致することは `profiles_test.go` で固定する（Issue #208） |
+| 必須条件 | `inherit_common = false` の profile は、`rules` に次の 2 つの条件が無ければ起動時エラー（警告ではない。FR-DIS-3） |
 | 不在 | ファイルが無ければ、上記の初期値を組み込みで使う |
 
-`inherit_common = false` の必須条件の判定基準（固定の部分一致。組み込みの `merge` の文面と同じ語を使う。`internal/config/profiles.go`）：
+`inherit_common = false` の必須条件の判定基準（固定の部分一致。組み込みの文面と同じ語を使う。`internal/config/profiles.go`）：
 
 | 条件 | 判定（`rules` のうち 1 つの rule が、次の語をすべて含む） |
 |------|------------------------------------------------------|

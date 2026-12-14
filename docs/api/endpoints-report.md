@@ -122,7 +122,7 @@
 | `title` | string | `shell` のとき必須 | `pane_start` と同じ規則 |
 | `command` | string | 任意 | 1 行目のスラッシュコマンド（例：`/issue-sweep #982 --single-pr --base main`）。改行・制御文字不可。`profile` が `merge` 以外で、トークン（空白で区切る）のどれかが `/merge-closeout` のときは `merge_profile_required`（何も送らない。自動では `profile` を切り替えない。Issue #175） |
 | `task` | string | 必須 | やることの本文 |
-| `profile` | string | 必須 | `profiles.toml` のプロファイル名（`sweep`・`fix`・`investigate`・`merge` ほか）。`merge` はマージを頼む組み込みの profile で、共通の条件を付けない（[条件の一覧](../requirements/functional-report.md#71-条件の初期値)）。マージを頼めるのは `merge` だけ |
+| `profile` | string | 必須 | `profiles.toml` のプロファイル名（`sweep`・`fix`・`investigate`・`merge` ほか）。`merge` はマージを頼む組み込みの profile で、共通の「マージ・Issue の close・デプロイはしない」だけ付けない（[条件の一覧](../requirements/functional-report.md#71-条件の初期値)）。マージを頼めるのは `merge` だけ |
 | `extra_rules` | string[] | 任意 | 追加の条件（各 1 行） |
 | `note` | object | 任意 | メモ（`note_set` の `set` と同じ項目）。一緒に保存する |
 | `model` | string | 任意 | `shell` から起動するときの起動時のモデル。規則・旗は [`pane_start`](endpoints-pane.md#pane_start) と同じ。省略（または `null`）で旗なし |
@@ -148,18 +148,18 @@
 <task>
 
 ## 条件
-- <共通の条件 1>                 ← inherit_common = false のプロファイルでは、共通の条件 1〜9 は付かない
+- <共通の条件 1>                 ← inherit_common = false のプロファイルでは、共通の条件 1〜16 は付かない。merge は共通の 4 だけ付かない
 ...
-- <共通の条件 9>
+- <共通の条件 16>
 - <プロファイルの条件>
 - <extra_rules の各行>
 ```
 
-- 共通の条件 → プロファイルの条件 → `extra_rules` の順。ただし `inherit_common = false` のプロファイル（組み込みの `merge` など）は共通の条件を付けず、プロファイルの条件 → `extra_rules` の順（Issue #175）。`{report_path}` は最終報告ファイルの実パス（`/tmp/swarm-console/reports/<位置>.md`）に置換。`<位置>` はセッション内の位置ではなく全体の位置（既定セッションは `T1`、それ以外は `1:T1`）で、`:`・`/`・`\` は `_` にする（例 `1:T1` → `1_T1.md`。別のセッションのファイルが衝突しない。[er-config §7](../architecture/er-config.md#7-最終報告ファイル)）。
+- 共通の条件 → プロファイルの条件 → `extra_rules` の順。ただし `inherit_common = false` のプロファイルは共通の条件を付けず、プロファイルの条件 → `extra_rules` の順（Issue #175）。プロファイルの `omit_common` に文面が完全一致する共通の行は外す（組み込みの `merge` は共通の 4「マージ・Issue の close・デプロイはしない」と 7「CI が緑になったら止める」だけ外し、順は変わらない。Issue #208）。`{report_path}` は最終報告ファイルの実パス（`/tmp/swarm-console/reports/<位置>.md`）に置換。`<位置>` はセッション内の位置ではなく全体の位置（既定セッションは `T1`、それ以外は `1:T1`）で、`:`・`/`・`\` は `_` にする（例 `1:T1` → `1_T1.md`。別のセッションのファイルが衝突しない。[er-config §7](../architecture/er-config.md#7-最終報告ファイル)）。
 - 見出し（`## やること`・`## 条件`）と `profiles.toml` の条件文以外の文は足さない。人の名前・経緯は入れない。
 - 組み立て後の全文は 8000 字以内。`forbidden_control_char`（`\n`・`\t` 以外）・`text_too_long`・`secret_detected`（`note`）はここで検出し、何も送らない。
 
-- 共通の条件 8（`merge` では最後の条件）は、最終報告の先頭に `## 要点` ブロックを書く指示で、最初の項目は状態行（`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか。Issue #180）、続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」（無いときは「なし」）。共通の条件 9 は「状態: 完了と書く前にバックグラウンドのジョブを終わらせる」。書かれた要点は [`report_read`](endpoints-pane.md#report_read) の `summary` と `pane.idle_report` の `summary` で返る（Issue #176）。
+- 共通の条件 15 は、最終報告の先頭に `## 要点` ブロックを書く指示で、最初の項目は状態行（`- 状態: 完了`・`- 状態: 判断待ち`・`- 状態: 失敗` のどれか。Issue #180）、続くキーは「やったこと」「結果」「悠太さんに聞きたいこと」「次の一手」（無いときは「なし」）。共通の条件 16 は「状態: 完了と書く前にバックグラウンドのジョブを終わらせる」。書かれた要点は [`report_read`](endpoints-pane.md#report_read) の `summary` と `pane.idle_report` の `summary` で返る（Issue #176）。
 - `send_text` の `task`（追加の指示。FR-DIS-9）は `profile: merge` を受けず `invalid_args`（`details.field = "profile"`）にする。マージを頼めるのは `dispatch`（と `dispatch_task`）だけ。
 - profile の一覧と、各 profile が付ける条件は [機能要件 §7.1](../requirements/functional-report.md#71-条件の初期値) にある。設定の正本は [ER §6](../architecture/er-config.md#6-profilestoml)。
 
