@@ -31,9 +31,11 @@ type jsonPane struct {
 	Activity   *string `json:"activity"`
 	ChangedAgo *string `json:"changed_ago"`
 	// Model・Thinking は起動時に指定した値（メモの同じ値。無ければキーごと出さない）。
-	Model    string         `json:"model,omitempty"`
-	Thinking string         `json:"thinking,omitempty"`
-	Note     *notes.Summary `json:"note"`
+	Model    string `json:"model,omitempty"`
+	Thinking string `json:"thinking,omitempty"`
+	// PluginDir は plugin_dir つきで起動したペインだけ（plugin なし・不明はキーごと出さない。Issue #210）。
+	PluginDir string         `json:"plugin_dir,omitempty"`
+	Note      *notes.Summary `json:"note"`
 	// Truncated は activity を上限で切ったときだけ true（API 仕様 §4。切っていなければキーごと出さない）。
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -92,7 +94,7 @@ func newJSONPane(p *pane.PaneState) jsonPane {
 	jp := jsonPane{
 		Pos: p.Pos, ID: p.ID, Agent: nilIfEmpty(p.Agent), State: string(p.State), Title: p.Title, Cwd: p.Cwd,
 		Elapsed: nilIfEmpty(p.Elapsed), Activity: nilIfEmpty(p.Activity), ChangedAgo: nilIfEmpty(p.ChangedAgo),
-		Truncated: p.ActivityTrunc,
+		Truncated: p.ActivityTrunc, PluginDir: p.PluginDir,
 	}
 	if p.Note != nil && !p.Note.IsZero() {
 		n := *p.Note
