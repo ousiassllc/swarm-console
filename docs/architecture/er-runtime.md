@@ -143,7 +143,7 @@ erDiagram
         string skill "issue-sweep など"
         array issues "merge-closeout 以外"
         int pr "merge-closeout のとき"
-        array prs "pr-batch のとき。PR 番号（1〜20 個）。重複の鍵に入る（順序なし）"
+        array prs "pr-batch・merge-sweep のとき。PR 番号（1〜20 個）。重複の鍵に入る（順序なし）"
         string head "40 桁の小文字 hex。merge-closeout のとき"
         string title
         string comment "全文（queue_get だけが出す）"
@@ -151,7 +151,7 @@ erDiagram
         string cwd "検証済みの実パス"
         string model "任意"
         string thinking "任意"
-        string profile "sweep | fix | investigate | merge | pr-batch"
+        string profile "sweep | fix | investigate | merge | pr-batch | merge-sweep"
         string command "組み立て済みの 1 行目"
         string task "組み立て済みの本文"
         array extra_rules "comment の各行"
@@ -246,7 +246,7 @@ erDiagram
 | `plugin_panes`（Issue #203 の追加。省略可。無い `queue.json` はそのまま読める）・`active`・`closable` の `cwd`（Issue #200） | `cwd`：`sweep_status` が `.sweep/` を探す作業フォルダ（受理した依頼の `cwd`。古い記録には無い）。`sweep_status` は `entries`（`waiting`・`starting`・`failed`）・`active`・`closable`（自動クローズを決める前）の依頼を引け、ペインを閉じた・`queue.json` から外れたあとは `not_found`（FR-DIS-27）。`plugin_panes`：`plugin_dir` つきの依頼を受理したペインが `idle` に戻った時点で、そのペインの plugin の置き場・エージェントの pid・tmux サーバーの起動時刻を覚える（同じペインの前の記録は置き換える）。ペインが `shell` に戻る・消える、エージェントの pid か tmux サーバーが違う（別のペイン扱い）ときは外す。`idle` のペインは、依頼の `plugin_dir` と一致するときだけ空きとみなす（`plugin_dir` の無い依頼は、記録の無いペインだけ） |
 | `front`・並び | `entries` の並びが流れる順。`front: true` の依頼は、`waiting` のうち先頭へ入れた依頼（`front: true`）の後ろ・それ以外の `waiting` の前に入る（先頭へ入れた順）。`queue_move_front` は `waiting` の先頭（先頭へ入れた依頼よりも前）へ移し、`front` を立てる。`position` は `starting` を先に、そのあとに `waiting` を `entries` の順に数える（FR-DIS-24） |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
-| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `prs`（`pr-batch`）を昇順に並べたもの、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head`・`plugin_dir`・`front` は見ない |
+| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`、なければ `prs`（`pr-batch`・`merge-sweep`）を昇順に並べたもの、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head`・`plugin_dir`・`front` は見ない |
 | 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |
 | 再起動時の `starting` | `sending_at` が無い（予約しただけ）→ `waiting` に戻す。あって、そのペインが `working`・`asking`・`stalled` → 受理済み（`entries` から外し `active` に鍵を持つ）。それ以外（`idle`・`shell`・`unknown`・ペインなし。貼ったか確かめられない）→ `failed`（`reason: interrupted`）。再送はしない（二重送信を避ける） |
 | 再送 | `accepted: false` のとき `resends` を 1 にして書いてからペインを閉じ、`shell` から再送する。`resends` が 1 のときは閉じも再送もせず `failed`（`not_accepted`）。`sending_at` は送り始めるたびに書き直す（書けなければ送らず `waiting` に戻す） |

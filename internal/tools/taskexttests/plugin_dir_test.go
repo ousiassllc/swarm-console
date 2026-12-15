@@ -119,6 +119,7 @@ func TestPluginDirCommands(t *testing.T) {
 		{`"skill":"refine-sweep"`, "/nefos-base:refine-sweep"},
 		{`"skill":"merge-closeout","pr":175,"head":"` + sha + `"`, "/nefos-base:merge-closeout 175 --head " + sha},
 		{`"skill":"pr-batch","prs":[12,7],"base":"main","comment":"--review fix"`, "/nefos-base:pr-batch #12 #7 --review fix --base main"},
+		{`"skill":"merge-sweep","prs":[12,7],"base":"main"`, "/nefos-base:merge-sweep #12 #7 --base main"},
 		{`"skill":"code-review"`, "/nefos-base:code-review"},
 	} {
 		m := e.must(t, "dispatch_task", e.claudeTask(dir, c.extra))

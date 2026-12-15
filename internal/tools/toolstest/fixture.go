@@ -97,9 +97,10 @@ func DefaultProfiles() *config.Profiles {
 	return &config.Profiles{
 		Common: []string{"報告は {report_path} に書く"},
 		Profiles: map[string]config.Profile{
-			"fix":      {Name: "fix", Rules: []string{"小さく直す"}},
-			"merge":    {Name: "merge", Rules: []string{"マージだけする。報告は {report_path} に書く"}, NoCommon: true},
-			"pr-batch": {Name: "pr-batch", Rules: []string{"複数の PR をマージだけする。報告は {report_path} に書く"}, NoCommon: true},
+			"fix":         {Name: "fix", Rules: []string{"小さく直す"}},
+			"merge":       {Name: "merge", Rules: []string{"マージだけする。報告は {report_path} に書く"}, NoCommon: true},
+			"pr-batch":    {Name: "pr-batch", Rules: []string{"複数の PR をマージだけする。報告は {report_path} に書く"}, NoCommon: true},
+			"merge-sweep": {Name: "merge-sweep", Rules: []string{"統合 PR を 1 本作る。ベースへはマージしない"}},
 		},
 	}
 }

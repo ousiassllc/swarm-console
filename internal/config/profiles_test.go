@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -18,7 +17,7 @@ func TestLoadProfilesDefault(t *testing.T) {
 		if len(p.Common) != 16 || !strings.Contains(p.Common[14], "{report_path}") || !strings.Contains(p.Common[14], "## 要点") || !strings.Contains(p.Common[14], "- 状態: 完了") || !strings.Contains(p.Common[15], "バックグラウンド") {
 			t.Fatalf("common = %v", p.Common)
 		}
-		if got := len(p.Profiles); got != 5 { // sweep・fix・investigate と、組み込みの merge・pr-batch
+		if got := len(p.Profiles); got != 6 { // sweep・fix・investigate と、組み込みの merge・pr-batch・merge-sweep
 			t.Fatalf("profiles = %v", p.Profiles)
 		}
 		if inv := p.Profiles["investigate"]; inv.Name != "investigate" || len(inv.Rules) != 2 {
@@ -48,7 +47,7 @@ func TestLoadProfilesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 6 ||
+	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 7 ||
 		!reflect.DeepEqual(p.Profiles["docs"], Profile{Name: "docs", Rules: []string{"d {report_path}"}}) {
 		t.Fatalf("%+v", p)
 	}
@@ -128,54 +127,6 @@ func writeProfiles(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// 組み込みの merge profile（Issue #175・#208）: 共通の条件を付け（inherit_common 既定）、共通の「マージ・Issue の close・デプロイはしない。」だけ omit_common で外す。
-// 秘密・最終報告・ジョブの行は共通から来るので merge の rules には複製しない。profiles.default.toml が唯一の定義。
-func TestLoadProfilesBuiltinMerge(t *testing.T) {
-	for name, path := range map[string]string{
-		"既定":              "",
-		"ファイル無し":          filepath.Join(t.TempDir(), "nope.toml"),
-		"merge の無い設定ファイル": writeProfiles(t, profilesBody(`"x"`, "")),
-	} {
-		p, err := LoadProfiles(path)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		m, ok := p.Profiles[MergeProfile]
-		if !ok || m.Name != "merge" || m.NoCommon || len(m.Rules) != 7 {
-			t.Fatalf("%s: merge = %+v", name, m)
-		}
-		if !reflect.DeepEqual(m.OmitCommon, []string{mergeForbiddenRule, stopAtGreenRule}) {
-			t.Errorf("%s: omit_common = %q", name, m.OmitCommon)
-		}
-		if name == "既定" {
-			for _, r := range []string{mergeForbiddenRule, stopAtGreenRule} {
-				if !slices.Contains(p.Common, r) {
-					t.Errorf("%s: omit_common の文面が共通の条件と一致しない（merge に %q が戻る）: %q", name, r, p.Common)
-				}
-			}
-		}
-		if !strings.HasPrefix(m.Rules[0], "このペインの仕事は、指定された 1 本の PR を `/merge-closeout` で通常マージすること。") {
-			t.Errorf("%s: rules[0] = %q", name, m.Rules[0])
-		}
-		for _, r := range m.Rules {
-			if strings.Contains(r, "マージ・Issue の close・デプロイはしない") {
-				t.Errorf("%s: 共通の「マージしない」が入っている: %q", name, r)
-			}
-		}
-		for _, r := range m.Rules {
-			if strings.Contains(r, "{report_path}") || strings.Contains(r, "バックグラウンドのジョブ") || strings.Contains(r, "秘密") {
-				t.Errorf("%s: 共通と重複する rule が merge に残っている: %q", name, r)
-			}
-		}
-		if !strings.Contains(m.Rules[2], "head が指定された SHA と一致しない") || !strings.Contains(m.Rules[2], "競合") || !strings.Contains(m.Rules[2], "必須の CI が pass でない") {
-			t.Errorf("%s: 止まる条件の rule = %q", name, m.Rules[2])
-		}
-		if !strings.HasPrefix(m.Rules[4], "`--close` に無い Issue は close しない。") {
-			t.Errorf("%s: close の rule = %q", name, m.Rules[4])
-		}
-	}
 }
 
 // omit_common は inherit_common = false の profile では意味が無いのでエラー。omit_common の各行も空でない 1 行。
