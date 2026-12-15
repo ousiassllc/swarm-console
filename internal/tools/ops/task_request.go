@@ -49,7 +49,7 @@ type taskArgs struct {
 	Head     *string `json:"head"`
 	Close    *string `json:"close"`
 	Yes      *bool   `json:"yes"`
-	// PRs は pr-batch の PR 番号（Issue #202。1〜20 個・重複なし）。
+	// PRs は pr-batch・merge-sweep の PR 番号（Issue #202・#216。1〜20 個・重複なし）。
 	PRs []int `json:"prs"`
 	// Front は true なら順番待ちの先頭へ入れる（Issue #201。既定 false）。
 	Front *bool `json:"front"`
@@ -101,8 +101,8 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 	switch en.Skill {
 	case taskskill.MergeCloseout:
 		err = e.buildMerge(a, &en, slash)
-	case taskskill.PRBatch:
-		err = e.buildPRBatch(a, &en, slash)
+	case taskskill.PRBatch, taskskill.MergeSweep:
+		err = e.buildPRs(a, &en, slash)
 	default:
 		err = e.buildIssues(a, &en, slash)
 	}

@@ -5,24 +5,25 @@ package taskskill
 
 import "github.com/ousiassllc/swarm-console/internal/config"
 
-// 組み込みの profile 名。merge・pr-batch は profiles.default.toml の組み込みの定義（config）。
+// 組み込みの profile 名。merge・pr-batch・merge-sweep は profiles.default.toml の組み込みの定義（config）。
 const (
 	ProfileSweep       = "sweep"
 	ProfileFix         = "fix"
 	ProfileInvestigate = "investigate"
 )
 
-// MergeCloseout・PRBatch・RefineSweep は skill ごとに command・引数の形が違うもの。
+// MergeCloseout・PRBatch・MergeSweep・RefineSweep は skill ごとに command・引数の形が違うもの。
 const (
 	MergeCloseout = "merge-closeout"
 	PRBatch       = "pr-batch"
+	MergeSweep    = "merge-sweep"
 	RefineSweep   = "refine-sweep"
 )
 
 var table = []struct{ skill, profile string }{
 	{"issue-sweep", ProfileSweep}, {RefineSweep, ProfileSweep},
 	{"bug-fix-wt", ProfileFix},
-	{MergeCloseout, config.MergeProfile}, {PRBatch, config.PRBatchProfile},
+	{MergeCloseout, config.MergeProfile}, {PRBatch, config.PRBatchProfile}, {MergeSweep, config.MergeSweepProfile},
 	{"code-review", ProfileInvestigate}, {"code-review-en", ProfileInvestigate}, {"code-review-git", ProfileInvestigate}, {"code-review-git-en", ProfileInvestigate},
 	{"doc-drift", ProfileInvestigate}, {"doc-drift-en", ProfileInvestigate}, {"doc-drift-git", ProfileInvestigate}, {"doc-drift-git-en", ProfileInvestigate},
 	{"spec-audit", ProfileInvestigate}, {"spec-audit-en", ProfileInvestigate}, {"spec-audit-git", ProfileInvestigate},

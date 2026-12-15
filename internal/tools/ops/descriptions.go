@@ -25,11 +25,11 @@ const (
 		"人が手で流す作業用で、受理したペインは自動で閉じない（メモの accepted_via は manual）。呼べるのは config の [ops] manual_dispatch_clients にあるクライアントだけ（ないと manual_dispatch_forbidden）。ボットの作業は dispatch_task で流す。"
 	descDispatchTask = "リポジトリ・スキル・Issue 番号（merge-closeout は PR と head の 40 桁 SHA）・コメントから、profile・command・やること・メモを組み立てて空きペインへ流す（dispatch と同じ送信。git・worktree はサーバーでは扱わない）。" +
 		"空きは shell と idle を区別せず、T1→T2→T3→T4→B1→B2→B3→B4 の順でいちばん若いものを選ぶ。空きが無ければ順番待ち（wait 既定 true。件数・期限の上限なし。ディスクに保存）に入れ、wait: false ならすぐ no_free_pane。" +
-		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、pr-batch は prs（順序なし）、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
-		"skill は issue-sweep・refine-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge、pr-batch→pr-batch（複数の PR 向けの条件）。受け付ける skill の名前の全部は、inputSchema の skill の enum に並ぶ。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
+		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout は pr、pr-batch・merge-sweep は prs（順序なし）、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
+		"skill は issue-sweep・refine-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge、pr-batch→pr-batch（複数の PR 向けの条件）、merge-sweep→merge-sweep（複数の PR を 1 本の統合 PR にまとめる。ベースへのマージは許さない）。受け付ける skill の名前の全部は、inputSchema の skill の enum に並ぶ。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
 		"受理したペインのメモの accepted_via は task。" +
 		"issue-sweep・refine-sweep（スイープ系）は、同じ repo のスイープ系が starting・作業中のあいだ流さず順番待ちに残し（queue_list・queue_get の held_by に前の queue_id）、後ろのほかの依頼（スイープ系でない・別の repo）は先に流す。" +
-		"front: true で順番待ちの先頭（waiting の先頭。先頭へ入れた順）に入れる（走っている依頼・starting は追い越さない）。pr-batch は prs で PR を渡し（profile=merge）、plugin_dir で Claude Code の plugin（claude のとき）を渡して起動できる。"
+		"front: true で順番待ちの先頭（waiting の先頭。先頭へ入れた順）に入れる（走っている依頼・starting は追い越さない）。pr-batch・merge-sweep は prs で PR を渡し（profile は pr-batch・merge-sweep）、plugin_dir で Claude Code の plugin（claude のとき）を渡して起動できる。"
 	descNotifyAdd      = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。secret（任意）を渡すと、この送り先への通知に [webhook] の secret と同じ形の署名（X-Swarm-Console-Signature: sha256=<本文の HMAC-SHA256>）が付く。secret は書き込み専用で応答に出ない（has_secret の真偽だけ返す）。省略すると署名は付かない。トークンは付かない。"
 	descNotifyList     = "登録した完了通知の送り先を、登録順に返す（id・name・origin・has_secret・created_at。URL・secret の値は返さない）。"
 	descNotifySetKey   = "完了通知の送り先の署名の鍵（secret）を id で登録・更新する。空文字で消す（署名を付けない送り先に戻る）。secret は書き込み専用で、どの応答・ログにも値は出ない（応答は ok・id・has_secret だけ）。サーバーを止めずに次の送信から効く。無い id は not_found。"

@@ -137,6 +137,10 @@ func TestKey(t *testing.T) {
 	if k("o/r", "pr-batch", nil, 0, []int{1}) == k("o/r", "pr-batch", []int{1}, 0, nil) {
 		t.Error("prs と issues が同じ鍵")
 	}
+	if k("o/r", "merge-sweep", nil, 0, []int{1, 2}) != k("O/R", "merge-sweep", nil, 0, []int{2, 1}) || k("o/r", "merge-sweep", nil, 0, []int{1, 2}) == k("o/r", "pr-batch", nil, 0, []int{1, 2}) ||
+		k("o/r", "merge-sweep", nil, 0, []int{1, 2}) == k("o/r", "merge-sweep", nil, 0, []int{1, 2, 3}) {
+		t.Error("merge-sweep の鍵は repo＋skill＋prs（順序なし）で、pr-batch と別")
+	}
 	e := queue.Entry{Repo: "O/R", Skill: "pr-batch", PRs: []int{2, 1}}
 	if e.Key() != k("o/r", "pr-batch", nil, 0, []int{1, 2}) {
 		t.Error("Entry.Key が Key と違います")

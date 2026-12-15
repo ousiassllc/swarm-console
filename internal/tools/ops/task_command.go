@@ -12,7 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
-// maxTaskPRs は pr-batch の prs の上限。
+// maxTaskPRs は pr-batch・merge-sweep の prs の上限。
 const maxTaskPRs = 20
 
 // rejectMergeOnly は merge-closeout 以外の skill に pr・head・close（空文字以外）・yes（true）、pr-batch 以外の skill に prs が付いていたら invalid_args にする。
@@ -102,10 +102,10 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry, slash string) error {
 	return nil
 }
 
-// buildPRBatch は skill=pr-batch の command・task を組む（Issue #202）。PR は issues ではなく prs で渡す（1〜20 個・重複なし）。
-// command は /pr-batch（plugin_dir があれば /<name>:pr-batch）#<pr>… [--review <fix|ai>] [--max-fix <N>] [--base <base>]。
-// --review・--max-fix は comment の先頭に並べた値つきの旗から写す（comment 全文もそのまま末尾の条件に残る）。
-func (e *env) buildPRBatch(a *taskArgs, en *queue.Entry, slash string) error {
+// buildPRs は skill=pr-batch・merge-sweep の command・task を組む（Issue #202・#216）。PR は issues ではなく prs で渡す（1〜20 個・重複なし）。
+// command は /<skill>（plugin_dir があれば /<name>:<skill>）#<pr>… [旗…] [--base <base>]。
+// 旗は pr-batch だけ：--review <fix|ai>・--max-fix <N> を comment の先頭に並べた値つきの旗から写す（comment 全文もそのまま末尾の条件に残る）。merge-sweep は写さない。
+func (e *env) buildPRs(a *taskArgs, en *queue.Entry, slash string) error {
 	switch {
 	case len(a.Issues) > 0:
 		return toolkit.InvalidArg("issues")
@@ -129,9 +129,14 @@ func (e *env) buildPRBatch(a *taskArgs, en *queue.Entry, slash string) error {
 		seen[n] = true
 		tags[i] = "#" + strconv.Itoa(n)
 	}
-	flags, ok := taskflag.PRBatch(deref(a.Comment))
-	if !ok {
-		return toolkit.InvalidArg("comment")
+	var flags []string
+	what := " を merge-sweep で1本の PR にまとめる"
+	if en.Skill == taskskill.PRBatch {
+		var ok bool
+		if flags, ok = taskflag.PRBatch(deref(a.Comment)); !ok {
+			return toolkit.InvalidArg("comment")
+		}
+		what = " を pr-batch でマージまで進める"
 	}
 	en.PRs = slices.Clone(a.PRs)
 	parts := append([]string{slash}, tags...)
@@ -140,7 +145,7 @@ func (e *env) buildPRBatch(a *taskArgs, en *queue.Entry, slash string) error {
 		parts = append(parts, "--base", en.Base)
 	}
 	en.Command = strings.Join(parts, " ")
-	en.Task = en.Repo + " の PR " + strings.Join(tags, " ") + " を pr-batch でマージまで進める"
+	en.Task = en.Repo + " の PR " + strings.Join(tags, " ") + what
 	if en.Base != "" {
 		en.Task += "（ベース " + en.Base + "）"
 	}
