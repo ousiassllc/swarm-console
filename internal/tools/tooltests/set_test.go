@@ -17,7 +17,7 @@ var viewTools = []string{
 }
 
 var opsTools = []string{
-	"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "note_set", "note_log", "file_get", "dir_list",
+	"ask_pick", "send_text", "send_escape", "pane_start", "pane_close", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "note_set", "note_log", "file_get", "dir_list",
 }
 
 func names(ts []toolkit.Tool) []string {
@@ -110,5 +110,20 @@ func TestNewRequiresDeps(t *testing.T) {
 	d.Ops = nil
 	if _, err := tools.New(d); err == nil {
 		t.Error("Ops なしで組み立てられてしまいます")
+	}
+}
+
+// Issue #197: 署名の鍵（secret）を書く notify_set_secret は /ops だけ。/report の tools/list に出ず、Lookup もできない。
+func TestNotifySetSecretIsOpsOnly(t *testing.T) {
+	f := toolstest.New(t)
+	if slices.Contains(names(f.Tools.ForEndpoint(toolkit.EndpointReport)), "notify_set_secret") {
+		t.Error("/report の tools/list に notify_set_secret が載っています")
+	}
+	if _, ok := f.Tools.Lookup(toolkit.EndpointReport, "notify_set_secret"); ok {
+		t.Error("/report から notify_set_secret を引けてしまいます")
+	}
+	tool, ok := f.Tools.Lookup(toolkit.EndpointOps, "notify_set_secret")
+	if !ok || tool.Scope != toolkit.ScopeOps {
+		t.Errorf("/ops の notify_set_secret = %v, %v", tool.Scope, ok)
 	}
 }

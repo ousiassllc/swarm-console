@@ -76,7 +76,7 @@ func startNotifyRig(t *testing.T, defaultCfg string) *notifyRig {
 	n.rig = startRigPrepared(t, fmt.Sprintf("allowed_roots = [%q]\n", wd)+defaultCfg, "idle", func(home string) {
 		cfgPath = filepath.Join(home, "config.toml")
 		var out, errb strings.Builder
-		if err := NotifyAdd(cfgPath, "bot-a", n.bot.srv.URL+"/hook", &out, &errb); err != nil { // CLI と同じ登録（サーバーを動かす前）
+		if err := NotifyAdd(cfgPath, "bot-a", n.bot.srv.URL+"/hook", "", &out, &errb); err != nil { // CLI と同じ登録（サーバーを動かす前）
 			t.Fatal(err)
 		}
 		n.destID = strings.TrimSpace(out.String())

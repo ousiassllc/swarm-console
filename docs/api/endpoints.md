@@ -11,7 +11,7 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 - [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task`、§6 prompts と resources、§7 上限一覧
 - [API 仕様：順番待ちのツール](endpoints-queue.md)：§5.7 のうち、スイープの待ち・`plugin_dir`・`queue_list`・`queue_get`・`queue_move_front`・`sweep_status`・`queue_cancel`・順番待ちの自動消化・イベント・保存
 - [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズ・§5.9 閉じたあとの `pane.idle_report`
-- [API 仕様：通知先](endpoints-notify.md)：§5 ツール：§5.10 `notify_add`・`notify_list`・`notify_remove`、§5.11 `dispatch_task` の `notify_id`
+- [API 仕様：通知先](endpoints-notify.md)：§5 ツール：§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`、§5.11 `dispatch_task` の `notify_id`
 
 ## 1. 接続
 
@@ -30,7 +30,7 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 | 窓口 | ツール | prompts | resources |
 |------|--------|---------|-----------|
 | `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`（13） | `report` | 全部（読み取りのみ） |
-| `/ops` | 上の 13 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list`（計 29） | `report`・`dispatch` | 全部 |
+| `/ops` | 上の 13 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`・`note_set`・`note_log`・`file_get`・`dir_list`（計 30） | `report`・`dispatch` | 全部 |
 
 `/report` の `tools/list` には操作のツール（`/ops` だけの 16 個。`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_*`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
 
@@ -230,3 +230,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.46 | 2026-12-09 | endpoints-notify.md §5.10・§5.11（Issue #195）：通知先のマスター（SQLite）の `notify_add`・`notify_list`・`notify_remove`（`/ops` だけ。計 27 ツール）と `dispatch_task` の `notify_id`（あればその送り先だけ・なければ `[webhook]`。ペインを使い回しても前の通知先は残らない。依頼につながらない通知はデフォルト）。§3.2 の `not_found`・`invalid_args` に `notify_*`・`notify_id` を追加。CLI `notify add|list|remove` | Issue #195 |
 | 1.47 | 2026-12-12 | endpoints-report.md §5.7・endpoints-queue.md（新しいファイル。endpoints-report.md が行数の上限を超えないよう、§5.7 の順番待ちのツールを分けた。Issue #199〜#203）：`dispatch_task` に `front`（順番待ちの先頭へ）・`prs`（`pr-batch`）・`plugin_dir`（`claude` の plugin。`config.toml` の `plugin_dir_roots`）、`skill` に `refine-sweep`（`sweep`）・`pr-batch`（`merge`）。同じ `repo` のスイープ系は 1 本ずつ流し（待たされた依頼に `held_by`。後ろのほかの依頼は追い越す）、`queue_list`・`queue_get` に `held_by`・`prs`。新ツール `queue_move_front`（`/ops` のみ）・`sweep_status`（`.sweep/` を読む。`/report`・`/ops`）。§1.1 のツール数（`/report` 13・`/ops` 29）・§3.2・§4.1 | Issue #199〜#203 |
 | 1.48 | 2026-12-14 | endpoints-pane.md `panes_status`・endpoints-report.md `report`（json）：`plugin_dir`（`dispatch_task` の `plugin_dir` で起動した `claude` のペインだけ。無ければキーごと出さない）。endpoints-report.md §5.7 `dispatch_task`：`skill` の `enum` に受け付ける 21 個の名前を全部載せる（`tools/list`）。`pr-batch` の profile を `pr-batch`（複数の PR 向けの条件。`merge` は変わらない）に。`claude` への指示文は、1 行目の `/スキル名` を打ち、残りを貼る | Issue #210〜#213 |
+| 1.49 | 2026-12-15 | endpoints-notify.md §5.10（Issue #197）：通知先ごとの署名の鍵（secret）。`notify_add` の `secret`（任意）と新しい `notify_set_secret`（`/ops` だけ。計 30 ツール）。`notify_add`・`notify_list` の応答に `has_secret`。鍵は書き込み専用で、値はどの応答・ログにも出ない。署名は `[webhook] secret` と同じ形で、鍵が無い送り先は署名なし | Issue #197 |

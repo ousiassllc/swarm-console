@@ -117,7 +117,7 @@ func TestToolListsAndScopes(t *testing.T) {
 		return out
 	}
 	viewTools := []string{"agent_auth_status", "ask_card", "host_status", "note_get", "note_history", "pane_tail", "panes_status", "queue_get", "queue_list", "report", "report_read", "sessions_list", "sweep_status"}
-	opsTools := []string{"ask_pick", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "note_log", "note_set", "pane_close", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
+	opsTools := []string{"ask_pick", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "note_log", "note_set", "pane_close", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
 	reportClients := []*harness.Client{h.Report(), h.ReportB(), h.Connect("/report", harness.OpsA)}
 	for _, c := range reportClients {
 		if got := names(c); !slices.Equal(got, viewTools) {
@@ -127,7 +127,7 @@ func TestToolListsAndScopes(t *testing.T) {
 	all := append(slices.Clone(viewTools), opsTools...)
 	slices.Sort(all)
 	for _, c := range []*harness.Client{h.Ops(), h.OpsB()} {
-		if got := names(c); !slices.Equal(got, all) || len(got) != 29 {
+		if got := names(c); !slices.Equal(got, all) || len(got) != 30 {
 			t.Errorf("/ops（%s）の tools/list = %v", c.Name, got)
 		}
 	}
@@ -142,7 +142,7 @@ func TestToolListsAndScopes(t *testing.T) {
 		"dispatch":      {"pane": id, "agent": "omp", "task": "t", "profile": "fix"},
 		"dispatch_task": {"repo": "o/r", "skill": "issue-sweep", "issues": []int{1}, "agent": "omp", "cwd": h.Work},
 		"queue_cancel":  {"queue_id": "q_00000000000000000000000000000000"},
-		"notify_add":    {"name": "x", "url": "https://example.com/hook"}, "notify_list": {}, "notify_remove": {"id": "nd_0000000000000000"},
+		"notify_add":    {"name": "x", "url": "https://example.com/hook"}, "notify_list": {}, "notify_remove": {"id": "nd_0000000000000000"}, "notify_set_secret": {"id": "nd_0000000000000000", "secret": "x"},
 		"file_get": {"path": filepath.Join(h.Work, "shot.png")},
 		"dir_list": {"path": h.Work},
 	}

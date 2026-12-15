@@ -1,6 +1,8 @@
 package tasktests_test
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -155,5 +157,84 @@ func TestWaitingTaskKeepsNotifyID(t *testing.T) {
 	}
 	if body := e.get(t, id); strings.Contains(fmt.Sprint(body), "bot.example.com") {
 		t.Errorf("queue_get に URL が出ています: %v", body)
+	}
+}
+
+// Issue #197: 送り先ごとの署名の鍵（secret）。書き込み専用で、どの応答にも値は出ず、has_secret の真偽だけが返る。
+const (
+	mcpKeyA = "KEY-MCP-A-3b7e19"
+	mcpKeyB = "KEY-MCP-B-c04d52"
+)
+
+// notify_add の secret・notify_set_secret で登録・更新・消去ができ、notify_add・notify_list・notify_set_secret の応答に値は出ない。
+// 保存はされ（マスターには入る）、署名に使われる。
+func TestNotifySecretIsWriteOnly(t *testing.T) {
+	e := newEnv(t, allWorking)
+	text, err := e.call(t, "notify_add", `{"name":"signed","url":"`+hookURL+`","secret":"`+mcpKeyA+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added map[string]any
+	if err := json.Unmarshal([]byte(text), &added); err != nil {
+		t.Fatal(err)
+	}
+	signedID, _ := added["id"].(string)
+	if added["has_secret"] != true || strings.Contains(text, mcpKeyA) {
+		t.Errorf("notify_add の応答 = %s", text)
+	}
+	plainID := notifyAdd(t, e, "plain") // secret なし
+	if m := e.must(t, "notify_list", `{}`); len(m["destinations"].([]any)) != 2 {
+		t.Fatalf("notify_list = %v", m)
+	}
+
+	text, err = e.call(t, "notify_set_secret", `{"id":"`+plainID+`","secret":"`+mcpKeyB+`"}`)
+	if err != nil || strings.Contains(text, mcpKeyB) || !strings.Contains(text, `"has_secret":true`) || !strings.Contains(text, plainID) {
+		t.Errorf("notify_set_secret = %q, %v", text, err)
+	}
+	if d, err := e.Dests.Get(context.Background(), plainID); err != nil || d.Secret.Reveal() != mcpKeyB {
+		t.Errorf("保存された secret = %v, %v", d.HasSecret(), err)
+	}
+
+	list, err := e.call(t, "notify_list", `{}`)
+	if err != nil || strings.Contains(list, mcpKeyA) || strings.Contains(list, mcpKeyB) || strings.Count(list, `"has_secret":true`) != 2 {
+		t.Errorf("notify_list = %s, %v", list, err)
+	}
+
+	text, err = e.call(t, "notify_set_secret", `{"id":"`+signedID+`","secret":""}`) // 消す
+	if err != nil || !strings.Contains(text, `"has_secret":false`) {
+		t.Errorf("secret を消した応答 = %q, %v", text, err)
+	}
+	list, _ = e.call(t, "notify_list", `{}`)
+	if strings.Count(list, `"has_secret":true`) != 1 || strings.Count(list, `"has_secret":false`) != 1 {
+		t.Errorf("消したあとの notify_list = %s", list)
+	}
+}
+
+// secret まわりのエラーの文面（メッセージ・details）に、渡した値が出ない。
+func TestNotifySecretErrorsDoNotLeakValue(t *testing.T) {
+	e := newEnv(t, allWorking)
+	id := notifyAdd(t, e, "bot-a")
+	const leak = "KEY-LEAK-8a21"
+	cases := []struct {
+		name, tool, args string
+		code             apperr.Code
+		field            string
+	}{
+		{"制御文字つきの登録", "notify_add", `{"name":"x","url":"` + hookURL + `","secret":"` + leak + `\nX-Evil: 1"}`, apperr.InvalidArgs, "secret"},
+		{"制御文字つきの更新", "notify_set_secret", `{"id":"` + id + `","secret":"` + leak + `\u0000"}`, apperr.InvalidArgs, "secret"},
+		{"型の違う secret", "notify_set_secret", `{"id":"` + id + `","secret":["` + leak + `"]}`, apperr.InvalidArgs, "secret"},
+		{"secret の省略", "notify_set_secret", `{"id":"` + id + `"}`, apperr.InvalidArgs, "secret"},
+		{"無い id", "notify_set_secret", `{"id":"nd_0000000000000000","secret":"` + leak + `"}`, apperr.NotFound, "id"},
+		{"形の違う id", "notify_set_secret", `{"id":"` + leak + `","secret":"` + leak + `"}`, apperr.InvalidArgs, "id"},
+	}
+	for _, c := range cases {
+		_, err := e.call(t, c.tool, c.args)
+		d := wantErr(t, err, c.code)
+		if d["field"] != c.field || strings.Contains(toolErrText(err), "KEY-LEAK") || strings.Contains(fmt.Sprint(d), "KEY-LEAK") {
+			t.Errorf("%s: details=%v err=%q", c.name, d, toolErrText(err))
+		}
+	}
+	if m := e.must(t, "notify_list", `{}`); len(m["destinations"].([]any)) != 1 {
+		t.Errorf("断った登録が残っている: %v", m)
 	}
 }

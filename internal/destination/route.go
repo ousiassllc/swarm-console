@@ -24,7 +24,8 @@ const (
 
 // Route は項目の送り先を決める。dest（通知先 ID）が空なら session の送り先（[webhook]・セッションの表）、
 // dest があればマスターのその送り先だけ（Issue #195。デフォルトの送り先には回さない）。
-// マスターの送り先は URL だけを持ち、署名の鍵・トークンは付けない（[webhook] のものを別の受け手へ渡さない）。
+// マスターの送り先は URL と、送り先ごとの署名の鍵（secret。Issue #197）を持つ。鍵が無ければ署名を付けない（[webhook] secret の未設定と同じ）。
+// [webhook] の鍵・トークンは別の受け手へ渡さない（トークンはマスターの送り先には付けない）。
 // 再送の設定（max_attempts・retry_interval・timeout）は [webhook] のものを使う。決められなければ reason に固定の語を返す。
 func Route(ctx context.Context, r Resolver, base config.Webhook, dest, session string) (cfg config.Webhook, reason string) {
 	if dest == "" {
@@ -45,6 +46,6 @@ func Route(ctx context.Context, r Resolver, base config.Webhook, dest, session s
 		return cfg, ReasonUnreadable
 	}
 	cfg = base
-	cfg.URL, cfg.Secret, cfg.Token, cfg.Sessions = d.URL, "", "", nil
+	cfg.URL, cfg.Secret, cfg.Token, cfg.Sessions = d.URL, d.Secret, "", nil
 	return cfg, ""
 }

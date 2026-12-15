@@ -2,14 +2,18 @@ package server_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
@@ -212,5 +216,69 @@ func TestFileGetIsOpsOnly(t *testing.T) {
 	}
 	if l := findAudit(auditLines(t, e), func(l auditLine) bool { return l.Tool == "unknown" && l.Endpoint == "/report" }); l == nil || l.Path != "" {
 		t.Errorf("unknown_tool の記録 = %+v", l)
+	}
+}
+
+// Issue #197: notify_set_secret / notify_add の secret は、監査ログ・ログ・エラー・応答のどこにも出ない。
+// /report からは呼べず（tools/list にも出ない）、拒否の応答・ログにも値が出ない。
+func TestNotifySecretNeverInLogsResponsesOrReportEndpoint(t *testing.T) {
+	const key = "KEY-AUDIT-SECRET-4e8d03"
+	e := newEnv(t)
+	ops := e.connect(t, "/ops", "boss")
+	text, isErr := callText(t, ops, "notify_add", map[string]any{"name": "bot", "url": "https://bot.example.com/hook", "secret": key})
+	if isErr || strings.Contains(text, key) {
+		t.Fatalf("notify_add = %v %s", isErr, text)
+	}
+	var added struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(text), &added); err != nil {
+		t.Fatal(err)
+	}
+	outs := []string{text}
+	for _, args := range []map[string]any{
+		{"id": added.ID, "secret": key + "-2"},
+		{"id": "nd_0000000000000000", "secret": key + "-3"},
+		{"id": added.ID, "secret": key + "\n"},
+	} {
+		out, _ := callText(t, ops, "notify_set_secret", args)
+		outs = append(outs, out)
+	}
+	list, _ := callText(t, ops, "notify_list", nil)
+	outs = append(outs, list)
+	if !strings.Contains(list, `"has_secret":true`) {
+		t.Errorf("notify_list = %s", list)
+	}
+
+	rep := e.connect(t, "/report", "viewer")
+	tools, err := rep.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range tools.Tools {
+		if tl.Name == "notify_set_secret" {
+			t.Error("/report の tools/list に notify_set_secret が出ている")
+		}
+	}
+	res, err := rep.CallTool(context.Background(), &mcp.CallToolParams{Name: "notify_set_secret", Arguments: map[string]any{"id": added.ID, "secret": key + "-4"}})
+	if err == nil && !res.IsError {
+		t.Error("/report から notify_set_secret を呼べてしまった")
+	}
+	if got, gerr := e.f.Dests.Get(context.Background(), added.ID); gerr != nil || got.Secret.Reveal() != key+"-2" {
+		t.Errorf("/report の呼び出しで secret が変わった: %v", gerr)
+	}
+	if err != nil {
+		outs = append(outs, err.Error())
+	} else {
+		outs = append(outs, fmt.Sprint(res.Content))
+	}
+
+	for i, out := range outs {
+		if strings.Contains(out, "KEY-AUDIT") {
+			t.Errorf("応答 %d に secret が出ている: %s", i, out)
+		}
+	}
+	if logs := e.logs.String(); strings.Contains(logs, "KEY-AUDIT") {
+		t.Errorf("ログに secret が出ている:\n%s", logs)
 	}
 }

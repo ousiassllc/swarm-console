@@ -285,3 +285,4 @@ erDiagram
 | 1.39 | 2026-12-05 | §5 `config.toml`（er-config.md）：`[ops] autoclose_hold_limit` の下限 `30s`（`30s` ちょうどは通し、より短い値は起動拒否）。deployment.md §8・config.toml.example も合わせた | PR #181（Issue #180） |
 | 1.39 | 2026-12-09 | §11 通知先のマスター `swarm-console.db`（er-runtime.md。SQLite。`notify_destinations`）。§10 `queue.json`：`entries[]`・`active[]` に `notify_id`。§2.2 PANE_NOTE：`notify_to`（サーバーだけが書く）。§9（er-config.md）：outbox の件に `dest` | Issue #195 |
 | 1.40 | 2026-12-12 | §5 `config.toml`（er-config.md）：`plugin_dir_roots`（`dispatch_task` の `plugin_dir` を置いてよい根。既定 `~/.nefos-base/skills/`）。§10 `queue.json`（er-runtime.md）：`entries[]` に `prs`・`plugin_dir`・`front`、`active[]` に `cwd`・`plugin_dir`、トップに `plugin_panes`（plugin つきで起動したペイン）、`closable[]` も `cwd`・`plugin_dir` を持つ。重複の鍵に `prs`（`pr-batch`）。いずれも省略可で、無い `queue.json` はそのまま読める | Issue #199〜#203 |
+| 1.41 | 2026-12-15 | §11 通知先のマスター（er-runtime.md）：`secret` の列（署名の鍵。書き込み専用）、`user_version` 2 | Issue #197 |
