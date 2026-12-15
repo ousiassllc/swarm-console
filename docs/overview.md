@@ -23,7 +23,7 @@ tmux の中で動く AI コーディングエージェント（omp・Claude Code
 
 - MCP（Streamable HTTP）サーバー。窓口は `/report`（見るだけ）と `/ops`（見る＋操作）の 2 つ、ポート 48120（tailnet IP のみで待ち受け）
 - 3 つのエージェント（omp・Claude Code・Codex）のアダプタ。画面から状態・質問カード・活動を判定する
-- ツール 29 個：見る 13（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`）と操作 16（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`note_set`・`note_log`・`file_get`・`dir_list`）
+- ツール 30 個：見る 13（`report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`）と操作 17（`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`・`note_set`・`note_log`・`file_get`・`dir_list`）
 - ペインごとのメモと閉じたペインの履歴（JSON ファイル）
 - サーバー側で組み立てる `report`（日本語・英語の markdown）と `dispatch`（条件のひな形つき指示文）
 - MCP の prompts（`report`・`dispatch`）と resources（`swarm://report`・`swarm://pane/<位置>`・`swarm://notes/<位置>`）
@@ -180,3 +180,4 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | 1.18 | 2026-12-03 | スコープの webhook の説明：`queue.closed` をやめ、自動クローズの判定は `pane.idle_report` に載せる（Issue #180） |
 | 1.19 | 2026-12-04 | 自動クローズの対象は `dispatch_task` が受理したペインだけ（手で流した `dispatch` は閉じない）。`dispatch` を呼べるクライアントを `[ops] manual_dispatch_clients` で限れる。メモの `accepted_via`（Issue #180 の追加。P-132） | Issue #180 |
 | 1.20 | 2026-12-12 | ツール数 27→29（見る 13・操作 16。`sweep_status`・`queue_move_front` を追加）。ドキュメントマップに API 仕様：順番待ちのツール（endpoints-queue.md）を追加 | Issue #199〜#203 |
+| 1.21 | 2026-12-15 | ツール数 29→30（操作 17。`notify_set_secret` を追加） | Issue #197 |

@@ -256,7 +256,7 @@ erDiagram
 
 ## 11. 通知先のマスター（swarm-console.db。Issue #195）
 
-完了通知（webhook）の送り先。SQLite の 1 ファイル `~/.local/share/swarm-console/swarm-console.db`（権限 600、ディレクトリ 700。`PRAGMA user_version` が版で、新しい版のファイルは開かない）。サーバーと CLI（`notify add|list|remove`）が別のプロセスで同じファイルを開き、サーバーは送るたびに引く（キャッシュしない）。
+完了通知（webhook）の送り先。SQLite の 1 ファイル `~/.local/share/swarm-console/swarm-console.db`（権限 600、ディレクトリ 700。`PRAGMA user_version` が版（現在 2。版 1 のファイルは `secret` の列を足して開く）で、新しい版のファイルは開かない）。サーバーと CLI（`notify add|list|remove|secret`）が別のプロセスで同じファイルを開き、サーバーは送るたびに引く（キャッシュしない）。
 
 ```mermaid
 erDiagram
@@ -264,9 +264,12 @@ erDiagram
         string id PK "nd_ + 16 桁の小文字 hex（8 バイトの crypto/rand）"
         string name UK "1〜64 字。前後の空白・制御文字なし"
         string url "https（http はループバックと localhost だけ）。パス・クエリにトークンが入りうるので、応答・ログ・台帳に出さない"
+        string secret "署名の鍵（Issue #197）。空なら署名を付けない。書き込み専用で、応答・ログ・台帳に出さない（一覧は has_secret の真偽だけ）"
         string created_at "RFC 3339（UTC）"
     }
 ```
 
 `id` は `dispatch_task` の `notify_id`・ペインのメモの `notify_to`（§2.2。指示文を送ったときに入れ替える）・outbox の件の `dest`（er-config.md §9）が指す。消した `id` を指す件は、送らずに諦める。
+
+署名は、送り先に `secret` があるときだけ `[webhook] secret` と同じ形（`X-Swarm-Console-Signature: sha256=<本文の HMAC-SHA256>`）で付ける。鍵が無ければ署名なし。`[webhook]` の鍵・トークンは付けない。
 

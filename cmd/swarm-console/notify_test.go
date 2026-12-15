@@ -33,43 +33,6 @@ func notifyConfig(t *testing.T) (cfg, addr string) {
 	return cfg, addr
 }
 
-// 登録・一覧・削除が CLI でできる。URL のパス・クエリ（トークンが入りうる）は標準出力・標準エラーに出ない。
-func TestNotifyCLIAddListRemove(t *testing.T) {
-	cfg, _ := notifyConfig(t)
-	code, stdout, stderr := runCLI(t, "notify", "add", "bot-a", "--url", notifyHook, "--config", cfg)
-	id := strings.TrimSpace(stdout)
-	if code != 0 || !strings.HasPrefix(id, "nd_") || strings.Count(stdout, "\n") != 1 || strings.Contains(stderr, "SECRET") {
-		t.Fatalf("notify add: exit %d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	if code, stdout, stderr = runCLI(t, "notify", "list", "--config", cfg); code != 0 || !strings.Contains(stdout, id) || !strings.Contains(stdout, "bot-a") ||
-		!strings.Contains(stdout, "https://bot.example.com") || strings.Contains(stdout+stderr, "SECRET") {
-		t.Errorf("notify list: exit %d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	if code, _, stderr = runCLI(t, "notify", "add", "bot-a", "--url", notifyHook, "--config", cfg); code != 1 || strings.Contains(stderr, "SECRET") {
-		t.Errorf("重複: exit %d stderr=%q", code, stderr)
-	}
-	if code, _, stderr = runCLI(t, "notify", "add", "bad", "--url", "http://example.com/x?token=SECRET", "--config", cfg); code != 1 || strings.Contains(stderr, "SECRET") || strings.Contains(stderr, "example.com") {
-		t.Errorf("http の URL: exit %d stderr=%q", code, stderr)
-	}
-	if code, _, stderr = runCLI(t, "notify", "remove", id, "--config", cfg); code != 0 {
-		t.Errorf("notify remove: exit %d stderr=%q", code, stderr)
-	}
-	if code, stdout, stderr = runCLI(t, "notify", "list", "--config", cfg); code != 0 || stdout != "" || !strings.Contains(stderr, "ありません") {
-		t.Errorf("削除後の notify list: exit %d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	if code, _, _ = runCLI(t, "notify", "remove", id, "--config", cfg); code != 1 {
-		t.Errorf("無い ID の remove: exit %d", code)
-	}
-	for _, args := range []string{"notify", "notify add", "notify add x", "notify add --url " + notifyHook, "notify list x", "notify remove", "notify frob"} {
-		if code, stdout, _ := runCLI(t, append(strings.Fields(args), "--config", cfg)...); code != 2 || stdout != "" {
-			t.Errorf("%s: exit %d stdout=%q, want 2", args, code, stdout)
-		}
-	}
-	if _, out, _ := runCLI(t, "help"); !strings.Contains(out, "notify add") || !strings.Contains(out, "notify remove") {
-		t.Errorf("help に notify がありません:\n%s", out)
-	}
-}
-
 // 動いているサーバーの MCP ツールと CLI は、同じ SQLite のマスターを見る。どちらで登録・削除しても、もう片方で（サーバーを止めずに）見える。
 func TestNotifyCLIAndMCPShareTheMaster(t *testing.T) {
 	cfg, addr := notifyConfig(t)
@@ -124,6 +87,25 @@ func TestNotifyCLIAndMCPShareTheMaster(t *testing.T) {
 	if _, out, _ = runCLI(t, "notify", "list", "--config", cfg); !strings.Contains(out, cliID) || !strings.Contains(out, mcpID) || strings.Contains(out, "SECRET") {
 		t.Fatalf("notify list = %q", out)
 	}
+	// CLI で secret を設定 → 動いているサーバーの notify_list に has_secret だけが出る（値は出ない）。MCP の更新も CLI の一覧に出る。
+	keyFile := filepath.Join(filepath.Dir(cfg), "key")
+	if err := os.WriteFile(keyFile, []byte("KEY-CLI-5d90ab\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCLI(t, "notify", "secret", mcpID, "--secret-file", keyFile, "--config", cfg); code != 0 || strings.Contains(errOut, "KEY-CLI") {
+		t.Fatalf("notify secret: exit %d stderr=%q", code, errOut)
+	}
+	for _, d := range listed() {
+		if has := d.(map[string]any)["has_secret"]; has != (d.(map[string]any)["id"] == mcpID) {
+			t.Errorf("CLI で secret を入れたあとの has_secret = %v（%v）", has, d)
+		}
+	}
+	if m, isErr = call("notify_set_secret", map[string]any{"id": mcpID, "secret": ""}); isErr || m["has_secret"] != false {
+		t.Fatalf("notify_set_secret: %v", m)
+	}
+	if _, out, _ = runCLI(t, "notify", "list", "--config", cfg); strings.Contains(out, "署名あり") {
+		t.Errorf("MCP で消したのに CLI の一覧が署名ありのまま: %q", out)
+	}
 	// MCP で消す → CLI で消す。互いの削除が見える。
 	if m, isErr = call("notify_remove", map[string]any{"id": cliID}); isErr || m["removed"] != true {
 		t.Fatalf("notify_remove: %v", m)
@@ -140,5 +122,15 @@ func TestNotifyCLIAndMCPShareTheMaster(t *testing.T) {
 	cancel()
 	if code := testutil.Recv(t, done, "serve が止まる"); code != 0 {
 		t.Errorf("serve の終了コード = %d\n%s", code, stderr.String())
+	}
+}
+
+// help に notify の使い方が載る。
+func TestHelpListsNotify(t *testing.T) {
+	_, out, _ := runCLI(t, "help")
+	for _, want := range []string{"notify add", "notify remove", "notify secret"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help に %q がありません:\n%s", want, out)
+		}
 	}
 }

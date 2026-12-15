@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +40,7 @@ type receiver struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
 	hits []hit
+	fail atomic.Bool // true なら 500 を返す（送れなかったときのログを見る）
 }
 
 func newReceiver(t *testing.T) *receiver {
@@ -49,6 +51,10 @@ func newReceiver(t *testing.T) *receiver {
 		r.mu.Lock()
 		r.hits = append(r.hits, hit{req.Header.Clone(), body})
 		r.mu.Unlock()
+		if r.fail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(r.srv.Close)
@@ -86,7 +92,7 @@ func newRig(t *testing.T, withDefault bool) *rig {
 	t.Cleanup(func() { _ = store.Close() })
 	g.store = store
 	add := func(name string, r *receiver) string {
-		d, err := store.Add(context.Background(), name, r.srv.URL+"/hook")
+		d, err := store.Add(context.Background(), name, r.srv.URL+"/hook", "")
 		if err != nil {
 			t.Fatal(err)
 		}

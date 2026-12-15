@@ -1,6 +1,7 @@
 // Package destination は完了通知（webhook）の送り先のマスターを SQLite に持つ（Issue #195）。
 // 送り先は ID・名前・URL。dispatch_task は ID だけを指し、URL はこのマスターにだけある。
-// 登録・一覧・削除は MCP のツール（notify_add・notify_list・notify_remove）とサーバーの CLI（notify add・list・remove）の両方でできる。
+// 登録・一覧・削除・署名の鍵（secret）の登録・更新は MCP のツール（notify_add・notify_list・notify_remove・notify_set_secret）とサーバーの CLI（notify add・list・remove・secret）の両方でできる。
+// secret は書き込み専用。読み出し・一覧は設定済みかどうか（HasSecret）だけで、値は送るときに Route が使う。
 // サーバーと CLI は別のプロセスで同じファイルを開くので、送るたびにマスターを引く（キャッシュしない）。
 // URL にトークンが入る受け手もあるので、URL は config.Secret に入れてログ・エラー文に出さない（NFR-SEC-18）。
 package destination
@@ -27,7 +28,7 @@ import (
 )
 
 // schemaVersion は PRAGMA user_version に持つ版。これより新しいファイルは開かない。
-const schemaVersion = 1
+const schemaVersion = 2
 
 // MaxNameRunes は名前の長さの上限（rune 数）。
 const MaxNameRunes = 64
@@ -42,6 +43,8 @@ var (
 	ErrInvalidName = errors.New("名前は 1〜64 字で、前後の空白・制御文字は使えません")
 	// ErrInvalidURL は URL が https（http はループバックだけ）でない。値は含めない。
 	ErrInvalidURL = errors.New("url は https://… の URL にしてください（http はループバックのアドレスと localhost だけ。ユーザー名・パスワードは URL に書けません）")
+	// ErrInvalidSecret は secret に改行・制御文字がある（[webhook] secret と同じ検査）。値は含めない。
+	ErrInvalidSecret = errors.New("secret に改行・制御文字は使えません")
 	// ErrInvalidID は ID の形が正しくない。
 	ErrInvalidID = errors.New("通知先 ID の形が正しくありません")
 )
@@ -59,8 +62,12 @@ type Destination struct {
 	ID        string
 	Name      string
 	URL       config.Secret // 値は Reveal だけで取り出す（ログ・エラー文に出さない）
+	Secret    config.Secret // 署名の鍵。空なら署名を付けない（[webhook] secret と同じ）。値は Reveal だけで取り出す
 	CreatedAt time.Time
 }
+
+// HasSecret は署名の鍵が設定されているか（一覧・応答に出すのはこの真偽だけ）。
+func (d Destination) HasSecret() bool { return d.Secret != "" }
 
 // Origin は URL の scheme://host[:port] だけ（一覧に見せる分。パス・クエリ・トークンは出さない）。
 func (d Destination) Origin() string {
@@ -129,12 +136,18 @@ func (s *Store) migrate(ctx context.Context) error {
 	if v == schemaVersion {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS notify_destinations (
+	var err error
+	if v == 0 {
+		_, err = s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS notify_destinations (
 		id         TEXT PRIMARY KEY,
 		name       TEXT NOT NULL UNIQUE,
 		url        TEXT NOT NULL,
+		secret     TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL
 	)`)
+	} else { // 版 1（secret の列が無い）から
+		_, err = s.db.ExecContext(ctx, `ALTER TABLE notify_destinations ADD COLUMN secret TEXT NOT NULL DEFAULT ''`)
+	}
 	if err == nil {
 		_, err = s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
 	}
@@ -145,20 +158,24 @@ func (s *Store) migrate(ctx context.Context) error {
 }
 
 // Add は送り先を登録して返す。名前は 1〜64 字（前後の空白・制御文字なし）で重複しない。url は https（http はループバックだけ）。
-func (s *Store) Add(ctx context.Context, name, rawURL string) (Destination, error) {
+// secret は署名の鍵（空なら署名を付けない。改行・制御文字なし）。
+func (s *Store) Add(ctx context.Context, name, rawURL, secret string) (Destination, error) {
 	if err := checkName(name); err != nil {
 		return Destination{}, err
 	}
 	if rawURL == "" || config.CheckWebhookURL("url", rawURL) != nil {
 		return Destination{}, ErrInvalidURL
 	}
+	if checkSecret(secret) != nil {
+		return Destination{}, ErrInvalidSecret
+	}
 	id, err := newID()
 	if err != nil {
 		return Destination{}, err
 	}
-	d := Destination{ID: id, Name: name, URL: config.Secret(rawURL), CreatedAt: s.now().UTC().Truncate(time.Second)}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO notify_destinations (id, name, url, created_at) VALUES (?, ?, ?, ?)`,
-		d.ID, d.Name, rawURL, d.CreatedAt.Format(time.RFC3339))
+	d := Destination{ID: id, Name: name, URL: config.Secret(rawURL), Secret: config.Secret(secret), CreatedAt: s.now().UTC().Truncate(time.Second)}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO notify_destinations (id, name, url, secret, created_at) VALUES (?, ?, ?, ?, ?)`,
+		d.ID, d.Name, rawURL, secret, d.CreatedAt.Format(time.RFC3339))
 	switch {
 	case err == nil:
 		return d, nil
@@ -170,7 +187,7 @@ func (s *Store) Add(ctx context.Context, name, rawURL string) (Destination, erro
 
 // List は登録順（古い順）の送り先。
 func (s *Store) List(ctx context.Context) ([]Destination, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, url, created_at FROM notify_destinations ORDER BY created_at, rowid`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, url, secret, created_at FROM notify_destinations ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, fmt.Errorf("通知先を読めません: %w", err)
 	}
@@ -194,11 +211,30 @@ func (s *Store) Get(ctx context.Context, id string) (Destination, error) {
 	if !ValidID(id) {
 		return Destination{}, ErrInvalidID
 	}
-	d, err := scan(s.db.QueryRowContext(ctx, `SELECT id, name, url, created_at FROM notify_destinations WHERE id = ?`, id))
+	d, err := scan(s.db.QueryRowContext(ctx, `SELECT id, name, url, secret, created_at FROM notify_destinations WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Destination{}, ErrNotFound
 	}
 	return d, err
+}
+
+// SetSecret は ID の送り先の署名の鍵を書き換える（空なら消して、署名を付けない送り先に戻す）。無ければ ErrNotFound。
+// サーバーを止めずに、次の送信から効く。
+func (s *Store) SetSecret(ctx context.Context, id, secret string) error {
+	if !ValidID(id) {
+		return ErrInvalidID
+	}
+	if checkSecret(secret) != nil {
+		return ErrInvalidSecret
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE notify_destinations SET secret = ? WHERE id = ?`, secret, id)
+	if err != nil {
+		return fmt.Errorf("通知先の secret を書けません: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Any は送り先が 1 件でも登録されているか。
@@ -228,14 +264,14 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scan(r scanner) (Destination, error) {
 	var d Destination
-	var rawURL, created string
-	if err := r.Scan(&d.ID, &d.Name, &rawURL, &created); err != nil {
+	var rawURL, secret, created string
+	if err := r.Scan(&d.ID, &d.Name, &rawURL, &secret, &created); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Destination{}, err
 		}
 		return Destination{}, fmt.Errorf("通知先を読めません: %w", err)
 	}
-	d.URL = config.Secret(rawURL)
+	d.URL, d.Secret = config.Secret(rawURL), config.Secret(secret)
 	d.CreatedAt, _ = time.Parse(time.RFC3339, created) // 自分が書いた形。読めなければゼロ値
 	return d, nil
 }
@@ -247,6 +283,9 @@ func checkName(name string) error {
 	}
 	return nil
 }
+
+// checkSecret は secret が [webhook] secret と同じ検査（改行・制御文字なし）を通るか。エラーに値は入れない。
+func checkSecret(secret string) error { return config.CheckPlainLine("secret", secret) }
 
 func newID() (string, error) {
 	var b [8]byte

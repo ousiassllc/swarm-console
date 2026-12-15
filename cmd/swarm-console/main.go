@@ -5,9 +5,10 @@
 //	swarm-console token add <名前> --scope ops|report [--config <path>]
 //	swarm-console token revoke <名前> [--config <path>]
 //	swarm-console token list [--config <path>]
-//	swarm-console notify add <名前> --url <URL> [--config <path>]
+//	swarm-console notify add <名前> --url <URL> [--secret-file <path>] [--config <path>]
 //	swarm-console notify list [--config <path>]
 //	swarm-console notify remove <ID> [--config <path>]
+//	swarm-console notify secret <ID> --secret-file <path> | --clear [--config <path>]
 //	swarm-console pair [--scope report|ops] [--sessions 0,1] [--name <表示名>] [--config <path>]
 //	swarm-console version [--check]
 package main
@@ -22,6 +23,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ousiassllc/swarm-console/internal/notifycli"
 	"github.com/ousiassllc/swarm-console/internal/pair"
 )
 
@@ -34,9 +36,10 @@ const usage = `Nefos Hub の使い方（コマンド名は swarm-console）:
   swarm-console token add <名前> --scope ops|report [--config <path>]
   swarm-console token revoke <名前> [--config <path>]
   swarm-console token list [--config <path>]
-  swarm-console notify add <名前> --url <URL> [--config <path>]   （完了通知の送り先の登録。ID が標準出力に出る）
+  swarm-console notify add <名前> --url <URL> [--secret-file <path>] [--config <path>]   （完了通知の送り先の登録。ID が標準出力に出る。--secret-file は署名の鍵を 1 行で書いたファイル）
   swarm-console notify list [--config <path>]
   swarm-console notify remove <ID> [--config <path>]
+  swarm-console notify secret <ID> --secret-file <path> | --clear [--config <path>]   （署名の鍵の登録・更新・消去）
   swarm-console pair [--scope report|ops] [--sessions 0,1] [--name <表示名>] [--config <path>]   （swarm-viewer の接続文字列。token が標準出力に入る。pair --help 参照）
   swarm-console version [--check]
 `
@@ -63,7 +66,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "token":
 		err = runToken(args[1:], stdout, stderr)
 	case "notify":
-		err = runNotify(args[1:], stdout, stderr)
+		err = notifycli.Run(args[1:], stdout, stderr)
 	case "pair":
 		err = pair.Run(args[1:], stdout, stderr)
 	case "version":
@@ -84,7 +87,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	case errors.Is(err, errSilent):
 		return 1
-	case errors.Is(err, errUsage), errors.Is(err, pair.ErrUsage):
+	case errors.Is(err, errUsage), errors.Is(err, pair.ErrUsage), errors.Is(err, notifycli.ErrUsage):
 		_, _ = fmt.Fprintf(stderr, "%v\n%s", err, usage)
 		return 2
 	}

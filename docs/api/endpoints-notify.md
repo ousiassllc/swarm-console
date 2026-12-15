@@ -1,22 +1,24 @@
 # API 仕様：完了通知の送り先（通知先）
 
-[API 仕様](endpoints.md) の続き。§5.10 `notify_add`・`notify_list`・`notify_remove` と、`dispatch_task` の `notify_id`（Issue #195。FR-STATE-17）。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
+[API 仕様](endpoints.md) の続き。§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret` と、`dispatch_task` の `notify_id`（Issue #195・#197。FR-STATE-17）。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
 ## 5. ツール（続き）
 
-### 5.10 通知先（`notify_add`・`notify_list`・`notify_remove`）
+### 5.10 通知先（`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`）
 
-完了通知（webhook。FR-STATE）を、依頼した子（ボット）へ直接返すための送り先のマスター。SQLite（`~/.local/share/swarm-console/swarm-console.db`。権限 0600）に持つ。登録・一覧・削除は MCP のツール（`/ops` だけ。`ops` スコープ）とサーバーの CLI（`swarm-console notify add <名前> --url <URL>`・`notify list`・`notify remove <ID>`。`--config` で設定を指す）の両方でできる。サーバーと CLI は同じファイルを開き、サーバーを止めずに、次の送信から効く。
+完了通知（webhook。FR-STATE）を、依頼した子（ボット）へ直接返すための送り先のマスター。SQLite（`~/.local/share/swarm-console/swarm-console.db`。権限 0600）に持つ。登録・一覧・削除・署名の鍵の登録・更新は MCP のツール（`/ops` だけ。`ops` スコープ。`/report` の `tools/list` には出ず、呼べない）とサーバーの CLI（`swarm-console notify add <名前> --url <URL> [--secret-file <ファイル>]`・`notify list`・`notify remove <ID>`・`notify secret <ID> --secret-file <ファイル>|--clear`。`--config` で設定を指す）の両方でできる。サーバーと CLI は同じファイルを開き、サーバーを止めずに、次の送信から効く。
 
 | ツール | 引数 | 返すもの |
 |--------|------|----------|
-| `notify_add` | `name`（1〜64 字。前後の空白・制御文字なし。重複不可）・`url`（`https://…`。`http` はループバック（127.0.0.0/8・::1）と `localhost` だけ。ユーザー名・パスワードは不可。`[webhook] url` と同じ検査） | `{"ok":true,"id":"nd_…","name":…,"origin":"https://host[:port]","created_at":…}` |
-| `notify_list` | なし | `{"destinations":[{"id","name","origin","created_at"}]}`（登録順） |
+| `notify_add` | `name`（1〜64 字。前後の空白・制御文字なし。重複不可）・`url`（`https://…`。`http` はループバック（127.0.0.0/8・::1）と `localhost` だけ。ユーザー名・パスワードは不可。`[webhook] url` と同じ検査）・`secret`（任意。署名の鍵。改行・制御文字なし。`[webhook] secret` と同じ検査。省略・空は署名なし） | `{"ok":true,"id":"nd_…","name":…,"origin":"https://host[:port]","has_secret":…,"created_at":…}` |
+| `notify_list` | なし | `{"destinations":[{"id","name","origin","has_secret","created_at"}]}`（登録順） |
+| `notify_set_secret` | `id`・`secret`（署名の鍵。必須。空文字で消す） | `{"ok":true,"id":…,"has_secret":…}` |
 | `notify_remove` | `id`（`nd_` ＋ 16 桁の小文字 hex） | `{"ok":true,"removed":true,"id":…}` |
 
 - **URL は返さない**。応答・CLI の出力・ログ・台帳には、URL のパス・クエリ（トークンが入りうる）を出さない。`origin`（`scheme://host[:port]`）だけ見える。
-- エラー：名前・URL の誤りと名前の重複は `invalid_args`（`details.field` は `name`・`url`。重複は `details.reason: "duplicate"`）、`id` の形の誤りは `invalid_args`（`field: id`）、無い `id` は `not_found`（`field: id`）。
-- 送り先には URL だけを持つ。署名（`X-Swarm-Console-Signature`）・`Authorization` は付けない（`[webhook]` の鍵・トークンを別の受け手へ渡さない）。再送の設定（`max_attempts`・`retry_interval`・`timeout`）は `[webhook]` のものを使う。
+- エラー：名前・URL・secret の誤りと名前の重複は `invalid_args`（`details.field` は `name`・`url`・`secret`。重複は `details.reason: "duplicate"`。値は含めない）、`id` の形の誤りは `invalid_args`（`field: id`）、無い `id` は `not_found`（`field: id`）。
+- **署名の鍵（secret。Issue #197）**：送り先ごとに持てる。鍵がある送り先への通知には、`[webhook] secret` と同じ形で `X-Swarm-Console-Signature: sha256=<本文の HMAC-SHA256（hex）>` を付ける（受け手は本文と鍵から同じ値を作って突き合わせる）。鍵が無い送り先は、`[webhook]` で secret が未設定のときと同じく署名なしで送る（`[webhook]` の鍵は使わない）。`Authorization` は付けない（`[webhook]` のトークンを別の受け手へ渡さない）。登録・更新・消去は次の送信から効く（サーバーを止めない）。
+- **鍵は書き込み専用**。`notify_add`・`notify_list`・`notify_set_secret` の応答・CLI の出力・ログ・台帳・エラー文に値は出ず、設定済みかどうか（`has_secret`。CLI の一覧は「署名あり」「署名なし」）だけが見える。CLI では値を引数に書かず（ps・履歴に残るため）、1 行のファイルで渡す（`--secret-file`。末尾の改行は落とす。空のファイルは断る。消すときは `notify secret <ID> --clear`）。再送の設定（`max_attempts`・`retry_interval`・`timeout`）は `[webhook]` のものを使う。
 - 消した送り先を指す、まだ送っていない通知は、デフォルトの送り先へは回さず、送らずに諦める（ログに `reason: "destination_not_found"`。URL は出さない）。
 
 ### 5.11 `dispatch_task` の `notify_id`
