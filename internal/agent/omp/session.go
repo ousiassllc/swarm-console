@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -76,54 +73,9 @@ type turnEnd struct {
 // inTurn はこのやり取りで番が終わっていないか。ユーザーの指示・ツールの結果・ツールの呼び出し（assistant で toolUse）は番の途中。
 func (t turnEnd) inTurn() bool { return t.role != "assistant" || t.stop == "toolUse" }
 
-// sessionFile は pid の omp が開いているセッションの記録。無ければ ""。
-// 開いているファイルは /proc/<pid>/fd で分かる。親のセッションの直下の記録だけを選ぶ（助言役の __advisor.jsonl やサブエージェントの記録は、セッションの名前のフォルダの中にある）。
+// sessionFile は pid の omp が開いているセッションの記録。無ければ ""（transcript.SessionFile）。
 func (a *adapter) sessionFile(pid int) string {
-	procDir, root := a.procDir, a.sessionsDir
-	if procDir == "" {
-		procDir = "/proc"
-	}
-	if root == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		root = filepath.Join(home, ".omp", "agent", "sessions")
-	}
-	fdDir := filepath.Join(procDir, strconv.Itoa(pid), "fd")
-	fds, err := os.ReadDir(fdDir)
-	if err != nil {
-		return ""
-	}
-	var best string
-	var bestTime time.Time
-	for _, fd := range fds {
-		target, err := os.Readlink(filepath.Join(fdDir, fd.Name()))
-		if err != nil || !isSessionFile(root, target) {
-			continue
-		}
-		info, err := os.Stat(target)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if best == "" || info.ModTime().After(bestTime) {
-			best, bestTime = target, info.ModTime()
-		}
-	}
-	return best
-}
-
-// isSessionFile は path が root/<フォルダ>/<名前>.jsonl の形（__ で始まる補助の記録でない）かを返す。
-func isSessionFile(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	parts := strings.Split(rel, string(filepath.Separator))
-	if len(parts) != 2 || parts[0] == ".." {
-		return false
-	}
-	return strings.HasSuffix(parts[1], ".jsonl") && !strings.HasPrefix(parts[1], "__")
+	return transcript.SessionFile(a.procDir, a.sessionsDir, pid)
 }
 
 // lastTurnIn は path の末尾から後ろ向きに読み、since 以降の最後のやり取りを返す。

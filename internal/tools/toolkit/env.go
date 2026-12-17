@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/destination"
@@ -27,6 +28,8 @@ type Deps struct {
 	Profiles  *config.Profiles
 	Templates *render.Templates
 	Queue     *queue.Scheduler // dispatch_task の順番待ち・ペインの予約（dispatch と共通のロック。Issue #177）
+	// Adapters はアダプタ名 → アダプタ。panes_status がサブエージェントの一覧を読むのに使う（agent.SubagentProbe。Issue #220）。nil なら一覧は載らない。
+	Adapters map[string]agent.Adapter
 	// Destinations は完了通知の送り先のマスター（notify_add・notify_list・notify_remove・dispatch_task の notify_id。Issue #195）。
 	Destinations *destination.Store
 	Clock        clock.Clock // nil なら clock.Real

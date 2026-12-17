@@ -3,7 +3,10 @@ package render
 import (
 	"bytes"
 	"encoding/json"
+	"math"
+	"time"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
@@ -36,9 +39,47 @@ type jsonPane struct {
 	// PluginDir は plugin_dir つきで起動したペインだけ（plugin なし・不明はキーごと出さない。Issue #210）。
 	PluginDir string         `json:"plugin_dir,omitempty"`
 	Note      *notes.Summary `json:"note"`
+	// Subagents はサブエージェントが 1 件でもあるペインだけ（無いペインはキーごと出さない。Issue #220）。
+	Subagents []jsonSubagent `json:"subagents,omitempty"`
 	// Truncated は activity を上限で切ったときだけ true（API 仕様 §4。切っていなければキーごと出さない）。
 	Truncated bool `json:"truncated,omitempty"`
 }
+
+// jsonSubagent は panes_status の subagents の 1 件（Issue #220）。親は parent（ペインのエージェント本体の直下は null）、一覧は平ら。
+type jsonSubagent struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Parent     *string `json:"parent"`
+	State      string  `json:"state"`
+	Stage      *string `json:"stage"`
+	Pct        *int    `json:"pct"`
+	StartedAt  string  `json:"started_at"`
+	UpdatedAt  string  `json:"updated_at"`
+	ElapsedSec int     `json:"elapsed_sec"`
+	CtxTokens  int     `json:"ctx_tokens"`
+	CostUSD    float64 `json:"cost_usd"`
+	Log        string  `json:"log"`
+	RecentFile *string `json:"recent_file"`
+}
+
+func newJSONSubagents(subs []agent.Subagent) []jsonSubagent {
+	if len(subs) == 0 {
+		return nil
+	}
+	out := make([]jsonSubagent, len(subs))
+	for i, s := range subs {
+		out[i] = jsonSubagent{
+			ID: s.ID, Name: s.Name, Parent: nilIfEmpty(s.Parent), State: string(s.State), Stage: nilIfEmpty(s.Stage), Pct: s.Pct,
+			StartedAt: s.StartedAt.UTC().Format(rfc3339), UpdatedAt: s.UpdatedAt.UTC().Format(rfc3339),
+			ElapsedSec: int(s.Elapsed / time.Second), CtxTokens: s.CtxTokens, CostUSD: round6(s.CostUSD),
+			Log: s.Log, RecentFile: nilIfEmpty(s.RecentFile),
+		}
+	}
+	return out
+}
+
+// round6 は費用を 6 桁（百万分の 1 ドル）に丸める（足し算の誤差の尾を出さない）。
+func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }
 
 type jsonWarning struct {
 	Code    string `json:"code"`
@@ -94,7 +135,7 @@ func newJSONPane(p *pane.PaneState) jsonPane {
 	jp := jsonPane{
 		Pos: p.Pos, ID: p.ID, Agent: nilIfEmpty(p.Agent), State: string(p.State), Title: p.Title, Cwd: p.Cwd,
 		Elapsed: nilIfEmpty(p.Elapsed), Activity: nilIfEmpty(p.Activity), ChangedAgo: nilIfEmpty(p.ChangedAgo),
-		Truncated: p.ActivityTrunc, PluginDir: p.PluginDir,
+		Truncated: p.ActivityTrunc, PluginDir: p.PluginDir, Subagents: newJSONSubagents(p.Subagents),
 	}
 	if p.Note != nil && !p.Note.IsZero() {
 		n := *p.Note
