@@ -55,7 +55,7 @@ func TestPaneGoesIdleWhenNoSubagentRuns(t *testing.T) {
 	}
 }
 
-// サブエージェントが走っていても、質問中（asking）・シェル（shell）・サブエージェントを持たないアダプタのペインの状態は変えない。
+// サブエージェントが走っていても、質問中（asking）・サブエージェントを持たないアダプタのペインの状態は変えない。
 func TestSubagentDoesNotChangeOtherStates(t *testing.T) {
 	g := newLogRig(t)
 	g.probe.SetSubagents(logPID, subs(agent.SubagentRunning))

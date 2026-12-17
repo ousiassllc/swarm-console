@@ -102,12 +102,13 @@ func sub(state agent.SubagentState) []agent.Subagent {
 // 全部終わって idle に戻ったら、その回の pane.idle_report が 1 回だけ届く。
 func TestNoIdleReportWhileSubagentRuns(t *testing.T) {
 	g := newRig(t)
-	g.see(time.Second) // サブエージェントの無い入力待ち。回はまだ無い
-	g.probe.SetSubagents(ompPID, sub(agent.SubagentRunning))
-	if got := g.see(5 * time.Second); got != agent.StateWorking {
-		t.Fatalf("サブエージェントが running なのに %s, want working", got)
+	g.env.Tmux.SetScreen("%0", panetest.ScreenWorking("omp", "1", "サブエージェントを呼ぶ"))
+	if got := g.see(time.Second); got != agent.StateWorking { // 本体が作業中。回が始まる
+		t.Fatalf("本体が作業中なのに %s, want working", got)
 	}
+	g.probe.SetSubagents(ompPID, sub(agent.SubagentRunning))
 	g.writeReport() // 本体が最終報告を書いて入力待ちに戻ったが、サブエージェントはまだ走っている
+	g.env.Tmux.SetScreen("%0", panetest.ScreenIdle("omp"))
 	for range 30 {
 		if got := g.see(30 * time.Second); got != agent.StateWorking {
 			t.Fatalf("サブエージェントが running の間に %s, want working", got)
