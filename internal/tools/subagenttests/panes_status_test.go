@@ -1,15 +1,30 @@
-package tooltests_test
+// Package subagenttests は、panes_status が omp のサブエージェント（agent.SubagentProbe）を subagents[] に載せ、state に数えることを確かめる。
+package subagenttests
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/tools"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolstest"
 )
+
+// call は /ops に出ているツール name を args で呼ぶ。
+func call(t *testing.T, f *toolstest.Fixture, name, args string) (string, error) {
+	t.Helper()
+	tool, ok := f.Tools.Lookup(toolkit.EndpointOps, name)
+	if !ok {
+		t.Fatalf("ツール %s がありません", name)
+	}
+	res, err := tool.Handler(context.Background(), auth.Client{Name: "tester", Scope: auth.ScopeOps}, json.RawMessage(args))
+	return res.Text, err
+}
 
 // subProbeAdapter は agent.SubagentProbe を実装するアダプタ（panetest.FakeAdapter と同じ最小限に Subagents を足したもの）。
 type subProbeAdapter struct {

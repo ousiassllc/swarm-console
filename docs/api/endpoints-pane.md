@@ -1,6 +1,6 @@
 # API 仕様：ペインを見る・操作するツール
 
-[API 仕様](endpoints.md) の続き。§5 ツールのうち、§5.1 見る（`panes_status`・`pane_tail`・`ask_card`・`report_read`）と §5.2 操作する（`ask_pick`・`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`）を定める。§5.2 の `send_text` は [API 仕様：ペインへテキストを送る](endpoints-send.md) に分けてある。
+[API 仕様](endpoints.md) の続き。§5 ツールのうち、§5.1 見る（`panes_status`・`pane_tail`・`report_read`）と §5.2 操作する（`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`）を定める。§5.1 の `ask_card`・§5.2 の `ask_pick` は [API 仕様：質問カードを読む・答える](endpoints-ask.md) に、§5.2 の `send_text` は [API 仕様：ペインへテキストを送る](endpoints-send.md) に分けてある。
 
 改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
@@ -65,39 +65,7 @@
 
 omp が tern の画面（TSP。`capture-pane` が空）を出しているペインは、会話の記録から組み立てた画面（直近の指示・応答・`▸ <ツール>: <意図>`）を返す（`raw` でも同じ。飾りの行は付くが、`tsp;f;{…}` のフレームは出さない。[P-112](../architecture/decisions.md)）。
 
-#### `ask_card`
-
-| 引数 | 型 | 必須 |
-|------|-----|------|
-| `pane` | string | 必須 |
-| `session` | string | 任意 |
-
-```json
-{"asking": true, "question": "(2) の Go での範囲をどうしますか？",
- "options": [{"n": 1, "label": "TS 仕様どおり", "recommended": true}, {"n": 2, "label": "ライブラリ関数として拡張"}],
- "cursor": 1, "allows_custom": true}
-```
-
-`question`・`options`・`cursor`・`allows_custom` は、画面に開いているカードのもの。
-
-質問が 2 つ以上のフォーム（omp の `ask` が `fieldset` を複数並べた html）は、全問を `questions` で返し、画面に開いている質問の番号を `current` で返す（Issue #185）。全問は会話の記録（omp はセッションの jsonl の `ask` の呼び出し）から読む。1 問だけのフォーム・普通のカードには `questions`・`current` を付けない（今までの形のまま）。
-
-```json
-{"asking": true, "question": "2. 時刻の入れ方",
- "options": [{"n": 1, "label": "同意の時刻を入れる", "recommended": true}, {"n": 2, "label": "入れない"}],
- "cursor": 1, "allows_custom": true,
- "questions": [
-   {"n": 1, "question": "1. 入力の検証", "options": [{"n": 1, "label": "必須にする"}, {"n": 2, "label": "任意にする", "recommended": true}], "allows_custom": true},
-   {"n": 2, "question": "2. 時刻の入れ方", "options": [{"n": 1, "label": "同意の時刻を入れる", "recommended": true}, {"n": 2, "label": "入れない"}], "allows_custom": true},
-   {"n": 3, "question": "3. 対応する範囲", "options": [{"n": 1, "label": "読み取り"}, {"n": 2, "label": "書き込み"}], "multi": true, "allows_custom": true}],
- "current": 2}
-```
-
-- `questions[].options` の `recommended` は、html の `checked`（`questions` 形式は `recommended`）の選択肢（omp が最初にカーソルを合わせる位置）。`multi` は複数選択（チェックボックス）の質問だけ `true`。`allows_custom` は「その他」の行があるか。
-- `current` は、画面のカードの質問文が `questions` のどれかと一致したときの番号。omp が tern の画面（TSP）を出しているペインは、画面に最初の 1 問しか映らず、いま開いている質問が分からないので、`current` を付けない。
-- 上限は質問 20・選択肢 20（質問ごと）・質問文 1000 字・選択肢の文言 300 字。切ったら `truncated: true`。
-
-`asking` でなければ `{"asking": false}`。`unknown` のペインは `unsupported_agent`。
+#### `ask_card` → [endpoints-ask.md](endpoints-ask.md#ask_card)
 
 #### `report_read`
 
@@ -134,41 +102,7 @@ omp が tern の画面（TSP。`capture-pane` が空）を出しているペイ�
 
 共通の返り値：`{"ok": bool, "state": "...", ...}`。操作後の状態はスナップショットを取り直した結果。
 
-#### `ask_pick`
-
-| 引数 | 型 | 必須 | 説明 |
-|------|-----|------|------|
-| `pane` | string | 必須 | |
-| `session` | string | 任意 | §4.1 |
-| `n` | int | `text`・`answers` がなければ必須 | 選ぶ番号（1 始まり） |
-| `text` | string | 任意 | 「その他」に打つ文字。`n` と同時指定は不可（P-10）。8000 字まで、制御文字は §5.2 [`send_text`](endpoints-send.md#send_text) と同じ規則 |
-| `answers` | array | 任意 | 質問が複数のフォームに、先頭の質問から順にまとめて答える（Issue #185）。1 つが 1 問の答えで、`{"n": 2}` か `{"text": "…"}`（どちらか一方。`text` の規則は上と同じ）。`n`・`text` と同時指定は不可。空配列は `invalid_args` |
-
-```json
-{"ok": true, "state": "working", "picked": {"n": 1, "label": "TS 仕様どおり"}, "card_closed": true}
-```
-
-`answers` で答えたときの応答（質問ごとの結果が `answers` に入る。`question` は質問の番号。「その他」に打ったときは `custom: true` だけで、本文は返さない。`picked` は付かない）:
-
-```json
-{"ok": true, "state": "working", "card_closed": true,
- "answers": [{"question": 1, "picked": {"n": 1, "label": "必須にする"}}, {"question": 2, "custom": true}]}
-```
-
-`answers` は、答えの数が質問の数（`ask_card` の `questions`）と同じで、各 `n` が選択肢の範囲内、`text` が「その他」のある質問のときだけ受け付ける。合わなければ、キーを 1 つも送らずに `invalid_args`（`details.questions`）・`option_out_of_range`・`custom_not_allowed`（`details.question`）で断る。送り始めたあとは質問ごとに画面を取り直して確かめ、質問が答えようとしている質問と違う（`details.reason: question_mismatch`）・次の質問が開かずに `Submit` の行やフォームの終わりになった（`details.reason: form_ended`）・カーソルが合わない、のどれかなら、そこで Enter を送らずに `cursor_mismatch` で止める（`details.question` は止まった質問の番号。それまでの答えは送ってあるので、残りは `ask_card` で読み直す）。最後の質問のあと `Submit` の行へカーソルが移ったら Enter を 1 回だけ送って確定し、フォームが閉じて作業に戻ったか（`card_closed`）を返す。
-
-キーを送ったあとは、画面にカーソルの移動が映るまで（1 試行あたり最大 1 秒）画面を取り直して確かめる。映る前に次のキーを送らない。カーソルが 3 回の試行で合わなければ（最大 3 秒）`cursor_mismatch`（Enter は送らない）。カードが閉じず `working` にもならなければ `{"ok": false, "state": "asking", "card_closed": false}`。
-omp v19 の質問フォームは、選択肢を選ぶ Enter のあとカーソルが `Submit` の行に移り、もう 1 回 Enter を送るまで回答が確定しない。`ask_pick` は、カードが閉じるのを待つ間に `Submit` の行へカーソルが移ったのを見たら、Enter をもう 1 回だけ送る（`text` で「その他」を選んだときも同じ）。質問が複数のフォームで、選んだあとに別の質問が開いたときは、待たずに `{"ok": false, "state": "asking", "picked": {…}, "card_closed": false}` を返す。次の質問は `ask_card` で読み直すか、最初から `answers` でまとめて答える。複数選択（チェックボックス）の質問は、`n` 番にカーソルを合わせたあと、`n` 番がまだチェックされていなければ Space でチェックを付け、画面にチェックが映るのを確かめてから Enter を送る（すでにチェックされていれば Space は送らない＝外さない。ほかの選択肢のチェックは触らない）。チェックが映らなければ `cursor_mismatch`（Enter は送らない）。
-
-omp が tern の画面（TSP）のペインでは、カーソルが画面に映らないので、カーソルは最初の位置（`recommended`、無ければ 1 番）にあるとして Up/Down の差分・（複数選択なら Space）・Enter を送り、500 ms たっても質問のままなら Submit の Enter を送って、回答が記録されて質問でなくなったら閉じたと見る。**質問が 2 つ以上のフォーム**に `n` だけで答えるのは `cursor_mismatch`（`details.reason: native_form`、`details.questions`）、**`text`（その他への自由入力）**は `custom_not_allowed`（`details.reason: native`）で、キーを送らずに断る（[P-113](../architecture/decisions.md)）。質問が複数のフォームは `answers` でまとめて答える。会話の記録から読んだ全問について、質問ごとに最初の位置（`recommended`、無ければ 1 番）からの Up/Down の差分・（複数選択なら Space）・Enter を送り（質問のあと 500 ms 待つ）、最後に質問のままなら Submit の Enter を 1 回送る。`answers` に `text` を含むとき、`recommended` を持つ複数選択の質問（最初からチェックが付いているか画面から読めない。`details.reason: native_multi_recommended`）、全問を読めないときは、キーを送らずに断る（P-134）。
-
-tern の画面の `answers` は、送る前にフォーカスとカーソルを確かめられない。質問の枠ではなく入力欄にフォーカスがある（人が Esc を押した・`send_escape` の Esc が 1 回だけ効いた）・人がカーソルを動かした、のどれかだと、キーが答えのとおりに効かず、別の答えで確定することがある。そのため、フォームが閉じたら会話の記録（omp の `ask` の結果の `details.answers`）を読んで、送った答えと照らし合わせる。全問が送った番号どおりなら、これまでどおり `ok: true`。1 問でも違う（「その他」になった・チェックが 2 つ以上付いた・答えが無いを含む）か、記録を読めなければ `{"ok": false, "card_closed": true}` で、`answers` には**記録された実際の答え**を返す（送るつもりだった答えではない）。記録の答えが選択肢と結び付かない（答えが無い）質問は `question` だけ、複数選択で 2 つ以上にチェックが付いた質問は `picked` ではなく `picks`（`[{"n": 1, "label": "…"}, …]`）に全部入れる。記録を読めない（取り消された・答えが書かれていない）ときは `answers` を付けない。確定した答えは取り消せないので、違っていたら作業中のエージェントへ正しい答えを `send_text` で伝える。
-
-```json
-{"ok": false, "state": "working", "card_closed": true,
- "answers": [{"question": 1, "picked": {"n": 2, "label": "任意にする（おすすめ）"}}, {"question": 2, "picked": {"n": 2, "label": "入れない"}},
-             {"question": 3, "picked": {"n": 1, "label": "読み取り"}}, {"question": 4, "picked": {"n": 2, "label": "数値"}}]}
-```
+#### `ask_pick` → [endpoints-ask.md](endpoints-ask.md#ask_pick)
 
 #### `send_text` → [endpoints-send.md](endpoints-send.md#send_text)
 

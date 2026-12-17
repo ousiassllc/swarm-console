@@ -1,4 +1,4 @@
-package config
+package profilestests
 
 import (
 	"os"
@@ -6,11 +6,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ousiassllc/swarm-console/internal/config"
 )
 
 func TestLoadProfilesDefault(t *testing.T) {
 	for _, path := range []string{"", filepath.Join(t.TempDir(), "profiles.toml")} {
-		p, err := LoadProfiles(path)
+		p, err := config.LoadProfiles(path)
 		if err != nil {
 			t.Fatalf("%q: %v", path, err)
 		}
@@ -43,12 +45,12 @@ func TestLoadProfilesFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := LoadProfiles(path)
+	p, err := config.LoadProfiles(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(p.Common, []string{"共通 {report_path} と {report_path}"}) || len(p.Profiles) != 9 ||
-		!reflect.DeepEqual(p.Profiles["docs"], Profile{Name: "docs", Rules: []string{"d {report_path}"}}) {
+		!reflect.DeepEqual(p.Profiles["docs"], config.Profile{Name: "docs", Rules: []string{"d {report_path}"}}) {
 		t.Fatalf("%+v", p)
 	}
 }
@@ -90,7 +92,7 @@ func TestLoadProfilesRejects(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			p, err := LoadProfiles(path)
+			p, err := config.LoadProfiles(path)
 			if err == nil {
 				t.Fatalf("エラーのはず: %+v", p)
 			}
@@ -103,7 +105,7 @@ func TestLoadProfilesRejects(t *testing.T) {
 
 func TestLoadProfilesUnreadable(t *testing.T) {
 	// ファイルが無いのとは違い、ディレクトリなど読めないものは組み込みに黙って落とさずエラー。
-	if _, err := LoadProfiles(t.TempDir()); err == nil {
+	if _, err := config.LoadProfiles(t.TempDir()); err == nil {
 		t.Fatal("ディレクトリはエラーのはず")
 	}
 }
@@ -136,11 +138,11 @@ func TestLoadProfilesOmitCommonValidation(t *testing.T) {
 		"空の行":          "[profile.a]\nomit_common = [\" \"]\nrules=[\"a\"]\n",
 		"配列でない":        "[profile.a]\nomit_common = \"x\"\nrules=[\"a\"]\n",
 	} {
-		if _, err := LoadProfiles(writeProfiles(t, profilesBody(`"x"`, extra))); err == nil {
+		if _, err := config.LoadProfiles(writeProfiles(t, profilesBody(`"x"`, extra))); err == nil {
 			t.Errorf("%s: エラーのはず", name)
 		}
 	}
-	p, err := LoadProfiles(writeProfiles(t, profilesBody(`"x", "y"`, "[profile.a]\nomit_common = [\"y\", \"無い行\"]\nrules=[\"a\"]\n")))
+	p, err := config.LoadProfiles(writeProfiles(t, profilesBody(`"x", "y"`, "[profile.a]\nomit_common = [\"y\", \"無い行\"]\nrules=[\"a\"]\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +154,7 @@ func TestLoadProfilesOmitCommonValidation(t *testing.T) {
 // 設定に merge があればそれを使う（組み込みで上書きしない）。必須ではない。
 func TestLoadProfilesConfiguredMergeWins(t *testing.T) {
 	body := profilesBody(`"x"`, "[profile.merge]\ninherit_common = false\nrules = [\""+secretRule+"\", \""+reportRule+"\"]\n")
-	p, err := LoadProfiles(writeProfiles(t, body))
+	p, err := config.LoadProfiles(writeProfiles(t, body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +167,7 @@ func TestLoadProfilesConfiguredMergeWins(t *testing.T) {
 func TestLoadProfilesInheritCommon(t *testing.T) {
 	extra := "[profile.a]\nrules=[\"a\"]\n[profile.b]\ninherit_common = true\nrules=[\"b\"]\n" +
 		"[profile.c]\ninherit_common = false\nrules=[\"" + secretRule + "\", \"" + reportRule + "\", \"c\"]\n"
-	p, err := LoadProfiles(writeProfiles(t, profilesBody(`"x"`, extra)))
+	p, err := config.LoadProfiles(writeProfiles(t, profilesBody(`"x"`, extra)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +180,7 @@ func TestLoadProfilesInheritCommon(t *testing.T) {
 
 // 組み込みの common・sweep・fix・investigate の文面が変わっていない（#175・#176・#180 で変えてよいのは common の最終報告の行と、#180 のバックグラウンドのジョブの行だけ）。
 func TestLoadProfilesDefaultTextUnchangedExceptReport(t *testing.T) {
-	p, err := LoadProfiles("")
+	p, err := config.LoadProfiles("")
 	if err != nil {
 		t.Fatal(err)
 	}

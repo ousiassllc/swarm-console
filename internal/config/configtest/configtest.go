@@ -1,4 +1,4 @@
-// Package configtest はテストが config.toml の report_dir に使うフォルダを用意する。
+// Package configtest はテストが config.toml の report_dir に使うフォルダと、config.toml を書いて読む補助を用意する。
 // report_dir は /tmp/swarm-console の下だけ許される（NFR-SEC-14。config.ReportRoot）ので、t.TempDir() は使えない。
 package configtest
 
@@ -23,4 +23,25 @@ func ReportDir(t testing.TB) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	return filepath.Join(base, "reports")
+}
+
+// WriteConfig は t.TempDir() の下の conf/config.toml に body を書いて config.Load で読む。
+// ホームフォルダ（HOME）は同じフォルダの下の home に差し替える。返す文字列は t.TempDir() で、Load の結果と error はそのまま返す。
+func WriteConfig(t *testing.T, body string) (*config.Config, string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	path := filepath.Join(dir, "conf", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	return cfg, dir, err
 }
