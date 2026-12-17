@@ -26,3 +26,13 @@ func (a *adapter) BackgroundJobs(s agent.Screen) bool {
 	}
 	return false
 }
+
+// waitLine は omp の待機ツールの行（`▸ wait: Waiting for subagents`）。行頭の記号 1 字は付いても付かなくてもよい（Issue #218）。
+var waitLine = regexp.MustCompile(`(?i)^\s*\S?\s*wait:\s*waiting for\b`)
+
+// Waiting はステータス行より上の最後の本文の行が待機の行か。
+func (a *adapter) Waiting(s agent.Screen) bool {
+	lines := agent.TrimScreen(s.Lines)
+	idx := a.statusIndex(lines)
+	return idx >= 0 && agent.LastBodyLineMatches(lines, idx, waitLine)
+}

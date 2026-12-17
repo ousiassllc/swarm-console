@@ -158,6 +158,13 @@ type JobProbe interface {
 	BackgroundJobs(s Screen) bool
 }
 
+// WaitProbe は、画面にサブエージェントなどの完了を待つ行が出るエージェントのアダプタが、Adapter に加えて実装する（omp。Issue #218）。
+// 待っている間は画面が変わらないので、working のまま画面が変わらなくても stalled にしない。
+type WaitProbe interface {
+	// Waiting は画面の最後の本文の行が、完了を待つ行（omp の `▸ wait: Waiting for subagents`）か。
+	Waiting(s Screen) bool
+}
+
 // Reaction は、作業中のエージェントに送った指示への反応（Issue #120。decisions.md P-109）。
 type Reaction string
 

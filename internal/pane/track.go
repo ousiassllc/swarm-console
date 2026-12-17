@@ -53,7 +53,7 @@ func (r *SnapshotRegistry) track(id string, o observation, now time.Time) (chang
 		h.changedAt = now
 	}
 	state = o.state
-	if state == agent.StateWorking && now.Sub(h.changedAt) >= r.deps.Cfg.StalledAfter {
+	if state == agent.StateWorking && !o.waiting && now.Sub(h.changedAt) >= r.deps.Cfg.StalledAfter {
 		state = agent.StateStalled
 	}
 	if state == agent.StateWorking || state == agent.StateStalled {

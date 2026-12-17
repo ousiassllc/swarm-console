@@ -15,12 +15,16 @@ import (
 //	WORKING を含む行 → working、ASK を含む行 → asking、それ以外 → idle
 //	"ACT: ..." 行 → Activity、"EL: ..." 行 → Elapsed、"Q: ..." 行 → 質問
 //	"[ ] 1 label" / "[>] 2 label" → 選択肢（> がカーソル）、"[ ] other" / "[>] other" → 自由入力の項
+//	"WAITING" を含む行 → 完了待ち（WaitProbe。working でも stalled にならない）
 //	"SPINNER" を含む行は StableText から除く、"STATUSLINE" を含む行は Clean で除く
 type FakeAdapter struct {
 	AgentName string
 }
 
-var _ agent.Adapter = FakeAdapter{}
+var (
+	_ agent.Adapter   = FakeAdapter{}
+	_ agent.WaitProbe = FakeAdapter{}
+)
 
 var optRE = regexp.MustCompile(`^\[( |>)\] (\d+|other)(?: (.*))?$`)
 
@@ -72,6 +76,9 @@ func (a FakeAdapter) Detect(s agent.Screen) agent.Detection {
 	}
 	return d
 }
+
+// Waiting は "WAITING" を含む行があるか（サブエージェントなどの完了待ち。Issue #218）。
+func (a FakeAdapter) Waiting(s agent.Screen) bool { return contains(s.Lines, "WAITING") }
 
 // ParseCard は質問カードの約束ごとを読む。選択肢が無ければ ok=false（自由入力欄が開いている状態など）。
 func (a FakeAdapter) ParseCard(s agent.Screen) (agent.Card, bool) {
@@ -158,6 +165,11 @@ func ScreenIdle(name string) string { return "[" + name + "] ready\n> " }
 // ScreenWorking は作業中の画面。spin を変えても StableText は変わらない。
 func ScreenWorking(name, spin, body string) string {
 	return "[" + name + "] WORKING SPINNER" + spin + "\nACT: " + body + "\n> "
+}
+
+// ScreenWorkingWaiting は作業中で、最後の行がサブエージェントなどの完了待ちの画面。
+func ScreenWorkingWaiting(name, spin, body string) string {
+	return ScreenWorking(name, spin, body) + "\nWAITING for subagents"
 }
 
 // ScreenShell はシェルのプロンプトだけの画面。

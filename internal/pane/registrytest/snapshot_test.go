@@ -132,6 +132,29 @@ func TestStalledAndChangedAt(t *testing.T) {
 	}
 }
 
+// Issue #218：最後の行が完了待ち（`wait: Waiting for subagents`）の画面は、画面が stalled_after 変わらなくても working のまま。
+func TestWaitingScreenIsNotStalled(t *testing.T) {
+	env := panetest.NewEnv()
+	env.Tmux.SetPanes(env.Pane("%0", 100, 0, 0, panetest.ScreenWorkingWaiting("omp", "a", "wait"), []string{"omp"}))
+	r := newTestRegistry(t, env)
+	mustRefresh(t, r)
+	env.Clock.Advance(time.Hour)
+	env.Tmux.SetScreen("%0", panetest.ScreenWorkingWaiting("omp", "b", "wait"))
+	got := byID(t, mustRefresh(t, r), "%0")
+	if got.State != agent.StateWorking || got.ChangedAgo != "1h00m" {
+		t.Fatalf("待機中は working のまま: %+v", got)
+	}
+	// 待機の行が消えて画面が止まったままなら、これまでどおり stalled。
+	env.Tmux.SetScreen("%0", panetest.ScreenWorking("omp", "c", "wait"))
+	env.Clock.Advance(time.Second)
+	mustRefresh(t, r)
+	env.Clock.Advance(16 * time.Minute)
+	env.Tmux.SetScreen("%0", panetest.ScreenWorking("omp", "d", "wait"))
+	if got := byID(t, mustRefresh(t, r), "%0"); got.State != agent.StateStalled {
+		t.Fatalf("待機の行が無い止まった画面は stalled: %+v", got)
+	}
+}
+
 func TestNewPaneAfterStartupChangedAtIsNow(t *testing.T) {
 	env := panetest.NewEnv()
 	env.Tmux.SetPanes(env.Pane("%0", 100, 0, 0, panetest.ScreenIdle("omp"), []string{"omp"}))

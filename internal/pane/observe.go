@@ -37,6 +37,7 @@ type observation struct {
 	elapsed   string
 	hash      string
 	readable  bool
+	waiting   bool // 画面の最後の行が完了待ち（サブエージェントなど）。working のまま変化がなくても stalled にしない（Issue #218）
 }
 
 func hashText(s string) string {
@@ -85,6 +86,9 @@ func (r *SnapshotRegistry) observe(ctx context.Context, p tmux.PaneInfo) observa
 		}
 	case agent.StateWorking:
 		o.state = agent.StateWorking
+		if wp, ok := ad.(agent.WaitProbe); ok {
+			o.waiting = wp.Waiting(screen)
+		}
 	}
 	o.state = r.confirmByLog(p.ID, ad, pid, o.state)
 	return o
