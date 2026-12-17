@@ -63,6 +63,9 @@ type PaneState struct { //nolint:revive // render・tools が使う公開契約�
 	// PluginDir はこのペインのエージェント（claude）を plugin_dir つきで起動したときの plugin_dir（検証済みの実パス）。plugin なし・不明は ""（JSON ではキーごと出さない。Issue #210）。
 	// スナップショットを作る pane は知らない。plugin_dir を覚えている queue の記録から、panes_status が返す直前に足す。
 	PluginDir string
+	// Subagents はこのペインのエージェントが動かしているサブエージェントの一覧（agent.SubagentProbe）。無い・読めないときは nil（JSON ではキーごと出さない。Issue #220）。
+	// スナップショットを作る pane は読まない。panes_status が返す直前に足す（PluginDir と同じ）。
+	Subagents []agent.Subagent
 }
 
 // Snapshot は不変のスナップショット。At が report の時刻になる。

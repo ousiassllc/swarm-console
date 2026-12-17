@@ -39,7 +39,7 @@ func (e *env) panesStatus(ctx context.Context, c auth.Client, raw json.RawMessag
 	if err != nil {
 		return toolkit.Result{}, err
 	}
-	b, err := render.PanesStatusJSON(e.withPluginDirs(snap))
+	b, err := render.PanesStatusJSON(e.withSubagents(e.withPluginDirs(snap)))
 	if err != nil {
 		return toolkit.Result{}, apperr.Wrap(apperr.Internal, err)
 	}
@@ -62,6 +62,38 @@ func (e *env) withPluginDirs(snap *pane.Snapshot) *pane.Snapshot {
 		out.Panes[i].PluginDir = dirs[out.Panes[i].ID]
 	}
 	return &out
+}
+
+// withSubagents は snap の omp などのペインに、サブエージェントの一覧を足したコピーを返す（Issue #220）。
+// pid の分かるペインのうち、アダプタが agent.SubagentProbe を実装しているものだけを読む。スナップショットは共有なので書き換えない。
+// 一覧のあるペインが無ければ snap をそのまま返す。
+func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
+	if len(e.Adapters) == 0 {
+		return snap
+	}
+	now := e.Now()
+	var out *pane.Snapshot
+	for i := range snap.Panes {
+		p := &snap.Panes[i]
+		sp, ok := e.Adapters[p.Agent].(agent.SubagentProbe)
+		if !ok || p.AgentPID == 0 {
+			continue
+		}
+		subs := sp.Subagents(p.AgentPID, now)
+		if len(subs) == 0 {
+			continue
+		}
+		if out == nil {
+			cp := *snap
+			cp.Panes = slices.Clone(snap.Panes)
+			out = &cp
+		}
+		out.Panes[i].Subagents = subs
+	}
+	if out == nil {
+		return snap
+	}
+	return out
 }
 
 type agentCounts struct {

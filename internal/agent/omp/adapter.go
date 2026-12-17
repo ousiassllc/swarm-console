@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/agent/omp/subagents"
 )
 
 // Name はアダプタ名。
@@ -44,6 +45,7 @@ type adapter struct {
 	procDir     string
 	sessionsDir string
 	now         func() time.Time // 空なら time.Now（テストだけが替える）
+	subs        subagents.Reader // サブエージェントの記録の読み取り結果の使い回し（Issue #220）
 }
 
 func init() {

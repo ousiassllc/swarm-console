@@ -175,7 +175,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	paneOps := ops.New(reg)
 	registry, err := tools.New(toolkit.Deps{
 		Cfg: cfg, Registry: reg, Ops: paneOps, Notes: store, Safety: policy, Host: hostReader,
-		Profiles: profiles, Templates: tpl, Queue: sched, Destinations: dests, Clock: clk, Logger: logger,
+		Profiles: profiles, Templates: tpl, Queue: sched, Destinations: dests, Adapters: adapters, Clock: clk, Logger: logger,
 	})
 	if err != nil {
 		return nil, err
