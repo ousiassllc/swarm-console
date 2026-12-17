@@ -1,4 +1,4 @@
-# 実画面から派生（最後の本文行をサブエージェント待ち `wait: Waiting for subagents` に置換）
+# 実画面から派生した合成画面（working.txt の本文行を `▸ wait: Waiting for subagents` に置換）。wait 行の位置・記号は実機の omp では未確認（Issue #218 の記載に合わせた）
  Connected to MCP servers: supabase, deepwiki, nano-banana.
 
 
