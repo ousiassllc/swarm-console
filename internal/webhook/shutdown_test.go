@@ -10,6 +10,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
+	"github.com/ousiassllc/swarm-console/internal/webhook/transport"
 )
 
 // 通信の途中（POST を受け手が受けて、応答する前）で終了しても、その 1 回は送った回数に数えない。
@@ -85,7 +86,7 @@ func TestResumedItemWaitsBackoffBeforePosting(t *testing.T) {
 	h.onSleep = func() { atSleep = append(atSleep, len(h.received())) }
 	h.start()
 	h.n.wg.Wait()
-	if got, want := h.sleeps(), []time.Duration{retryDelay(h.cfg.RetryInterval, 2)}; len(got) != 1 || got[0] != want[0] || want[0] != 60*time.Second {
+	if got, want := h.sleeps(), []time.Duration{transport.RetryDelay(h.cfg.RetryInterval, 2)}; len(got) != 1 || got[0] != want[0] || want[0] != 60*time.Second {
 		t.Fatalf("待ち = %v, want %v", got, want)
 	}
 	if len(atSleep) != 1 || atSleep[0] != 0 || len(h.received()) != 1 {
