@@ -130,3 +130,36 @@ func TestNoIdleReportWhileSubagentRuns(t *testing.T) {
 		t.Fatalf("POST = %d 回, want 1", n)
 	}
 }
+
+// running のまま updated_at が上限（agent.SubagentStaleAfter）を超えて更新されないサブエージェントは、running と見なさない。
+// working が外れて本体の状態（idle）に戻り、止まっていた回の pane.idle_report が 1 回だけ届く（それまでは送らない）。
+func TestIdleReportSentWhenRunningSubagentGoesStale(t *testing.T) {
+	g := newRig(t)
+	g.env.Tmux.SetScreen("%0", panetest.ScreenWorking("omp", "1", "サブエージェントを呼ぶ"))
+	if got := g.see(time.Second); got != agent.StateWorking { // 本体が作業中。回が始まる
+		t.Fatalf("本体が作業中なのに %s, want working", got)
+	}
+	stuck := []agent.Subagent{{ID: "Review", Agent: "omp", Name: "Review", State: agent.SubagentRunning, UpdatedAt: g.env.Clock.Now()}}
+	g.probe.SetSubagents(ompPID, stuck) // この 1 回きりで、このあとは更新されない
+	g.writeReport()
+	g.env.Tmux.SetScreen("%0", panetest.ScreenIdle("omp"))
+	for waited := time.Duration(0); waited < agent.SubagentStaleAfter; waited += 5 * time.Minute {
+		if got := g.see(5 * time.Minute); got != agent.StateWorking {
+			t.Fatalf("更新が止まって %s（上限以内）で %s, want working", waited+5*time.Minute, got)
+		}
+	}
+	if n := g.posts.Load(); n != 0 {
+		t.Fatalf("上限以内に pane.idle_report を %d 回送った", n)
+	}
+
+	if got := g.see(time.Second); got != agent.StateIdle {
+		t.Fatalf("上限を過ぎたのに %s, want idle", got)
+	}
+	testutil.Eventually(t, "上限を過ぎたあとの pane.idle_report が届く", func() bool { g.see(5 * time.Second); return g.posts.Load() >= 1 })
+	for range 5 {
+		g.see(5 * time.Second)
+	}
+	if n := g.posts.Load(); n != 1 {
+		t.Fatalf("POST = %d 回, want 1", n)
+	}
+}

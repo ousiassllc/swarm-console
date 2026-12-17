@@ -91,7 +91,8 @@ func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
 		}
 		out.Panes[i].Subagents = subs
 		// スナップショットを作ったあとに動き出したサブエージェントでも、state と subagents[] が食い違わないようにする（Issue #222）。
-		if p.State == agent.StateIdle && agent.AnyRunning(subs) {
+		// 動いているかは、スナップショットの判定と同じ規則（agent.SubagentStaleAfter を超えて更新が無い running は数えない）。
+		if (p.State == agent.StateIdle || p.State == agent.StateStalled) && agent.AnyRunning(subs, now) {
 			out.Panes[i].State = agent.StateWorking
 		}
 	}
