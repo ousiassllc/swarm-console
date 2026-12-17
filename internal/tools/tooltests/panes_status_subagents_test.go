@@ -174,3 +174,35 @@ func TestPanesStatusSkipsPanesWithoutProbeOrPID(t *testing.T) {
 		}
 	}
 }
+
+func paneState(t *testing.T, f *toolstest.Fixture, pos string) string {
+	t.Helper()
+	text, err := call(t, f, "panes_status", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	_ = json.Unmarshal(panesByPos(t, text)[pos]["state"], &s)
+	return s
+}
+
+// Issue #222: running のサブエージェントがいるペインは、スナップショットが入力待ちでも panes_status の state が working。
+// 全部終わったら idle（スナップショットの状態）に戻る。ほかのペイン（asking・shell・claude など）の state は変わらない。
+func TestPanesStatusIsWorkingWhileSubagentRuns(t *testing.T) {
+	f, ad := withProbe(t, map[int][]agent.Subagent{1000: sampleSubs()}) // Review が running
+	want := map[string]string{"T1": "working", "T2": "asking", "B1": "shell", "B2": "working", "B3": "unknown"}
+	for pos, w := range want {
+		if got := paneState(t, f, pos); got != w {
+			t.Errorf("%s の state = %s, want %s", pos, got, w)
+		}
+	}
+	if f.Registry.Snap.Panes[0].State != agent.StateIdle {
+		t.Error("共有のスナップショットの state を書き換えた")
+	}
+	done := sampleSubs()
+	done[0].State = agent.SubagentDone
+	ad.byPID[1000] = done
+	if got := paneState(t, f, "T1"); got != "idle" {
+		t.Errorf("サブエージェントが全部終わったあとの T1 の state = %s, want idle", got)
+	}
+}

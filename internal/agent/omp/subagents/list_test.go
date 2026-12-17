@@ -234,3 +234,18 @@ func TestSubagentsNone(t *testing.T) {
 		t.Errorf("サブエージェントでない記録が入った: %+v", s)
 	}
 }
+
+// changes.jsonl が書き足されたら、次の読み取りの RecentFile に反映される（読み取り結果の使い回しが古いままにならない）。
+func TestSubagentsRecentFileSeesAppendedChanges(t *testing.T) {
+	g := newSubRig(t)
+	g.put(g.sub, "Fix", subNow.Add(-time.Second), sessionLine(g.main, time.Minute), asst(time.Second, "toolUse", 1, 0))
+	changes := filepath.Join(g.sub, "changes.jsonl")
+	g.write(changes, `{"type":"change","at":1,"agent":"Fix","path":"/w/a.go"}`)
+	if s := g.list(); len(s) != 1 || s[0].RecentFile != "/w/a.go" {
+		t.Fatalf("最初 = %+v", s)
+	}
+	g.write(changes, `{"type":"change","at":1,"agent":"Fix","path":"/w/a.go"}`, `{"type":"change","at":2,"agent":"Fix","path":"/w/b.go"}`)
+	if s := g.list(); len(s) != 1 || s[0].RecentFile != "/w/b.go" {
+		t.Fatalf("書き足したあと = %+v, want RecentFile=/w/b.go", s)
+	}
+}

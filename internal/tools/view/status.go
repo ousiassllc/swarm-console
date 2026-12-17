@@ -66,6 +66,7 @@ func (e *env) withPluginDirs(snap *pane.Snapshot) *pane.Snapshot {
 
 // withSubagents は snap の omp などのペインに、サブエージェントの一覧を足したコピーを返す（Issue #220）。
 // pid の分かるペインのうち、アダプタが agent.SubagentProbe を実装しているものだけを読む。スナップショットは共有なので書き換えない。
+// running のサブエージェントが 1 つでもあれば、入力待ち（idle）のペインの state も working にする（スナップショットの判定と同じ。pane.markSubagentWorking）。
 // 一覧のあるペインが無ければ snap をそのまま返す。
 func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
 	if len(e.Adapters) == 0 {
@@ -79,7 +80,7 @@ func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
 		if !ok || p.AgentPID == 0 {
 			continue
 		}
-		subs := sp.Subagents(p.AgentPID, now)
+		subs := agent.SettleStale(sp.Subagents(p.AgentPID, now), now)
 		if len(subs) == 0 {
 			continue
 		}
@@ -89,6 +90,11 @@ func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
 			out = &cp
 		}
 		out.Panes[i].Subagents = subs
+		// スナップショットを作ったあとに動き出したサブエージェントでも、state と subagents[] が食い違わないようにする（Issue #222）。
+		// subs は上限を過ぎて更新が無い running を stopped にしてある（agent.SettleStale）。running が残っていれば、スナップショットの判定と同じ規則で動いている。
+		if (p.State == agent.StateIdle || p.State == agent.StateStalled) && agent.AnyRunning(subs, now) {
+			out.Panes[i].State = agent.StateWorking
+		}
 	}
 	if out == nil {
 		return snap

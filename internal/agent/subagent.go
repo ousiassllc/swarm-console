@@ -54,3 +54,49 @@ type SubagentProbe interface {
 	// サブエージェントが無い・記録が読めないときは空。
 	Subagents(pid int, now time.Time) []Subagent
 }
+
+// SubagentStaleAfter は、終わった記録がないまま running のサブエージェントの updated_at がこれより古い（now - UpdatedAt > この値）とき、running と見なさない上限（Issue #222）。
+// 異常終了などで running のまま更新が止まったサブエージェントが、ペインをいつまでも working に固定しないため。
+// 45 分は、omp のサブエージェントの会話の記録（約 180 万の行の間隔）で、ツールの結果を待つ間（長いテスト・CI 待ち）の最長が約 32 分だったことに余裕を見た値。
+// 更新が続く（間隔がこれ以下の）running は、何時間走っても running のまま。
+const SubagentStaleAfter = 45 * time.Minute
+
+// Running は s が今も動いているか。State が running で、UpdatedAt が now から SubagentStaleAfter 以内（ちょうどの境目は running）。
+// UpdatedAt が 0（時刻が分からない）の running は、古さを決められないので running のまま。
+func (s Subagent) Running(now time.Time) bool {
+	return s.State == SubagentRunning && (s.UpdatedAt.IsZero() || now.Sub(s.UpdatedAt) <= SubagentStaleAfter)
+}
+
+// SettleStale は subs のうち Running でない running（上限を過ぎて更新が止まったもの）を stopped にし、Elapsed を StartedAt から UpdatedAt までにしたコピーを返す。panes_status の subagents[].state 用（Issue #222）。
+// 止まったものが無ければ subs をそのまま返す（コピーしない）。subs は書き換えない。
+func SettleStale(subs []Subagent, now time.Time) []Subagent {
+	var out []Subagent
+	for i, s := range subs {
+		if s.State != SubagentRunning || s.Running(now) {
+			continue
+		}
+		if out == nil {
+			out = append([]Subagent(nil), subs...)
+		}
+		out[i].State = SubagentStopped
+		// StartedAt が 0（開始が分からない）なら、Sub が Duration の上限に張り付くので 0 にする。
+		out[i].Elapsed = 0
+		if !s.StartedAt.IsZero() {
+			out[i].Elapsed = max(0, s.UpdatedAt.Sub(s.StartedAt))
+		}
+	}
+	if out == nil {
+		return subs
+	}
+	return out
+}
+
+// AnyRunning は subs に、今も動いているサブエージェント（Subagent.Running）が 1 つでもあるか。ペインの状態を working にするかの判定（Issue #222）。
+func AnyRunning(subs []Subagent, now time.Time) bool {
+	for _, s := range subs {
+		if s.Running(now) {
+			return true
+		}
+	}
+	return false
+}

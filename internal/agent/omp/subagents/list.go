@@ -27,6 +27,15 @@ const (
 type Reader struct {
 	mu sync.Mutex
 	m  map[string]cachedSub
+	// changes は changes.jsonl の結果（m とは別。changes.jsonl も .jsonl なので、記録の候補として m にも入るため）。
+	changes map[string]cachedChanges
+}
+
+// cachedChanges は changes.jsonl の末尾から引いた、agent ごとの最後の path（recentFiles）を、(サイズ, 更新時刻) つきで持つ。
+type cachedChanges struct {
+	size   int64
+	mod    time.Time
+	recent map[string]string
 }
 
 type cachedSub struct {
@@ -46,7 +55,7 @@ func (r *Reader) List(main string, started, now time.Time) []agent.Subagent {
 	if len(files) == 0 {
 		return nil
 	}
-	recent := recentFiles(filepath.Join(dir, "changes.jsonl"))
+	recent := r.readRecent(filepath.Join(dir, "changes.jsonl"))
 	seen := make(map[string]bool, len(files))
 	var out []agent.Subagent
 	for _, path := range files {
@@ -188,6 +197,32 @@ func (r *Reader) readSub(path string, info os.FileInfo) (subSummary, bool) {
 	r.m[path] = cachedSub{size: info.Size(), mod: info.ModTime(), sum: sum, ok: ok}
 	r.mu.Unlock()
 	return sum, ok
+}
+
+// readRecent は changes.jsonl の recentFiles を、(サイズ, 更新時刻) が変わるまで使い回す。
+// ペインの状態の判定（Issue #222）で 5 秒ごとに List が呼ばれても、末尾の 256KB を毎回読み直さない。
+func (r *Reader) readRecent(path string) map[string]string {
+	info, err := os.Stat(path)
+	if err != nil {
+		r.mu.Lock()
+		delete(r.changes, path)
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Lock()
+	c, hit := r.changes[path]
+	r.mu.Unlock()
+	if hit && c.size == info.Size() && c.mod.Equal(info.ModTime()) {
+		return c.recent
+	}
+	m := recentFiles(path)
+	r.mu.Lock()
+	if r.changes == nil {
+		r.changes = map[string]cachedChanges{}
+	}
+	r.changes[path] = cachedChanges{size: info.Size(), mod: info.ModTime(), recent: m}
+	r.mu.Unlock()
+	return m
 }
 
 // forgetSubs は dir の下の記録のうち、今回の一覧に無かったものの結果を捨てる。

@@ -114,7 +114,7 @@ erDiagram
 | 項目 | 規則 |
 |------|------|
 | 不変性 | スナップショットは作ったあと変更しない。次のスナップショットが作られるまで読み取り専用 |
-| `state` の決定 | 質問カード → 作業中 → エージェントあり＝`idle` → エージェントなし＋シェル＝`shell` → それ以外 `unknown`。`working` で `now - changed_at ≥ stalled_after` なら `stalled`（画面の最後の行が完了待ち＝アダプタの `WaitProbe` のときを除く。Issue #218） |
+| `state` の決定 | 質問カード → 作業中 → エージェントあり＝`idle`（omp で `running` のサブエージェントがあれば `working`。`updated_at` が 45 分より古い `running` は数えない。Issue #222） → エージェントなし＋シェル＝`shell` → それ以外 `unknown`。`working` で `now - changed_at ≥ stalled_after` なら `stalled`（画面の最後の行が完了待ち＝アダプタの `WaitProbe` のときを除く。Issue #218）。`running` のサブエージェントで working にしたペインも `stalled` にしない（Issue #222） |
 | `changed_at` | 前回と `screen_hash` が違えば更新。起動直後は起動時刻 |
 | `pos` | FR-POS のとおり。固定名があればそれ。スナップショットの `pos` は全体の位置（既定セッションは `T1`、それ以外は `1:T1`）で、最終報告ファイル名と複数セッション許可の resources の名前はこれから付く。1 つのセッションに絞った応答は、そのセッションのペインから接頭辞なしのセッション内の位置を付け直して返す（FR-SESS-7） |
 | セッションでの絞り込み | スナップショットは全セッション分を持つ。`session` を取るツールは、決まったセッションのペインだけを取り出し、`layout`・`warnings` もそのセッションの分に絞って返す（FR-SESS-7・8）。並びの変化（`layout_changed`）の検知もセッションごと |
