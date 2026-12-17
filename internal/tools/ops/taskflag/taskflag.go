@@ -3,6 +3,7 @@ package taskflag
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -43,6 +44,45 @@ func Leading(comment string) []string {
 		rest = rest[end:]
 	}
 	return flags
+}
+
+// PR フローの旗。この順で command に並べる。
+const (
+	FlagFix          = "--fix"
+	FlagPostComments = "--post-comments"
+	FlagMerge        = "--merge"
+)
+
+var prFlowFlags = []string{FlagFix, FlagPostComments, FlagMerge}
+
+// HeadRE は PR の head（40 桁の小文字 hex の完全 SHA）の形。
+var HeadRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// PRFlow は comment の 1 行目が旗だけでできているときに、その旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
+// 1 行目は空白区切りの語で、すべてが --fix・--post-comments・--merge のどれか、または --head <40 桁の小文字 hex>（1 回まで）でなければならない。
+// 1 語でも違えば（旗のあとに文が続く・知らない旗・--merge=true・--merge。・--head の値が SHA でない）、1 行目は文として扱い、旗を 1 つも読まない
+// （--merge でマージが許されるので、旗に見える語を拾わない）。2 行目以降は見ない。--head の値は head 引数と照らすために head で返す（command に写すのは head 引数）。
+func PRFlow(comment string) (flags []string, head string) {
+	first, _, _ := strings.Cut(comment, "\n")
+	words := strings.Fields(first)
+	var seen []string
+	for i := 0; i < len(words); i++ {
+		switch w := words[i]; {
+		case slices.Contains(prFlowFlags, w):
+			seen = append(seen, w)
+		case w == "--head" && head == "" && i+1 < len(words) && HeadRE.MatchString(words[i+1]):
+			i++
+			head = words[i]
+		default:
+			return nil, ""
+		}
+	}
+	for _, f := range prFlowFlags {
+		if slices.Contains(seen, f) {
+			flags = append(flags, f)
+		}
+	}
+	return flags, head
 }
 
 // PRBatch は comment の先頭から --review <fix|ai>・--max-fix <0〜999> を、書いた順に取り出す（それぞれ 1 回まで）。

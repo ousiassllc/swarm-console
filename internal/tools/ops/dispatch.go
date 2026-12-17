@@ -58,7 +58,7 @@ func (e *env) dispatchTool() toolkit.Tool {
 			"title":       toolkit.StrProp("タイトル（shell のとき必須。80 字まで、制御文字なし）"),
 			"command":     toolkit.StrProp("1 行目のスラッシュコマンド（改行・制御文字不可）"),
 			"task":        toolkit.StrProp("やることの本文"),
-			"profile":     toolkit.StrProp("profiles.toml のプロファイル名。マージを頼むときだけ merge（共通の条件を付けない）。merge 以外で command が /merge-closeout だと merge_profile_required"),
+			"profile":     toolkit.StrProp("profiles.toml のプロファイル名。マージを頼むときだけ merge（共通の条件を付けない）。merge 以外で command が /merge-closeout だと merge_profile_required。pr-flow-merge は指定できない（invalid_args。dispatch_task の pr-flow が選ぶ）"),
 			"extra_rules": toolkit.StrArrayProp("追加の条件（各 1 行）"),
 			"note":        toolkit.ObjectProp("一緒に保存するメモ（note_set の set と同じ項目）"),
 			"model":       toolkit.StrProp(modelPropDesc + "。shell のペインを起動するときだけ。idle などの起動済みペインに付けると start_options_not_applicable"),
@@ -154,8 +154,8 @@ func (e *env) checkDispatchArgs(a *dispatchArgs) (render.DispatchInput, error) {
 	if in.Profile, err = toolkit.RequireStr(a.Profile, "profile"); err != nil {
 		return in, err
 	}
-	if _, ok := e.Profiles.Profiles[in.Profile]; !ok {
-		return in, toolkit.InvalidArg("profile")
+	if _, ok := e.Profiles.Profiles[in.Profile]; !ok || in.Profile == config.PRFlowMergeProfile {
+		return in, toolkit.InvalidArg("profile") // pr-flow-merge は dispatch_task の skill=pr-flow が --merge と正しい head で選ぶ profile。手で指定させない（Issue #224）
 	}
 	if a.Command != nil {
 		if err := e.Safety.CheckLine(*a.Command, config.MaxTextRunes); err != nil {

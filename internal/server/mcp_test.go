@@ -160,10 +160,10 @@ func TestDispatchTaskSkillEnumPublished(t *testing.T) {
 			t.Fatal(err)
 		}
 		enum := schema.Properties.Skill.Enum
-		if len(enum) != 22 {
+		if len(enum) != 23 {
 			t.Errorf("skill の enum が %d 個: %v", len(enum), enum)
 		}
-		for _, s := range []string{"code-review-en", "code-review-git", "code-review-git-en", "doc-drift-en", "doc-drift-git", "doc-drift-git-en", "spec-audit-en", "spec-audit-git", "halt-review-en", "design-review-en", "pr-batch", "merge-sweep", "refine-sweep"} {
+		for _, s := range []string{"code-review-en", "code-review-git", "code-review-git-en", "doc-drift-en", "doc-drift-git", "doc-drift-git-en", "spec-audit-en", "spec-audit-git", "halt-review-en", "design-review-en", "pr-batch", "merge-sweep", "refine-sweep", "pr-flow"} {
 			if !slices.Contains(enum, s) {
 				t.Errorf("tools/list の dispatch_task の skill に %s がありません", s)
 			}
