@@ -34,6 +34,16 @@ func TestSettleStale(t *testing.T) {
 	if d := got[0].Elapsed; d != in[0].UpdatedAt.Sub(start) {
 		t.Errorf("stale の Elapsed = %s, want 開始から最後の更新まで", d)
 	}
+	// 開始が分からない（StartedAt が 0）stale は、Elapsed が Duration の上限に張り付かず 0。更新が開始より前でも負にならない。
+	odd := []agent.Subagent{
+		{ID: "nostart", State: agent.SubagentRunning, UpdatedAt: now.Add(-2 * agent.SubagentStaleAfter), Elapsed: time.Duration(1<<63 - 1)},
+		{ID: "backwards", State: agent.SubagentRunning, StartedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-2 * time.Hour)},
+	}
+	for _, s := range agent.SettleStale(odd, now) {
+		if s.State != agent.SubagentStopped || s.Elapsed != 0 {
+			t.Errorf("%s: state = %s, elapsed = %s, want stopped, 0", s.ID, s.State, s.Elapsed)
+		}
+	}
 	if in[0].State != agent.SubagentRunning || in[0].Elapsed != now.Sub(start) {
 		t.Error("渡した一覧を書き換えた")
 	}

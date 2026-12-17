@@ -79,8 +79,10 @@ func SettleStale(subs []Subagent, now time.Time) []Subagent {
 			out = append([]Subagent(nil), subs...)
 		}
 		out[i].State = SubagentStopped
+		// StartedAt が 0（開始が分からない）なら、Sub が Duration の上限に張り付くので 0 にする。
+		out[i].Elapsed = 0
 		if !s.StartedAt.IsZero() {
-			out[i].Elapsed = s.UpdatedAt.Sub(s.StartedAt)
+			out[i].Elapsed = max(0, s.UpdatedAt.Sub(s.StartedAt))
 		}
 	}
 	if out == nil {
