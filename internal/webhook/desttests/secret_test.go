@@ -114,7 +114,7 @@ func TestNotifierPrintsNoConfig(t *testing.T) {
 	var logs strings.Builder
 	slog.New(slog.NewJSONHandler(&logs, nil)).Info("notifier", "n", g.n)
 	out := fmt.Sprintf("%v|%+v|%s|%#v\n%s", g.n, g.n, g.n, g.n, logs.String())
-	for _, secret := range []string{defSecret, defToken, strings.TrimPrefix(g.def.srv.URL, "http://")} {
+	for _, secret := range []string{defSecret, defToken, strings.TrimPrefix(g.def.srv.URL, "http://"), "/def"} {
 		if strings.Contains(out, secret) {
 			t.Errorf("%q が出ています:\n%s", secret, out)
 		}

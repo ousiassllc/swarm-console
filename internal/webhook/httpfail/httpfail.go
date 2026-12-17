@@ -39,7 +39,7 @@ func Retryable(status int, reason string) bool {
 
 // Classify は client.Do のエラーを、URL・ホスト名を含まない固定の理由にする。取り消し・タイムアウト・TLS・名前解決・
 // 接続のほか、分類できない通信の失敗（EOF・接続のリセットなど）も Connect にして再送する
-// （リクエストを作れない失敗だけが Request で、それは post が直接返す）。
+// （リクエストを作れない失敗だけが Request で、それは transport.Post が直接返す）。
 func Classify(err error) string {
 	var certErr *tls.CertificateVerificationError
 	var dnsErr *net.DNSError
