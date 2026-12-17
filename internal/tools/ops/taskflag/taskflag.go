@@ -13,9 +13,7 @@ import (
 const MaxLeading = 8
 
 var (
-	// wordFlagRE は PRFlow が旗として読む 1 語（空白区切りの 1 語全体が旗の形）。
-	wordFlagRE = regexp.MustCompile(`^--[a-z][a-z0-9-]*$`)
-	flagRE     = regexp.MustCompile(`^\s*(--[a-z][a-z0-9-]*)`)
+	flagRE = regexp.MustCompile(`^\s*(--[a-z][a-z0-9-]*)`)
 	// baseFlagRE は単語として現れる --base / --base=（前後が英数字・_・- でない。--baseline や --base-dir には当たらない）。
 	baseFlagRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])--base(?:$|[^A-Za-z0-9_-])`)
 	// valueFlagRE は pr-batch の値つきの旗（--review fix|ai・--max-fix <数>）1 つ。直後は空白か末尾だけ。
@@ -57,25 +55,34 @@ const (
 
 var prFlowFlags = []string{FlagFix, FlagPostComments, FlagMerge}
 
-// PRFlow は comment の 1 行目の先頭に空白区切りで並んだ旗のうち、pr-flow の旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
-// --merge で通常マージが許されるので、Leading より厳しく読む：旗は「--」＋小文字英数字とハイフンだけの 1 語で、直後は空白か行末だけ
-// （--merge。・--mergeして・--merge=true は旗でなく、そこで止める）。2 行目以降は見ない。ほかの旗は command に写さない。
-func PRFlow(comment string) []string {
+// HeadRE は PR の head（40 桁の小文字 hex の完全 SHA）の形。
+var HeadRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// PRFlow は comment の 1 行目が旗だけでできているときに、その旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
+// 1 行目は空白区切りの語で、すべてが --fix・--post-comments・--merge のどれか、または --head <40 桁の小文字 hex>（1 回まで）でなければならない。
+// 1 語でも違えば（旗のあとに文が続く・知らない旗・--merge=true・--merge。・--head の値が SHA でない）、1 行目は文として扱い、旗を 1 つも読まない
+// （--merge でマージが許されるので、旗に見える語を拾わない）。2 行目以降は見ない。--head の値は head 引数と照らすために head で返す（command に写すのは head 引数）。
+func PRFlow(comment string) (flags []string, head string) {
 	first, _, _ := strings.Cut(comment, "\n")
-	var lead []string
-	for _, w := range strings.Fields(first) {
-		if !wordFlagRE.MatchString(w) || len(lead) == MaxLeading {
-			break
+	words := strings.Fields(first)
+	var seen []string
+	for i := 0; i < len(words); i++ {
+		switch w := words[i]; {
+		case slices.Contains(prFlowFlags, w):
+			seen = append(seen, w)
+		case w == "--head" && head == "" && i+1 < len(words) && HeadRE.MatchString(words[i+1]):
+			i++
+			head = words[i]
+		default:
+			return nil, ""
 		}
-		lead = append(lead, w)
 	}
-	var flags []string
 	for _, f := range prFlowFlags {
-		if slices.Contains(lead, f) {
+		if slices.Contains(seen, f) {
 			flags = append(flags, f)
 		}
 	}
-	return flags
+	return flags, head
 }
 
 // PRBatch は comment の先頭から --review <fix|ai>・--max-fix <0〜999> を、書いた順に取り出す（それぞれ 1 回まで）。

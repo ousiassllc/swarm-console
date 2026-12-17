@@ -21,7 +21,6 @@ import (
 var (
 	repoRE  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$`)
 	baseRE  = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$`)
-	headRE  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	closeRE = regexp.MustCompile(`^#[0-9]+(?: +#[0-9]+)*$`)
 )
 

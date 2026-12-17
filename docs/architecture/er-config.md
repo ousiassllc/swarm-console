@@ -217,7 +217,7 @@ rules = [
 | 検証 | 内容 |
 |------|------|
 | 必須 | `common` と、`sweep`・`fix`・`investigate` の 3 プロファイルが存在する（追加は可）。`merge`・`pr-batch`・`merge-sweep`・`pr-flow`・`pr-flow-merge` は必須にしない（Issue #175・#211・#216・#224） |
-| `pr-flow`・`pr-flow-merge` | 組み込みで、`profiles.toml` に無ければ初期値を使う（書いてあればそれ。互いに効かない）。`pr-flow` は共通の条件を 1 行も外さず、マージを許さない。`pr-flow-merge` は共通の「マージ・Issue の close・デプロイはしない。」だけ `omit_common` で外し、通常マージ（`gh pr merge --merge`）だけを許す。`dispatch_task` が `skill=pr-flow` で `comment` の 1 行目に `--merge` があるときだけ `pr-flow-merge` を選ぶ（`send_text` の `profile` には指定できない）（Issue #224） |
+| `pr-flow`・`pr-flow-merge` | 組み込みで、`profiles.toml` に無ければ初期値を使う（書いてあればそれ。互いに効かない）。`pr-flow` は共通の条件を 1 行も外さず、マージを許さない。`pr-flow-merge` は共通の「マージ・Issue の close・デプロイはしない。」だけ `omit_common` で外し、通常マージ（`gh pr merge --merge`）だけを許す。`dispatch_task` が `skill=pr-flow` で `comment` の 1 行目が旗だけでできていて `--merge` があるときだけ `pr-flow-merge` を選ぶ（`send_text` の `profile` には指定できない）（Issue #224） |
 | `merge`・`pr-batch`・`merge-sweep` | `profiles.toml` に `[profile.merge]`（`[profile.pr-batch]`・`[profile.merge-sweep]`）が無ければ、組み込みの `merge`（`pr-batch`・`merge-sweep`）（上記の初期値）を使う。書いてあればそれを使う（組み込みで上書きしない。`merge` を書き換えても `pr-batch`・`merge-sweep` には効かない） |
 | 規則 | 各 `rules` は空でない 1 行の文字列（改行不可）。プレースホルダーは `{report_path}` だけ。他の `{...}` は起動時エラー |
 | `inherit_common` | 任意の bool（既定 `true`）。`true` を省略した今までの `profiles.toml` はそのまま動く。bool 以外（文字列・数値）・綴り違いなどの未知のキーは起動時エラー。`common` には書けない（未知のキー） |

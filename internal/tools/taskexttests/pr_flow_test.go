@@ -39,16 +39,18 @@ func TestPRFlowCommandAndProfile(t *testing.T) {
 		{"--post-comments だけ", `"skill":"pr-flow","pr":7,"comment":"--post-comments"`, "/pr-flow #7 --post-comments", "pr-flow"},
 		{"--merge だけ", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--merge"`, "/pr-flow #7 --merge --head " + hexSHA, "pr-flow-merge"},
 		{"重複は 1 つ", `"skill":"pr-flow","pr":7,"comment":"--fix --fix"`, "/pr-flow #7 --fix", "pr-flow"},
-		{"知らない旗は写さない", `"skill":"pr-flow","pr":7,"comment":"--foo --fix"`, "/pr-flow #7 --fix", "pr-flow"},
-		{"旗の後ろの文は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix 直したら --merge"`, "/pr-flow #7 --fix", "pr-flow"},
+		// 1 行目が旗だけでできていないときは、1 行目全体が文。旗を 1 つも読まない（旗と同じ語があっても command に写さず、--merge も効かない）。
+		{"知らない旗が混ざる 1 行目は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--foo --fix"`, "/pr-flow #7", "pr-flow"},
+		{"旗の後ろの文は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix 直したら --merge"`, "/pr-flow #7", "pr-flow"},
 		{"2 行目の旗は見ない", `"skill":"pr-flow","pr":7,"comment":"--fix\n--merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"1 行目が文なら旗なし", `"skill":"pr-flow","pr":7,"comment":"よろしく\n--merge"`, "/pr-flow #7", "pr-flow"},
-		// 仕様の未決（Issue に無い）：旗の後に文が続く 1 行目も、先頭の旗は旗として読まれ --merge が効く。現状の挙動を固定しているだけ。
-		{"旗の後に文が続く 1 行目", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix --merge は付けない"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
-		{"--merge の直後が日本語", `"skill":"pr-flow","pr":7,"comment":"--fix --mergeしない"`, "/pr-flow #7 --fix", "pr-flow"},
+		{"旗の後に文が続く 1 行目", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix --merge は付けない"`, "/pr-flow #7 --head " + hexSHA, "pr-flow"},
+		{"--merge の直後が日本語", `"skill":"pr-flow","pr":7,"comment":"--fix --mergeしない"`, "/pr-flow #7", "pr-flow"},
 		{"--merge の直後が句点", `"skill":"pr-flow","pr":7,"comment":"--merge。"`, "/pr-flow #7", "pr-flow"},
+		{"--head つきの旗だけの 1 行目", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--head ` + hexSHA + ` --fix --merge"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
 		{"全角空白の後の --merge", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix　--merge"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
 		{"--merge に似た旗", `"skill":"pr-flow","pr":7,"comment":"--merge-all --Merge --merge=true"`, "/pr-flow #7", "pr-flow"},
+		{"--head の値が SHA でない 1 行目は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix --merge --head abc"`, "/pr-flow #7", "pr-flow"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -106,6 +108,7 @@ func TestPRFlowWithoutMergeStaysForbidden(t *testing.T) {
 	for _, comment := range []string{
 		"", "--fix", "--post-comments", "--fix --post-comments",
 		`--fix\n--merge`, `よろしく\n--merge`, "--merge-all", "--Merge", "--merge=true", "--mergeしない", "--merge。", "--fix。 --merge",
+		"--fix --merge は付けない", "--merge は付けない", "--merge 以外は直さない", "--fix --post-comments --merge しないでね",
 	} {
 		e := newEnv(t, allFree())
 		extra := `"skill":"pr-flow","pr":5`
@@ -206,5 +209,51 @@ func TestPRFlowNoteAndTitle(t *testing.T) {
 	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":13,"title":"自分の題"`))
 	if title := e.ops.last().Title; title != "自分の題" {
 		t.Errorf("title = %q", title)
+	}
+}
+
+// 旗の読み方: comment の 1 行目が旗（--fix・--post-comments・--merge、--head <sha>）だけでできているときだけ旗として読み、--merge が効く。
+// 旗のあとに文が続く 1 行目は旗として読まず（--fix なども写さない）、--merge は効かない。head 引数を付けても同じ。
+func TestPRFlowMergeOnlyWhenFirstLineIsFlagsOnly(t *testing.T) {
+	cases := []struct {
+		name, comment string
+		wantMerge     bool
+	}{
+		{"旗だけの 1 行目", "--fix --merge", true},
+		{"旗だけの 1 行目に補足の 2 行目", "--merge\n補足の条件", true},
+		{"--head つきの旗だけの 1 行目", "--merge --head " + hexSHA, true},
+		{"旗のあとに文が続く 1 行目", "--fix --merge は付けない", false},
+		{"--merge のあとに文が続く 1 行目", "--merge するかは別途伝える", false},
+		{"旗のあとに文が続き、その中に --merge", "--fix 直したら --merge", false},
+		{"--head のあとに文が続く 1 行目", "--merge --head " + hexSHA + " を確かめる", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, allFree())
+			e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":`+quote(c.comment)))
+			sent := e.ops.last().Text
+			if got := strings.Contains(sent, "gh pr merge --merge"); got != c.wantMerge {
+				t.Errorf("通常マージを許す文の有無 = %v, want %v:\n%s", got, c.wantMerge, sent)
+			}
+			if got := !strings.Contains(sent, "- マージ・Issue の close・デプロイはしない。\n"); got != c.wantMerge {
+				t.Errorf("共通のマージ禁止が外れているか = %v, want %v:\n%s", got, c.wantMerge, sent)
+			}
+			if c.wantMerge != strings.Contains(strings.SplitN(sent, "\n", 2)[0], "--merge") {
+				t.Errorf("command の 1 行目 = %q", strings.SplitN(sent, "\n", 2)[0])
+			}
+		})
+	}
+}
+
+// 1 行目の --head <sha> が head 引数と違うときは invalid_args（field: head）。送らない。
+func TestPRFlowCommentHeadMustMatchHeadArg(t *testing.T) {
+	e := newEnv(t, allFree())
+	other := strings.Repeat("a", 40)
+	_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":"--merge --head `+other+`"`))
+	if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "head" {
+		t.Errorf("field = %v", d["field"])
+	}
+	if e.ops.total() != 0 || len(e.list(t)) != 0 {
+		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
 	}
 }

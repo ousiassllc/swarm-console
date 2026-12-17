@@ -209,3 +209,21 @@ func TestDispatchMergeCommandNeedsMergeProfile(t *testing.T) {
 		t.Errorf("task・extra_rules の /merge-closeout でエラーになった: %v", err)
 	}
 }
+
+// Issue #224: pr-flow-merge（通常マージを許す profile）は dispatch_task の skill=pr-flow が --merge と正しい head で選ぶ。手動の dispatch で指定したら invalid_args（field: profile）で、何も送らず何も保存しない。
+func TestDispatchRejectsPRFlowMergeProfile(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.DispatchRes = pane.DispatchResult{OK: true, State: agent.StateWorking, Accepted: true, Sent: true}
+	_, err := call(t, f, "dispatch", `{"pane":"T1","agent":"omp","task":"マージして","profile":"pr-flow-merge","command":"/pr-flow #5 --merge","note":{"from":"x"}}`)
+	if d := wantCode(t, err, apperr.InvalidArgs); d["field"] != "profile" {
+		t.Errorf("details = %v", d)
+	}
+	if f.Ops.Called() {
+		t.Errorf("送信が行われました: %v", f.Ops.Calls)
+	}
+	if ids := f.Notes.ActiveIDs(); len(ids) != 0 {
+		t.Errorf("メモが保存されました: %v", ids)
+	}
+	// 同じ手動の dispatch でも、pr-flow（マージ禁止）の profile は今までどおり通る。
+	mustCall(t, f, "dispatch", `{"pane":"T1","agent":"omp","task":"レビューして","profile":"pr-flow","command":"/pr-flow #5"}`)
+}
