@@ -43,6 +43,8 @@ func TestPRFlowCommandAndProfile(t *testing.T) {
 		{"旗の後ろの文は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix 直したら --merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"2 行目の旗は見ない", `"skill":"pr-flow","pr":7,"comment":"--fix\n--merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"1 行目が文なら旗なし", `"skill":"pr-flow","pr":7,"comment":"よろしく\n--merge"`, "/pr-flow #7", "pr-flow"},
+		// 仕様の未決（Issue に無い）：旗の後に文が続く 1 行目も、先頭の旗は旗として読まれ --merge が効く。現状の挙動を固定しているだけ。
+		{"旗の後に文が続く 1 行目", `"skill":"pr-flow","pr":7,"comment":"--fix --merge は付けない"`, "/pr-flow #7 --fix --merge", "pr-flow-merge"},
 		{"--merge の直後が日本語", `"skill":"pr-flow","pr":7,"comment":"--fix --mergeしない"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"--merge の直後が句点", `"skill":"pr-flow","pr":7,"comment":"--merge。"`, "/pr-flow #7", "pr-flow"},
 		{"全角空白の後の --merge", `"skill":"pr-flow","pr":7,"comment":"--fix　--merge"`, "/pr-flow #7 --fix --merge", "pr-flow-merge"},
