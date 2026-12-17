@@ -39,7 +39,7 @@ func TestPRFlow(t *testing.T) {
 		{"全角スペースを挟んだ --head", "--merge --head\u3000" + sha, nil, ""},
 		{"全角スペースが前にあると旗にしない", "\u3000--merge", nil, ""},
 		{"全角スペースが後ろにあると旗にしない", "--merge\u3000", nil, ""},
-		{"行末の CR は行の一部ではない", "--fix --merge\r\n補足", []string{"--fix", "--merge"}, ""},
+		{"行末の CR が付くと旗にしない", "--fix --merge\r\n補足", nil, ""},
 		{"2 行目の旗は見ない", "--fix\n--merge", []string{"--fix"}, ""},
 		{"1 行目が文なら 2 行目の旗も読まない", "よろしく\n--merge", nil, ""},
 		{"1 行目が空なら旗なし", "\n--merge", nil, ""},

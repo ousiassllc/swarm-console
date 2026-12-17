@@ -325,3 +325,4 @@ box 側のウォッチャーだけでは、ペインが終わってレポート�
 | 1.58 | 2026-12-15 | §3.4 に FR-STATE-18（通知先ごとの署名の鍵。`notify_set_secret`・`notify secret`。Issue #197）。FR-STATE-17：署名は FR-STATE-18 に分けた | Issue #197 |
 | 1.59 | 2026-12-15 | functional-report.md FR-DIS-11・15・29：`dispatch_task` の `skill` に `merge-sweep`（`profile=merge-sweep`＝ベースへのマージを許さない条件。`prs`・`command` は `/merge-sweep #<pr>… [--base <base>]`）。FR-R11・FR-O11：`prs` は `merge-sweep` にも付く。`pr-batch` は変わらない | Issue #216 |
 | 1.60 | 2026-12-17 | functional-report.md FR-DIS-11・15・30・§7.1：`dispatch_task` の `skill` に `pr-flow`（PR 1 本。`pr` 必須。`comment` の 1 行目の `--merge` があるときだけ `profile=pr-flow-merge`＝通常マージだけを許す。無ければ `pr-flow`＝マージ禁止のまま）。FR-R11・FR-O11：`pr` は `pr-flow` にも付く | Issue #224 |
+| 1.61 | 2026-12-18 | functional-report.md FR-DIS-30：`pr-flow` の旗の語の区切りは半角スペースとタブだけ（全角スペースは区切りにしない）。1 行目の `--head <sha>` が `head` 引数と違う・`head` 引数が無ければ `invalid_args` | Issue #226 |
