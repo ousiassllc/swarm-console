@@ -37,7 +37,7 @@ func TestLoadProfilesBuiltinPRFlow(t *testing.T) {
 			t.Fatalf("%s: pr-flow-merge = %+v（外すのは共通のマージ禁止の 1 行だけ）", name, m)
 		}
 		joined := strings.Join(m.Rules, "\n")
-		for _, want := range []string{"`gh pr merge --merge`", "squash・rebase・fast-forward・`--admin`・`--auto` は使わない", "Issue は close しない", "デプロイを手で起こさない"} {
+		for _, want := range []string{"`gh pr merge --merge`", "squash・rebase・fast-forward・`--admin`・`--auto` は使わない", "Issue は close しない", "デプロイを手で起こさない", "`--head <sha>` と PR の head が一致しないときもマージしない"} {
 			if !strings.Contains(joined, want) {
 				t.Errorf("%s: pr-flow-merge に %q が無い: %q", name, want, m.Rules)
 			}
