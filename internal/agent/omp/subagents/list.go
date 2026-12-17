@@ -15,6 +15,8 @@ import (
 const (
 	// keep は、終わった（動いていない）サブエージェントを一覧に残す時間（最後のやり取りから）。これを過ぎると一覧から外れる。
 	keep = 10 * time.Minute
+	// agentName は返す Subagent.Agent（omp のアダプタ名。omp パッケージは import できない）。
+	agentName = "omp"
 	// maxDepth はサブエージェントの入れ子（子・孫…）をたどる深さの上限。
 	maxDepth = 4
 	// changesTailBytes は changes.jsonl（書き換えの記録）の末尾からこれだけを読んで、サブエージェントごとの最後に書き換えたファイルを引く。
@@ -120,7 +122,7 @@ func buildSubagent(path string, sum subSummary, mod time.Time, mainStem string, 
 		end = now
 	}
 	return agent.Subagent{
-		ID: id, Name: name, Parent: parent, State: state, Stage: sum.stage, Pct: sum.pct,
+		ID: id, Agent: agentName, Name: name, Parent: parent, State: state, Stage: sum.stage, Pct: sum.pct,
 		StartedAt: start, UpdatedAt: updated, Elapsed: max(0, end.Sub(start)),
 		CtxTokens: sum.ctx, CostUSD: sum.cost, Log: path,
 	}

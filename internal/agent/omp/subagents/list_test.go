@@ -108,6 +108,9 @@ func TestSubagentsRunningFields(t *testing.T) {
 	if s.ID != "ReviewApi" || s.Name != "ReviewApi" || s.Parent != "" {
 		t.Errorf("名前・親 = %q %q %q", s.ID, s.Name, s.Parent)
 	}
+	if s.Agent != "omp" {
+		t.Errorf("Agent = %q, want omp", s.Agent)
+	}
 	if s.State != agent.SubagentRunning {
 		t.Errorf("State = %q, want running", s.State)
 	}
@@ -141,11 +144,15 @@ func TestSubagentsFinishAndExpire(t *testing.T) {
 			t.Errorf("%s の State = %q, want %q", id, got, want)
 		}
 	}
-	if d := m["Done"]; d.Elapsed != 18*time.Minute {
-		t.Errorf("終わったあとの Elapsed = %v, want 開始から終了の記録までの 18m（now まで伸びない）", d.Elapsed)
+	if d := m["Done"]; d.Elapsed != 17*time.Minute {
+		t.Errorf("終わったあとの Elapsed = %v, want 開始から最後の応答までの 17m（now・片付けの記録まで伸びない）", d.Elapsed)
 	}
-	if got := g.r.List(g.main, g.started, subNow.Add(keep)); len(got) != 0 {
-		t.Errorf("終わって %v たっても一覧に残っている: %+v", keep, got)
+	// 最後の応答は now の 3 分前。そこから残す時間（keep）ちょうどまでは、状態を変えたまま一覧に残る。
+	if got := g.r.List(g.main, g.started, subNow.Add(keep-3*time.Minute)); len(got) != 3 || byID(got)["Done"].State != agent.SubagentDone {
+		t.Errorf("最後の応答から %v 以内なのに一覧から外れた／状態が違う: %+v", keep, got)
+	}
+	if got := g.r.List(g.main, g.started, subNow.Add(keep-3*time.Minute+time.Second)); len(got) != 0 {
+		t.Errorf("最後の応答から %v を過ぎても一覧に残っている: %+v", keep, got)
 	}
 }
 

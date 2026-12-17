@@ -22,6 +22,8 @@ const (
 // Subagent は、ペインのエージェントが動かしているサブエージェント 1 件（SubagentProbe。Issue #220）。
 // 親子関係は Parent で表し（孫は子の ID を持つ）、一覧は平らに返す。
 type Subagent struct {
+	// Agent はどのエージェントのサブエージェントか（アダプタ名。omp・claude）。panes_status の agent と同じ値。
+	Agent string
 	// ID は一覧の中で一意（omp は記録のファイル名の `.jsonl` を除いたもの。孫は `<親の ID>.<名前>`）。Name は表示用の名前（ID の最後の部分）。
 	ID   string
 	Name string

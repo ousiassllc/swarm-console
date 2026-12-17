@@ -45,9 +45,10 @@ type jsonPane struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
-// jsonSubagent は panes_status の subagents の 1 件（Issue #220）。親は parent（ペインのエージェント本体の直下は null）、一覧は平ら。
+// jsonSubagent は panes_status の subagents の 1 件（Issue #220）。agent はどのエージェントのサブエージェントか（omp・claude。ペインの agent と同じ）。親は parent（ペインのエージェント本体の直下は null）、一覧は平ら。
 type jsonSubagent struct {
 	ID         string  `json:"id"`
+	Agent      string  `json:"agent"`
 	Name       string  `json:"name"`
 	Parent     *string `json:"parent"`
 	State      string  `json:"state"`
@@ -69,7 +70,7 @@ func newJSONSubagents(subs []agent.Subagent) []jsonSubagent {
 	out := make([]jsonSubagent, len(subs))
 	for i, s := range subs {
 		out[i] = jsonSubagent{
-			ID: s.ID, Name: s.Name, Parent: nilIfEmpty(s.Parent), State: string(s.State), Stage: nilIfEmpty(s.Stage), Pct: s.Pct,
+			ID: s.ID, Agent: s.Agent, Name: s.Name, Parent: nilIfEmpty(s.Parent), State: string(s.State), Stage: nilIfEmpty(s.Stage), Pct: s.Pct,
 			StartedAt: s.StartedAt.UTC().Format(rfc3339), UpdatedAt: s.UpdatedAt.UTC().Format(rfc3339),
 			ElapsedSec: int(s.Elapsed / time.Second), CtxTokens: s.CtxTokens, CostUSD: round6(s.CostUSD),
 			Log: s.Log, RecentFile: nilIfEmpty(s.RecentFile),

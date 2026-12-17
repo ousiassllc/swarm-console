@@ -54,12 +54,12 @@ func sampleSubs() []agent.Subagent {
 	pct := 70
 	return []agent.Subagent{
 		{
-			ID: "Review", Name: "Review", State: agent.SubagentRunning, Stage: "読んでいる", Pct: &pct,
+			ID: "Review", Agent: "omp", Name: "Review", State: agent.SubagentRunning, Stage: "読んでいる", Pct: &pct,
 			StartedAt: subStart, UpdatedAt: subStart.Add(9 * time.Minute), Elapsed: 10*time.Minute + 500*time.Millisecond,
 			CtxTokens: 31000, CostUSD: 0.7600000000000001, Log: "/s/Review.jsonl", RecentFile: "/w/a.go",
 		},
 		{
-			ID: "Review.Grep", Name: "Grep", Parent: "Review", State: agent.SubagentDone,
+			ID: "Review.Grep", Agent: "omp", Name: "Grep", Parent: "Review", State: agent.SubagentDone,
 			StartedAt: subStart.Add(time.Minute), UpdatedAt: subStart.Add(2 * time.Minute), Elapsed: time.Minute, Log: "/s/Review/Review.Grep.jsonl",
 		},
 	}
@@ -96,13 +96,13 @@ func TestPanesStatusShowsSubagents(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("subagents = %v", got)
 	}
-	want := `{"id":"Review","name":"Review","parent":null,"state":"running","stage":"読んでいる","pct":70,` +
+	want := `{"id":"Review","agent":"omp","name":"Review","parent":null,"state":"running","stage":"読んでいる","pct":70,` +
 		`"started_at":"2026-11-20T03:00:00+00:00","updated_at":"2026-11-20T03:09:00+00:00","elapsed_sec":600,"ctx_tokens":31000,"cost_usd":0.76,` +
 		`"log":"/s/Review.jsonl","recent_file":"/w/a.go"}`
 	if !strings.Contains(text, want) {
 		t.Errorf("1 件目の形が違う:\n%s\nwant 含む:\n%s", text, want)
 	}
-	wantChild := `{"id":"Review.Grep","name":"Grep","parent":"Review","state":"done","stage":null,"pct":null,` +
+	wantChild := `{"id":"Review.Grep","agent":"omp","name":"Grep","parent":"Review","state":"done","stage":null,"pct":null,` +
 		`"started_at":"2026-11-20T03:01:00+00:00","updated_at":"2026-11-20T03:02:00+00:00","elapsed_sec":60,"ctx_tokens":0,"cost_usd":0,` +
 		`"log":"/s/Review/Review.Grep.jsonl","recent_file":null}`
 	if !strings.Contains(text, wantChild) {

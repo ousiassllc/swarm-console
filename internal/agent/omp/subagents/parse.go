@@ -130,7 +130,9 @@ func (s *subSummary) apply(line []byte, sawSession bool) bool {
 		if rec.CustomType != "session_exit" {
 			return sawSession
 		}
+		// 片付けの記録は、サブエージェントの仕事の時刻ではない（omp は終わってからだいぶ後に書くことがある）。last・経過・残す時間の起点にしない。
 		s.exited = true
+		return sawSession
 	}
 	if at.After(s.last) {
 		s.last = at
