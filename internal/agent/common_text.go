@@ -127,3 +127,20 @@ func Shorten(s string, n int) string {
 	}
 	return string(r[:n-1]) + "…"
 }
+
+// LastBodyLineMatches は、ステータス行（lines[status]）より上の最後の本文の行が re に当たるか。
+// 空行と、ステータス行の直上の活動行（字下げが 3 以下で先頭が private-use の記号）は読み飛ばす。
+// 本文の途中の行（そのあとに別の本文が続く）には当たらない。
+func LastBodyLineMatches(lines []string, status int, re *regexp.Regexp) bool {
+	for i := status - 1; i >= 0; i-- {
+		t := strings.TrimLeftFunc(lines[i], unicode.IsSpace)
+		if t == "" {
+			continue
+		}
+		if r := []rune(t); i == status-1 && Indent(lines[i]) <= 3 && unicode.Is(unicode.Co, r[0]) {
+			continue
+		}
+		return re.MatchString(lines[i])
+	}
+	return false
+}
