@@ -8,7 +8,7 @@ import "github.com/ousiassllc/swarm-console/internal/agent"
 // 動いているものが 0 件（終わった・止まった・SubagentStaleAfter を超えて更新が無い）なら何もしない。サブエージェントを持たないアダプタ・pid の分からないペイン・質問中も変えない。
 func (r *SnapshotRegistry) markSubagentWorking(ad agent.Adapter, pid int, o *observation) {
 	sp, ok := ad.(agent.SubagentProbe)
-	if !ok || pid == 0 || (o.state != agent.StateIdle && o.state != agent.StateWorking) {
+	if !ok || pid == 0 || o.waiting || (o.state != agent.StateIdle && o.state != agent.StateWorking) {
 		return
 	}
 	if now := r.clk.Now(); agent.AnyRunning(sp.Subagents(pid, now), now) {
