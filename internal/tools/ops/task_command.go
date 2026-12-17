@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
@@ -83,7 +84,7 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry, slash string) error {
 		return toolkit.InvalidArg("base")
 	case a.PR == nil || *a.PR < 1:
 		return toolkit.InvalidArg("pr")
-	case a.Head == nil || !headRE.MatchString(*a.Head):
+	case a.Head == nil || !taskflag.HeadRE.MatchString(*a.Head):
 		return toolkit.InvalidArg("head") // 40 桁の完全 SHA だけ。短い SHA は受け付けない
 	}
 	en.PR, en.Head = *a.PR, *a.Head
@@ -99,6 +100,54 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry, slash string) error {
 	}
 	en.Command = strings.Join(parts, " ")
 	en.Task = fmt.Sprintf("%s の PR #%d をマージする。", en.Repo, en.PR)
+	return nil
+}
+
+// buildPRFlow は skill=pr-flow の command・task・profile を組む（Issue #224）。対象は pr（PR 番号 1 つ）だけ。
+// issues・prs・close・yes・base は付けられない（invalid_args）。head は --merge のとき必須（40 桁の小文字 hex。無い・形違いは invalid_args）で、--merge が無くても付いていれば形を確かめて渡す。
+// command は /pr-flow（plugin_dir があれば /<name>:pr-flow）#<pr> [--fix] [--post-comments] [--merge] [--head <sha>]。
+// 旗は comment の 1 行目が旗（--fix・--post-comments・--merge・--head <sha>）だけでできているときだけ写す（旗のあとに文が続く 1 行目は旗として読まず、--merge も効かない）。
+// 1 行目の --head <sha> がある場合は head 引数と同じでなければ invalid_args（field: head）。
+// --merge が付いたときだけ profile を pr-flow-merge（通常マージを許す）にする。付いていなければ pr-flow（マージ禁止のまま）。
+func (e *env) buildPRFlow(a *taskArgs, en *queue.Entry, slash string) error {
+	for _, f := range []struct {
+		field string
+		set   bool
+	}{
+		{"issues", len(a.Issues) > 0}, {"prs", a.PRs != nil},
+		{"close", a.Close != nil && *a.Close != ""}, {"yes", a.Yes != nil && *a.Yes}, {"base", en.Base != ""},
+	} {
+		if f.set {
+			return toolkit.InvalidArg(f.field)
+		}
+	}
+	if a.PR == nil || *a.PR < 1 {
+		return toolkit.InvalidArg("pr")
+	}
+	en.PR = *a.PR
+	flags, commentHead := taskflag.PRFlow(deref(a.Comment))
+	if commentHead != "" && a.Head != nil && *a.Head != commentHead {
+		return toolkit.InvalidArg("head")
+	}
+	merge := slices.Contains(flags, taskflag.FlagMerge)
+	if a.Head != nil || merge { // --merge には 40 桁の完全 SHA の head が必須。無くても付いていれば形を確かめて --head で渡す（omp には送らず断る）
+		if a.Head == nil || !taskflag.HeadRE.MatchString(*a.Head) {
+			return toolkit.InvalidArg("head")
+		}
+		en.Head = *a.Head
+		flags = append(flags, "--head", en.Head)
+	}
+	if merge {
+		if en.Profile = config.PRFlowMergeProfile; e.Profiles.Profiles[en.Profile].Name == "" {
+			return toolkit.InvalidArg("skill")
+		}
+	}
+	en.Command = strings.Join(append([]string{slash, "#" + strconv.Itoa(en.PR)}, flags...), " ")
+	en.Task = fmt.Sprintf("%s の PR #%d を pr-flow で扱う", en.Repo, en.PR)
+	if len(flags) > 0 {
+		en.Task += "（" + strings.Join(flags, " ") + "）"
+	}
+	en.Task += "。"
 	return nil
 }
 

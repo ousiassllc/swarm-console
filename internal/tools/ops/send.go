@@ -126,8 +126,8 @@ func (e *env) checkFollowUpArgs(a *sendTextArgs) (render.DispatchInput, error) {
 	if in.Profile, err = toolkit.RequireStr(a.Profile, "profile"); err != nil {
 		return in, err
 	}
-	if _, ok := e.Profiles.Profiles[in.Profile]; !ok || in.Profile == config.MergeProfile || in.Profile == config.PRBatchProfile {
-		return in, toolkit.InvalidArg("profile") // merge・pr-batch は dispatch・dispatch_task だけ（FR-DIS-9。Issue #175・#211）
+	if _, ok := e.Profiles.Profiles[in.Profile]; !ok || in.Profile == config.MergeProfile || in.Profile == config.PRBatchProfile || in.Profile == config.PRFlowMergeProfile {
+		return in, toolkit.InvalidArg("profile") // merge・pr-batch・pr-flow-merge（マージを許す profile）は dispatch・dispatch_task だけ（FR-DIS-9。Issue #175・#211・#224）
 	}
 	for _, r := range a.ExtraRules {
 		if err := e.Safety.CheckLine(r, config.MaxTextRunes); err != nil {
