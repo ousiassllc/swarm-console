@@ -12,13 +12,13 @@ import (
 // 旗は comment の 1 行目から command に写る（--fix・--post-comments・--merge の順）。comment 全文は末尾の条件にも残る。
 func TestPRFlowSentWithPRAndFlags(t *testing.T) {
 	e := newEnv(t, allFree())
-	res := e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"comment":"--merge --fix --post-comments\n補足の条件"`))
+	res := e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"head":"`+hexSHA+`","comment":"--merge --fix --post-comments\n補足の条件"`))
 	if res["accepted"] != true || res["pane"] != "T1" {
 		t.Fatalf("応答 = %v", res)
 	}
 	want, err := render.Dispatch(render.DispatchInput{
-		Command: "/pr-flow #12 --fix --post-comments --merge",
-		Task:    "ousiassllc/swarm-console の PR #12 を pr-flow で扱う（--fix --post-comments --merge）。",
+		Command: "/pr-flow #12 --fix --post-comments --merge --head " + hexSHA,
+		Task:    "ousiassllc/swarm-console の PR #12 を pr-flow で扱う（--fix --post-comments --merge --head " + hexSHA + "）。",
 		Profile: "pr-flow-merge", ExtraRules: []string{"--merge --fix --post-comments", "補足の条件"},
 		Profiles: *e.Deps.Profiles, ReportDir: e.Cfg.ReportDir, Pos: "T1",
 	})
@@ -26,7 +26,7 @@ func TestPRFlowSentWithPRAndFlags(t *testing.T) {
 	if err != nil || sent != want {
 		t.Errorf("sent = %q\nwant %q (err=%v)", sent, want, err)
 	}
-	if !strings.HasPrefix(sent, "/pr-flow #12 --fix --post-comments --merge\n") {
+	if !strings.HasPrefix(sent, "/pr-flow #12 --fix --post-comments --merge --head "+hexSHA+"\n") {
 		t.Errorf("command に PR 番号と旗が無い:\n%s", sent)
 	}
 }
@@ -37,17 +37,17 @@ func TestPRFlowCommandAndProfile(t *testing.T) {
 		{"旗なし", `"skill":"pr-flow","pr":7`, "/pr-flow #7", "pr-flow"},
 		{"--fix だけ", `"skill":"pr-flow","pr":7,"comment":"--fix"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"--post-comments だけ", `"skill":"pr-flow","pr":7,"comment":"--post-comments"`, "/pr-flow #7 --post-comments", "pr-flow"},
-		{"--merge だけ", `"skill":"pr-flow","pr":7,"comment":"--merge"`, "/pr-flow #7 --merge", "pr-flow-merge"},
+		{"--merge だけ", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--merge"`, "/pr-flow #7 --merge --head " + hexSHA, "pr-flow-merge"},
 		{"重複は 1 つ", `"skill":"pr-flow","pr":7,"comment":"--fix --fix"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"知らない旗は写さない", `"skill":"pr-flow","pr":7,"comment":"--foo --fix"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"旗の後ろの文は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix 直したら --merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"2 行目の旗は見ない", `"skill":"pr-flow","pr":7,"comment":"--fix\n--merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"1 行目が文なら旗なし", `"skill":"pr-flow","pr":7,"comment":"よろしく\n--merge"`, "/pr-flow #7", "pr-flow"},
 		// 仕様の未決（Issue に無い）：旗の後に文が続く 1 行目も、先頭の旗は旗として読まれ --merge が効く。現状の挙動を固定しているだけ。
-		{"旗の後に文が続く 1 行目", `"skill":"pr-flow","pr":7,"comment":"--fix --merge は付けない"`, "/pr-flow #7 --fix --merge", "pr-flow-merge"},
+		{"旗の後に文が続く 1 行目", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix --merge は付けない"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
 		{"--merge の直後が日本語", `"skill":"pr-flow","pr":7,"comment":"--fix --mergeしない"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"--merge の直後が句点", `"skill":"pr-flow","pr":7,"comment":"--merge。"`, "/pr-flow #7", "pr-flow"},
-		{"全角空白の後の --merge", `"skill":"pr-flow","pr":7,"comment":"--fix　--merge"`, "/pr-flow #7 --fix --merge", "pr-flow-merge"},
+		{"全角空白の後の --merge", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix　--merge"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
 		{"--merge に似た旗", `"skill":"pr-flow","pr":7,"comment":"--merge-all --Merge --merge=true"`, "/pr-flow #7", "pr-flow"},
 	}
 	for _, c := range cases {
@@ -62,7 +62,6 @@ func TestPRFlowCommandAndProfile(t *testing.T) {
 
 // Issue #224 確かめ方 2: pr なし・関係ない番号つきの pr-flow は invalid_args（field 付き）。送信も一覧への追加もしない。
 func TestPRFlowInvalidArgs(t *testing.T) {
-	sha := strings.Repeat("a", 40)
 	cases := []struct{ name, extra, field string }{
 		{"pr なし", `"skill":"pr-flow"`, "pr"},
 		{"pr が 0", `"skill":"pr-flow","pr":0`, "pr"},
@@ -71,7 +70,6 @@ func TestPRFlowInvalidArgs(t *testing.T) {
 		{"issues だけ", `"skill":"pr-flow","issues":[2]`, "issues"},
 		{"prs あり", `"skill":"pr-flow","pr":1,"prs":[2]`, "prs"},
 		{"prs だけ", `"skill":"pr-flow","prs":[2]`, "prs"},
-		{"head あり", `"skill":"pr-flow","pr":1,"head":"` + sha + `"`, "head"},
 		{"close あり", `"skill":"pr-flow","pr":1,"close":"#3"`, "close"},
 		{"yes あり", `"skill":"pr-flow","pr":1,"yes":true`, "yes"},
 		{"base あり", `"skill":"pr-flow","pr":1,"base":"main"`, "base"},
@@ -131,7 +129,7 @@ func TestPRFlowWithoutMergeStaysForbidden(t *testing.T) {
 // 外した行にあった Issue の close・デプロイの禁止は残る。ほかの共通の条件も残る。
 func TestPRFlowWithMergeAllowsOnlyNormalMerge(t *testing.T) {
 	e := newEnv(t, allFree())
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":5,"comment":"--merge"`))
+	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":5,"head":"`+hexSHA+`","comment":"--merge"`))
 	sent := e.ops.last().Text
 	if strings.Contains(sent, "- マージ・Issue の close・デプロイはしない。\n") {
 		t.Errorf("--merge があるのに共通のマージ禁止が残っている:\n%s", sent)
@@ -187,7 +185,7 @@ func TestPRFlowQueueIdentity(t *testing.T) {
 			t.Errorf("項目 = %v", it)
 		}
 	}
-	_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"comment":"--merge"`))
+	_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"head":"`+hexSHA+`","comment":"--merge"`))
 	if d := wantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != first || d["state"] != "waiting" {
 		t.Errorf("details = %v", d)
 	}

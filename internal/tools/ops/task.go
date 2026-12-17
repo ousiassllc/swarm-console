@@ -57,7 +57,7 @@ func (e *env) dispatchTaskTool() toolkit.Tool {
 			"front":      toolkit.BoolProp(frontPropDesc),
 			"plugin_dir": toolkit.StrProp(pluginDirPropDesc),
 			"pr":         map[string]any{"type": "integer", "description": "PR 番号（merge-closeout・pr-flow のとき必須。pr-flow は PR 1 本だけ）", "minimum": 1},
-			"head":       toolkit.StrProp("PR の head の 40 桁の完全 SHA（小文字。merge-closeout のとき必須。短い SHA はエラー）"),
+			"head":       toolkit.StrProp("PR の head の 40 桁の完全 SHA（小文字。merge-closeout と、pr-flow の --merge のとき必須。pr-flow は --merge が無くても付ければ --head で渡す。短い SHA はエラー）"),
 			"close":      toolkit.StrProp("close する Issue 番号（文字列だけ。例 \"#120 #121\"。merge-closeout のとき任意。省略・空文字は 1 件も close しない）"),
 			"yes":        toolkit.BoolProp("true なら command に --yes を付ける（merge-closeout のとき任意）"),
 			"autoclose":  toolkit.BoolProp(autoclosePropDesc),
