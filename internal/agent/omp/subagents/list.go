@@ -27,6 +27,15 @@ const (
 type Reader struct {
 	mu sync.Mutex
 	m  map[string]cachedSub
+	// changes は changes.jsonl の結果（m とは別。changes.jsonl も .jsonl なので、記録の候補として m にも入るため）。
+	changes map[string]cachedChanges
+}
+
+// cachedChanges は changes.jsonl の末尾から引いた、agent ごとの最後の path（recentFiles）を、(サイズ, 更新時刻) つきで持つ。
+type cachedChanges struct {
+	size   int64
+	mod    time.Time
+	recent map[string]string
 }
 
 type cachedSub struct {
@@ -34,8 +43,6 @@ type cachedSub struct {
 	mod  time.Time
 	sum  subSummary
 	ok   bool // サブエージェントの記録か
-	// recent は changes.jsonl のとき、その末尾から引いた agent ごとの最後の path（recentFiles）。
-	recent map[string]string
 }
 
 // List は親のセッションの記録 main（<フォルダ>/<日時>_<id>.jsonl）と同じ名前のフォルダにある、サブエージェントの記録（<フォルダ>/<ID>.jsonl。
@@ -48,10 +55,8 @@ func (r *Reader) List(main string, started, now time.Time) []agent.Subagent {
 	if len(files) == 0 {
 		return nil
 	}
-	changes := filepath.Join(dir, "changes.jsonl")
-	recent := r.readRecent(changes)
-	seen := make(map[string]bool, len(files)+1)
-	seen[changes] = true
+	recent := r.readRecent(filepath.Join(dir, "changes.jsonl"))
+	seen := make(map[string]bool, len(files))
 	var out []agent.Subagent
 	for _, path := range files {
 		seen[path] = true
@@ -199,20 +204,23 @@ func (r *Reader) readSub(path string, info os.FileInfo) (subSummary, bool) {
 func (r *Reader) readRecent(path string) map[string]string {
 	info, err := os.Stat(path)
 	if err != nil {
+		r.mu.Lock()
+		delete(r.changes, path)
+		r.mu.Unlock()
 		return nil
 	}
 	r.mu.Lock()
-	c, hit := r.m[path]
+	c, hit := r.changes[path]
 	r.mu.Unlock()
 	if hit && c.size == info.Size() && c.mod.Equal(info.ModTime()) {
 		return c.recent
 	}
 	m := recentFiles(path)
 	r.mu.Lock()
-	if r.m == nil {
-		r.m = map[string]cachedSub{}
+	if r.changes == nil {
+		r.changes = map[string]cachedChanges{}
 	}
-	r.m[path] = cachedSub{size: info.Size(), mod: info.ModTime(), recent: m}
+	r.changes[path] = cachedChanges{size: info.Size(), mod: info.ModTime(), recent: m}
 	r.mu.Unlock()
 	return m
 }
