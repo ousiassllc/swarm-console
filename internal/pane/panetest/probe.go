@@ -18,6 +18,8 @@ type ProbeAdapter struct {
 	outcome map[int]outcomeState
 	jobs    bool
 
+	subagents map[int][]agent.Subagent
+
 	reaction      map[int]agent.ReactionReading
 	reactionCalls []ReactionCall
 	reactionAfter map[int]reactionStep
@@ -184,4 +186,23 @@ func (a *ProbeAdapter) ReactionCalls() []ReactionCall {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]ReactionCall(nil), a.reactionCalls...)
+}
+
+var _ agent.SubagentProbe = (*ProbeAdapter)(nil)
+
+// SetSubagents は pid のサブエージェントの一覧を subs にする（Issue #222）。nil で空に戻す。
+func (a *ProbeAdapter) SetSubagents(pid int, subs []agent.Subagent) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.subagents == nil {
+		a.subagents = map[int][]agent.Subagent{}
+	}
+	a.subagents[pid] = subs
+}
+
+// Subagents は SetSubagents した一覧。
+func (a *ProbeAdapter) Subagents(pid int, _ time.Time) []agent.Subagent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.subagents[pid]
 }

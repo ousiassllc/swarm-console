@@ -54,3 +54,13 @@ type SubagentProbe interface {
 	// サブエージェントが無い・記録が読めないときは空。
 	Subagents(pid int, now time.Time) []Subagent
 }
+
+// AnyRunning は subs に running のサブエージェントが 1 つでもあるか。ペインの状態を working にするかの判定（Issue #222）。
+func AnyRunning(subs []Subagent) bool {
+	for _, s := range subs {
+		if s.State == SubagentRunning {
+			return true
+		}
+	}
+	return false
+}
