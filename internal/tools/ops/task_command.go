@@ -107,7 +107,8 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry, slash string) error {
 // issues・prs・close・yes・base は付けられない（invalid_args）。head は --merge のとき必須（40 桁の小文字 hex。無い・形違いは invalid_args）で、--merge が無くても付いていれば形を確かめて渡す。
 // command は /pr-flow（plugin_dir があれば /<name>:pr-flow）#<pr> [--fix] [--post-comments] [--merge] [--head <sha>]。
 // 旗は comment の 1 行目が旗（--fix・--post-comments・--merge・--head <sha>）だけでできているときだけ写す（旗のあとに文が続く 1 行目は旗として読まず、--merge も効かない）。
-// 1 行目の --head <sha> がある場合は head 引数と同じでなければ invalid_args（field: head）。
+// 1 行目の --head <sha> がある場合は head 引数と同じでなければ invalid_args（field: head。head 引数が無いときも）。
+// 1 行目の語は半角スペース・タブだけで区切る（全角スペースは区切りにしない）。
 // --merge が付いたときだけ profile を pr-flow-merge（通常マージを許す）にする。付いていなければ pr-flow（マージ禁止のまま）。
 func (e *env) buildPRFlow(a *taskArgs, en *queue.Entry, slash string) error {
 	for _, f := range []struct {
@@ -126,7 +127,7 @@ func (e *env) buildPRFlow(a *taskArgs, en *queue.Entry, slash string) error {
 	}
 	en.PR = *a.PR
 	flags, commentHead := taskflag.PRFlow(deref(a.Comment))
-	if commentHead != "" && a.Head != nil && *a.Head != commentHead {
+	if commentHead != "" && (a.Head == nil || *a.Head != commentHead) { // 1 行目の --head は head 引数と同じ値で渡す（head 引数が無いと黙って捨てることになるので断る）
 		return toolkit.InvalidArg("head")
 	}
 	merge := slices.Contains(flags, taskflag.FlagMerge)
