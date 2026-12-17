@@ -3,6 +3,7 @@ package taskflag
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -41,6 +42,29 @@ func Leading(comment string) []string {
 		}
 		flags = append(flags, rest[m[2]:end])
 		rest = rest[end:]
+	}
+	return flags
+}
+
+// PR フローの旗。この順で command に並べる。
+const (
+	FlagFix          = "--fix"
+	FlagPostComments = "--post-comments"
+	FlagMerge        = "--merge"
+)
+
+var prFlowFlags = []string{FlagFix, FlagPostComments, FlagMerge}
+
+// PRFlow は comment の 1 行目の先頭に並んだ旗のうち、pr-flow の旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
+// 2 行目以降は見ない（--merge で通常マージが許されるので、旗は 1 行目に書いたものだけ）。ほかの旗は command に写さない。
+func PRFlow(comment string) []string {
+	first, _, _ := strings.Cut(comment, "\n")
+	lead := Leading(first)
+	var flags []string
+	for _, f := range prFlowFlags {
+		if slices.Contains(lead, f) {
+			flags = append(flags, f)
+		}
 	}
 	return flags
 }

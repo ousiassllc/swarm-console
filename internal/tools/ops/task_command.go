@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
@@ -99,6 +100,41 @@ func (e *env) buildMerge(a *taskArgs, en *queue.Entry, slash string) error {
 	}
 	en.Command = strings.Join(parts, " ")
 	en.Task = fmt.Sprintf("%s の PR #%d をマージする。", en.Repo, en.PR)
+	return nil
+}
+
+// buildPRFlow は skill=pr-flow の command・task・profile を組む（Issue #224）。対象は pr（PR 番号 1 つ）だけ。
+// issues・prs・head・close・yes・base は付けられない（invalid_args）。
+// command は /pr-flow（plugin_dir があれば /<name>:pr-flow）#<pr> [--fix] [--post-comments] [--merge]。旗は comment の 1 行目から写す。
+// --merge が付いたときだけ profile を pr-flow-merge（通常マージを許す）にする。付いていなければ pr-flow（マージ禁止のまま）。
+func (e *env) buildPRFlow(a *taskArgs, en *queue.Entry, slash string) error {
+	for _, f := range []struct {
+		field string
+		set   bool
+	}{
+		{"issues", len(a.Issues) > 0}, {"prs", a.PRs != nil}, {"head", a.Head != nil},
+		{"close", a.Close != nil && *a.Close != ""}, {"yes", a.Yes != nil && *a.Yes}, {"base", en.Base != ""},
+	} {
+		if f.set {
+			return toolkit.InvalidArg(f.field)
+		}
+	}
+	if a.PR == nil || *a.PR < 1 {
+		return toolkit.InvalidArg("pr")
+	}
+	en.PR = *a.PR
+	flags := taskflag.PRFlow(deref(a.Comment))
+	if slices.Contains(flags, taskflag.FlagMerge) {
+		if en.Profile = config.PRFlowMergeProfile; e.Profiles.Profiles[en.Profile].Name == "" {
+			return toolkit.InvalidArg("skill")
+		}
+	}
+	en.Command = strings.Join(append([]string{slash, "#" + strconv.Itoa(en.PR)}, flags...), " ")
+	en.Task = fmt.Sprintf("%s の PR #%d を pr-flow で扱う", en.Repo, en.PR)
+	if len(flags) > 0 {
+		en.Task += "（" + strings.Join(flags, " ") + "）"
+	}
+	en.Task += "。"
 	return nil
 }
 

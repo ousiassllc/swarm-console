@@ -75,3 +75,23 @@ rules = [
   "CI の全ジョブが終わるまで待ち、落ちたら直して追加コミットで push する（上限は `/merge-sweep` の `--max-fix`。既定 3。超えたら `状態: 判断待ち` で止まる）。テストを消す・skip する・無効化する・期待値を消すことで通さない。",
   "最終報告に、取り込んだ元の PR の番号（マージ後に閉じる候補。close はこのペインではしない）・外した PR と理由・確かめていないところを並べる。",
 ]
+
+# 単発の PR 1 本を頼む `pr-flow` の profile（Issue #224）。`--merge` が無い依頼用で、共通の条件を 1 行も外さずマージを許さない。必須ではない。
+[profile.pr-flow]
+rules = [
+  "このペインの仕事は、command の PR（`#<pr>`）1 本を `/pr-flow` で扱うこと。対象はその PR だけ。ほかの PR・Issue には触らない。",
+  "command の旗に従う。`--fix` が無いときはコードを直さず、コミット・push もしない（レビューの結果を出すだけ）。`--post-comments` が無いときは GitHub の PR にコメント・レビューを投稿しない（最終報告にだけ書く）。",
+  "`--merge` が無いので、この PR をマージしない（`gh pr merge` も使わない）。",
+  "`--delete-branch` は付けない。リモートブランチは消さない。リリース・タグ・デプロイを手で起こさない。",
+]
+
+# `pr-flow` に `--merge` が付いた依頼の profile（Issue #224）。共通の「マージ・Issue の close・デプロイはしない。」だけ外して通常マージを許す（Issue の close・デプロイの禁止は rules に書き直す）。サーバーが comment の 1 行目の旗で選ぶ。必須ではない。
+[profile.pr-flow-merge]
+omit_common = ["マージ・Issue の close・デプロイはしない。"]
+rules = [
+  "このペインの仕事は、command の PR（`#<pr>`）1 本を `/pr-flow` で扱うこと。対象はその PR だけ。ほかの PR・Issue には触らない。",
+  "command の旗に従う。`--fix` が無いときはコードを直さず、コミット・push もしない（レビューの結果を出すだけ）。`--post-comments` が無いときは GitHub の PR にコメント・レビューを投稿しない（最終報告にだけ書く）。",
+  "`--merge` が付いているので、レビューが OK・必須の CI が全部 pass・コンフリクトなし（CLEAN）のときだけ、この PR を通常のマージコミット（`gh pr merge --merge`）でマージしてよい。squash・rebase・fast-forward・`--admin`・`--auto` は使わない。満たさないときはマージせず、理由を報告して止まる。",
+  "`--delete-branch` は付けない。リモートブランチは消さない。リリース・タグ・デプロイを手で起こさない。",
+  "Issue は close しない。PR 本文の Fixes による自動 close は GitHub の動作なので止めなくてよい。",
+]

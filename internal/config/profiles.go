@@ -32,6 +32,13 @@ const PRBatchProfile = "pr-batch"
 // ベースへのマージは許さない（共通の条件を外さない）。
 const MergeSweepProfile = "merge-sweep"
 
+// PRFlowProfile・PRFlowMergeProfile は単発の PR 1 本を扱う pr-flow の組み込みの profile 名（Issue #224）。必須ではない。
+// PRFlowProfile はマージを許さない（共通の条件を外さない）。PRFlowMergeProfile は --merge が付いた依頼用で、共通の「マージ・Issue の close・デプロイはしない。」だけ外し、通常マージだけを許す。
+const (
+	PRFlowProfile      = "pr-flow"
+	PRFlowMergeProfile = "pr-flow-merge"
+)
+
 type rawRules struct {
 	Rules []string `toml:"rules"`
 }

@@ -123,7 +123,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
 | `forbidden_path` | 許可外のフォルダ／ファイル | `pane_start`・`dispatch`・`send_text` |
 | `no_free_pane` | `dispatch_task` に `wait: false` が付いていて、空きペイン（`shell`・`idle`）が無い。メッセージ `空きペインがありません（wait: false のため順番待ちに入れていません）`。キューに残さない | `dispatch_task` |
-| `duplicate_request` | 同じ `repo`＋`skill`＋（`merge-closeout` は `pr`、`pr-batch`・`merge-sweep` は `prs`、ほかは `issues`。`prs`・`issues` は順序なし）の依頼が、待ち中・`starting`・作業中・`failed`（7 日以内）にある。`details` は `queue_id`・`state`（`waiting`・`starting`・`failed`・作業中は `working`）・`pane`（`starting` と作業中のとき）。何も入れず送らない | `dispatch_task` |
+| `duplicate_request` | 同じ `repo`＋`skill`＋（`merge-closeout`・`pr-flow` は `pr`、`pr-batch`・`merge-sweep` は `prs`、ほかは `issues`。`prs`・`issues` は順序なし）の依頼が、待ち中・`starting`・作業中・`failed`（7 日以内）にある。`details` は `queue_id`・`state`（`waiting`・`starting`・`failed`・作業中は `working`）・`pane`（`starting` と作業中のとき）。何も入れず送らない | `dispatch_task` |
 | `file_unreadable` | `file` が読めない・UTF-8 でない | `send_text` |
 | `path_forbidden` | `file_get`・`dir_list` の `path` が許可されていない（相対パス・`..` を含む・許可リストの外・秘密のファイル・`denied_paths`。ペインの `cwd` が `/` やホームそのものなら、その `cwd` の下は許可リストの外）。`details.reason` は `not_absolute`・`dotdot`・`outside_roots`・`secret`・`denied`・`unreadable`（`dir_list` だけ、ディレクトリでないときの `not_directory` も）。許可リストの外は存在の有無によらずこのコード。`dir_list` の許可リストは `allowed_roots` | `file_get`・`dir_list` |
 | `unsupported_type` | `file_get` で取れる種類ではない。`details.reason` は `extension`（拡張子が png・jpg・jpeg・webp・gif・mp4 以外）・`content`（先頭バイトが拡張子の形式と合わない）・`not_regular`（ディレクトリ・FIFO・デバイスなど通常ファイルでない） | `file_get` |
@@ -233,3 +233,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.49 | 2026-12-15 | endpoints-notify.md §5.10（Issue #197）：通知先ごとの署名の鍵（secret）。`notify_add` の `secret`（任意）と新しい `notify_set_secret`（`/ops` だけ。計 30 ツール）。`notify_add`・`notify_list` の応答に `has_secret`。鍵は書き込み専用で、値はどの応答・ログにも出ない。署名は `[webhook] secret` と同じ形で、鍵が無い送り先は署名なし | Issue #197 |
 | 1.50 | 2026-12-15 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `merge-sweep`（複数の PR を、まとめのブランチ 1 本に取り込んで統合 PR を 1 本作る。`profile` は `merge-sweep`＝ベースへのマージを許さない条件。`prs`（`pr-batch` と同じ検証）で受け、`command` は `/merge-sweep #<pr>… [--base <base>]`）。`skill` の `enum` は 22 個。重複の鍵は `repo`＋`skill`＋`prs`。`pr-batch` は変わらない | Issue #216 |
 | 1.51 | 2026-12-17 | endpoints-pane.md `panes_status`：`subagents[]`（`omp` が動かしているサブエージェントの一覧。いないペインはキーごと出さない）。 | Issue #220 |
+| 1.52 | 2026-12-17 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `pr-flow`（PR 1 本のレビュー・修正・コメント。`pr` 必須で `issues`・`prs` などは `invalid_args`。`comment` の 1 行目の `--fix`・`--post-comments`・`--merge` が `command` に写り、`--merge` があるときだけ `profile=pr-flow-merge` で通常マージを許す）。受け付ける skill は 23 個。 | Issue #224 |

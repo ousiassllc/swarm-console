@@ -7,20 +7,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskstart"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasktitle"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
-)
-
-// dispatch_task の model・thinking の既定（omp のとき。Issue #177 決定事項 13）。
-const (
-	defaultTaskModel    = "anthropic/claude-sonnet-5-5"
-	defaultTaskThinking = "high"
 )
 
 var (
@@ -103,6 +98,8 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 		err = e.buildMerge(a, &en, slash)
 	case taskskill.PRBatch, taskskill.MergeSweep:
 		err = e.buildPRs(a, &en, slash)
+	case taskskill.PRFlow:
+		err = e.buildPRFlow(a, &en, slash)
 	default:
 		err = e.buildIssues(a, &en, slash)
 	}
@@ -169,7 +166,7 @@ func (e *env) checkTaskText(a *taskArgs, en *queue.Entry) error {
 func (e *env) finishTaskEntry(a *taskArgs, en *queue.Entry) error {
 	title := deref(a.Title)
 	if a.Title == nil {
-		title = defaultTaskTitle(en)
+		title = tasktitle.Default(en.Repo, en.Skill, en.PR, en.Issues, en.PRs)
 	}
 	if title == "" || utf8.RuneCountInString(title) > config.MaxTitleRunes || e.Safety.CheckLine(title, config.MaxTitleRunes) != nil {
 		return toolkit.InvalidArg("title")
@@ -182,9 +179,11 @@ func (e *env) finishTaskEntry(a *taskArgs, en *queue.Entry) error {
 	if en.Cwd, err = e.Safety.CheckCWD(cwd); err != nil {
 		return apperr.As(err)
 	}
-	if err := taskStartOptions(a, en); err != nil {
+	opts, err := taskstart.Options(en.Agent, a.Model, a.Thinking)
+	if err != nil {
 		return err
 	}
+	en.Model, en.Thinking = opts.Model, opts.Thinking
 	items := make([]string, 0, len(en.Issues)+len(en.PRs)+1)
 	for _, n := range en.Issues {
 		items = append(items, "#"+strconv.Itoa(n))
@@ -201,55 +200,5 @@ func (e *env) finishTaskEntry(a *taskArgs, en *queue.Entry) error {
 	if err := notes.Check(en.Note, e.Detect); err != nil {
 		return apperr.As(err)
 	}
-	return nil
-}
-
-// defaultTaskTitle は {リポ名} {skill} {PR #n または #issues}。title の上限（config.MaxTitleRunes 字）に収まらなければ、
-// 入らない後ろの Issue を「他 N 件」にまとめる。それでも収まらない（リポ名が長い）ときは上限で切る（渡していない title で断らない）。
-func defaultTaskTitle(en *queue.Entry) string {
-	_, name, _ := strings.Cut(en.Repo, "/")
-	parts := []string{name, en.Skill}
-	if en.PR != 0 {
-		parts = append(parts, "PR #"+strconv.Itoa(en.PR))
-	}
-	head := len(parts)
-	for _, n := range en.Issues {
-		parts = append(parts, "#"+strconv.Itoa(n))
-	}
-	for _, n := range en.PRs {
-		parts = append(parts, "PR #"+strconv.Itoa(n))
-	}
-	for k := len(parts); k >= head; k-- {
-		title := strings.Join(parts[:k], " ")
-		if k < len(parts) {
-			title += " 他 " + strconv.Itoa(len(parts)-k) + " 件"
-		}
-		if utf8.RuneCountInString(title) <= config.MaxTitleRunes {
-			return title
-		}
-	}
-	r := []rune(strings.Join(parts[:head], " "))
-	return strings.TrimSpace(string(r[:min(len(r), config.MaxTitleRunes)]))
-}
-
-// taskStartOptions は model・thinking を検証して en に入れる。omp のときだけ省略時の既定（anthropic/claude-sonnet-5-5・high）を使う
-// （claude・codex には omp のモデル名も thinking（codex は不可）も合わないので、指定された分だけ渡す）。
-func taskStartOptions(a *taskArgs, en *queue.Entry) error {
-	model, thinking := a.Model, a.Thinking
-	if en.Agent == "omp" {
-		if model == nil {
-			m := defaultTaskModel
-			model = &m
-		}
-		if thinking == nil {
-			t := defaultTaskThinking
-			thinking = &t
-		}
-	}
-	opts, err := agent.NewStartOptions(en.Agent, model, thinking)
-	if err != nil {
-		return apperr.As(err)
-	}
-	en.Model, en.Thinking = opts.Model, opts.Thinking
 	return nil
 }
