@@ -67,6 +67,28 @@ func (s Subagent) Running(now time.Time) bool {
 	return s.State == SubagentRunning && (s.UpdatedAt.IsZero() || now.Sub(s.UpdatedAt) <= SubagentStaleAfter)
 }
 
+// SettleStale は subs のうち Running でない running（上限を過ぎて更新が止まったもの）を stopped にし、Elapsed を StartedAt から UpdatedAt までにしたコピーを返す。panes_status の subagents[].state 用（Issue #222）。
+// 止まったものが無ければ subs をそのまま返す（コピーしない）。subs は書き換えない。
+func SettleStale(subs []Subagent, now time.Time) []Subagent {
+	var out []Subagent
+	for i, s := range subs {
+		if s.State != SubagentRunning || s.Running(now) {
+			continue
+		}
+		if out == nil {
+			out = append([]Subagent(nil), subs...)
+		}
+		out[i].State = SubagentStopped
+		if !s.StartedAt.IsZero() {
+			out[i].Elapsed = s.UpdatedAt.Sub(s.StartedAt)
+		}
+	}
+	if out == nil {
+		return subs
+	}
+	return out
+}
+
 // AnyRunning は subs に、今も動いているサブエージェント（Subagent.Running）が 1 つでもあるか。ペインの状態を working にするかの判定（Issue #222）。
 func AnyRunning(subs []Subagent, now time.Time) bool {
 	for _, s := range subs {

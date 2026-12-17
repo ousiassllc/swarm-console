@@ -67,22 +67,23 @@ func statusWith(t *testing.T, updated time.Time) (state, text string) {
 }
 
 // running でも最後の更新が上限（agent.SubagentStaleAfter）を超えて古いものは数えない。上限ちょうどまでは working、
-// 1 秒過ぎたらスナップショットの状態（idle）。subagents[] の state は変えない（running のまま）。
+// 1 秒過ぎたらスナップショットの状態（idle）。subagents[] の state は、ちょうどまでは running、過ぎたら stopped（Issue #222）。
 func TestPanesStatusIgnoresStaleRunningSubagent(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		age  time.Duration
-		want string
+		name    string
+		age     time.Duration
+		want    string
+		wantSub string
 	}{
-		{"上限ちょうど", agent.SubagentStaleAfter, "working"},
-		{"上限を 1 秒過ぎた", agent.SubagentStaleAfter + time.Second, "idle"},
+		{"上限ちょうど", agent.SubagentStaleAfter, "working", "running"},
+		{"上限を 1 秒過ぎた", agent.SubagentStaleAfter + time.Second, "idle", "stopped"},
 	} {
 		state, text := statusWith(t, toolstest.At.Add(-c.age))
 		if state != c.want {
 			t.Errorf("%s: T1 の state = %s, want %s", c.name, state, c.want)
 		}
-		if !strings.Contains(text, `"state":"running"`) {
-			t.Errorf("%s: subagents[] の state が running のままではない: %s", c.name, text)
+		if !strings.Contains(text, `"state":"`+c.wantSub+`"`) {
+			t.Errorf("%s: subagents[] の state が %s ではない: %s", c.name, c.wantSub, text)
 		}
 	}
 }

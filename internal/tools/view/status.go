@@ -80,7 +80,7 @@ func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
 		if !ok || p.AgentPID == 0 {
 			continue
 		}
-		subs := sp.Subagents(p.AgentPID, now)
+		subs := agent.SettleStale(sp.Subagents(p.AgentPID, now), now)
 		if len(subs) == 0 {
 			continue
 		}
@@ -91,7 +91,7 @@ func (e *env) withSubagents(snap *pane.Snapshot) *pane.Snapshot {
 		}
 		out.Panes[i].Subagents = subs
 		// スナップショットを作ったあとに動き出したサブエージェントでも、state と subagents[] が食い違わないようにする（Issue #222）。
-		// 動いているかは、スナップショットの判定と同じ規則（agent.SubagentStaleAfter を超えて更新が無い running は数えない）。
+		// subs は上限を過ぎて更新が無い running を stopped にしてある（agent.SettleStale）。running が残っていれば、スナップショットの判定と同じ規則で動いている。
 		if (p.State == agent.StateIdle || p.State == agent.StateStalled) && agent.AnyRunning(subs, now) {
 			out.Panes[i].State = agent.StateWorking
 		}
