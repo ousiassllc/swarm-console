@@ -113,7 +113,7 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | ER：tokens.toml・実行時のペイン状態 | `docs/architecture/er-runtime.md` | tokens.toml、実行時のペイン状態（メモリ） |
 | ER：config.toml・profiles.toml ほか | `docs/architecture/er-config.md` | config.toml、profiles.toml、最終報告ファイル、自己更新のファイル |
 | API 仕様 | `docs/api/endpoints.md` | 窓口・認証・エラー形式・共通の決まり |
-| API 仕様：ペインを見る・操作する | `docs/api/endpoints-pane.md` | `panes_status`・`pane_tail`・`report_read`・`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`（この 2 つ以外は `session` 引数付き） |
+| API 仕様：ペインを見る・操作する | `docs/api/endpoints-pane.md` | `panes_status`・`pane_tail`・`report_read`・`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`（`file_get`・`dir_list` 以外は `session` 引数付き） |
 | API 仕様：質問カードを読む・答える | `docs/api/endpoints-ask.md` | `ask_card`・`ask_pick`（`session` 引数付き。§5.1・§5.2 の続き） |
 | API 仕様：ペインへテキストを送る | `docs/api/endpoints-send.md` | `send_text`（`session` 引数付き。§5.2 の続き） |
 | API 仕様：サーバーの状態・メモ | `docs/api/endpoints-state.md` | `sessions_list`・`host_status`・`agent_auth_status`・`note_*` |
