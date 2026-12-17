@@ -43,6 +43,9 @@ func TestPRFlowCommandAndProfile(t *testing.T) {
 		{"旗の後ろの文は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix 直したら --merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"2 行目の旗は見ない", `"skill":"pr-flow","pr":7,"comment":"--fix\n--merge"`, "/pr-flow #7 --fix", "pr-flow"},
 		{"1 行目が文なら旗なし", `"skill":"pr-flow","pr":7,"comment":"よろしく\n--merge"`, "/pr-flow #7", "pr-flow"},
+		{"--merge の直後が日本語", `"skill":"pr-flow","pr":7,"comment":"--fix --mergeしない"`, "/pr-flow #7 --fix", "pr-flow"},
+		{"--merge の直後が句点", `"skill":"pr-flow","pr":7,"comment":"--merge。"`, "/pr-flow #7", "pr-flow"},
+		{"全角空白の後の --merge", `"skill":"pr-flow","pr":7,"comment":"--fix　--merge"`, "/pr-flow #7 --fix --merge", "pr-flow-merge"},
 		{"--merge に似た旗", `"skill":"pr-flow","pr":7,"comment":"--merge-all --Merge --merge=true"`, "/pr-flow #7", "pr-flow"},
 	}
 	for _, c := range cases {
@@ -102,7 +105,7 @@ func TestPRFlowWithoutMergeStaysForbidden(t *testing.T) {
 	const commonNoMerge = "- マージ・Issue の close・デプロイはしない。\n"
 	for _, comment := range []string{
 		"", "--fix", "--post-comments", "--fix --post-comments",
-		`--fix\n--merge`, `よろしく\n--merge`, "--merge-all", "--Merge", "--merge=true",
+		`--fix\n--merge`, `よろしく\n--merge`, "--merge-all", "--Merge", "--merge=true", "--mergeしない", "--merge。", "--fix。 --merge",
 	} {
 		e := newEnv(t, allFree())
 		extra := `"skill":"pr-flow","pr":5`
@@ -135,6 +138,7 @@ func TestPRFlowWithMergeAllowsOnlyNormalMerge(t *testing.T) {
 		"`gh pr merge --merge`", "squash・rebase・fast-forward・`--admin`・`--auto` は使わない",
 		"Issue は close しない", "リリース・タグ・デプロイを手で起こさない", "`--delete-branch` は付けない",
 		"force push・rebase・amend・squash・reset・`--no-verify` はしない。", "CI が緑になったら止める。",
+		"マージまで済ませたあと（または上の理由で止まるとき）に止まる意味で読む",
 	} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("条件 %q が無い:\n%s", want, sent)

@@ -13,7 +13,9 @@ import (
 const MaxLeading = 8
 
 var (
-	flagRE = regexp.MustCompile(`^\s*(--[a-z][a-z0-9-]*)`)
+	// wordFlagRE は PRFlow が旗として読む 1 語（空白区切りの 1 語全体が旗の形）。
+	wordFlagRE = regexp.MustCompile(`^--[a-z][a-z0-9-]*$`)
+	flagRE     = regexp.MustCompile(`^\s*(--[a-z][a-z0-9-]*)`)
 	// baseFlagRE は単語として現れる --base / --base=（前後が英数字・_・- でない。--baseline や --base-dir には当たらない）。
 	baseFlagRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])--base(?:$|[^A-Za-z0-9_-])`)
 	// valueFlagRE は pr-batch の値つきの旗（--review fix|ai・--max-fix <数>）1 つ。直後は空白か末尾だけ。
@@ -55,11 +57,18 @@ const (
 
 var prFlowFlags = []string{FlagFix, FlagPostComments, FlagMerge}
 
-// PRFlow は comment の 1 行目の先頭に並んだ旗のうち、pr-flow の旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
-// 2 行目以降は見ない（--merge で通常マージが許されるので、旗は 1 行目に書いたものだけ）。ほかの旗は command に写さない。
+// PRFlow は comment の 1 行目の先頭に空白区切りで並んだ旗のうち、pr-flow の旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
+// --merge で通常マージが許されるので、Leading より厳しく読む：旗は「--」＋小文字英数字とハイフンだけの 1 語で、直後は空白か行末だけ
+// （--merge。・--mergeして・--merge=true は旗でなく、そこで止める）。2 行目以降は見ない。ほかの旗は command に写さない。
 func PRFlow(comment string) []string {
 	first, _, _ := strings.Cut(comment, "\n")
-	lead := Leading(first)
+	var lead []string
+	for _, w := range strings.Fields(first) {
+		if !wordFlagRE.MatchString(w) || len(lead) == MaxLeading {
+			break
+		}
+		lead = append(lead, w)
+	}
 	var flags []string
 	for _, f := range prFlowFlags {
 		if slices.Contains(lead, f) {
