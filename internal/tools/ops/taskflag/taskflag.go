@@ -59,12 +59,12 @@ var prFlowFlags = []string{FlagFix, FlagPostComments, FlagMerge}
 var HeadRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // PRFlow は comment の 1 行目が旗だけでできているときに、その旗（--fix・--post-comments・--merge）を、この順・重複なしで返す。
-// 1 行目は空白区切りの語で、すべてが --fix・--post-comments・--merge のどれか、または --head <40 桁の小文字 hex>（1 回まで）でなければならない。
+// 1 行目は半角スペース・タブだけで区切った語（全角スペース U+3000 などは区切りにしない。それを含む語は旗でないので、旗を 1 つも読まない）で、すべてが --fix・--post-comments・--merge のどれか、または --head <40 桁の小文字 hex>（1 回まで）でなければならない。
 // 1 語でも違えば（旗のあとに文が続く・知らない旗・--merge=true・--merge。・--head の値が SHA でない）、1 行目は文として扱い、旗を 1 つも読まない
 // （--merge でマージが許されるので、旗に見える語を拾わない）。2 行目以降は見ない。--head の値は head 引数と照らすために head で返す（command に写すのは head 引数）。
 func PRFlow(comment string) (flags []string, head string) {
 	first, _, _ := strings.Cut(comment, "\n")
-	words := strings.Fields(first)
+	words := strings.FieldsFunc(first, func(r rune) bool { return r == ' ' || r == '\t' })
 	var seen []string
 	for i := 0; i < len(words); i++ {
 		switch w := words[i]; {
