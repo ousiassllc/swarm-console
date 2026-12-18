@@ -13,7 +13,7 @@ import (
 )
 
 var viewTools = []string{
-	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history", "queue_list", "queue_get", "sweep_status",
+	"report", "sessions_list", "panes_status", "pane_tail", "ask_card", "report_read", "host_status", "agent_auth_status", "note_get", "note_history", "queue_list", "queue_get", "sweep_status", "pane_tool_calls", "pane_tool_output",
 }
 
 var opsTools = []string{

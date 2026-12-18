@@ -229,7 +229,7 @@ func TestSessionPropOnPaneTools(t *testing.T) {
 	if want := []string{"agent_auth_status", "dir_list", "file_get", "note_history", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "queue_cancel", "queue_get", "queue_list", "queue_move_front", "sessions_list", "sweep_status"}; !slices.Equal(without, want) {
 		t.Errorf("session 引数が無いツール = %v, want %v", without, want)
 	}
-	if len(withSession) != 16 {
+	if len(withSession) != 18 {
 		t.Errorf("session 引数を持つツール = %d (%v)", len(withSession), withSession)
 	}
 }

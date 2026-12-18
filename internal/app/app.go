@@ -13,6 +13,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/agent/omp/toolcalls"
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/config"
@@ -175,7 +176,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	paneOps := ops.New(reg)
 	registry, err := tools.New(toolkit.Deps{
 		Cfg: cfg, Registry: reg, Ops: paneOps, Notes: store, Safety: policy, Host: hostReader,
-		Profiles: profiles, Templates: tpl, Queue: sched, Destinations: dests, Adapters: adapters, Clock: clk, Logger: logger,
+		Profiles: profiles, Templates: tpl, Queue: sched, Destinations: dests, Adapters: adapters, Clock: clk, Logger: logger, ToolProbes: toolcalls.Probes(),
 	})
 	if err != nil {
 		return nil, err

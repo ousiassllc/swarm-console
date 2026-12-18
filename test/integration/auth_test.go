@@ -116,7 +116,7 @@ func TestToolListsAndScopes(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	viewTools := []string{"agent_auth_status", "ask_card", "host_status", "note_get", "note_history", "pane_tail", "panes_status", "queue_get", "queue_list", "report", "report_read", "sessions_list", "sweep_status"}
+	viewTools := []string{"agent_auth_status", "ask_card", "host_status", "note_get", "note_history", "pane_tail", "pane_tool_calls", "pane_tool_output", "panes_status", "queue_get", "queue_list", "report", "report_read", "sessions_list", "sweep_status"}
 	opsTools := []string{"ask_pick", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "note_log", "note_set", "pane_close", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
 	reportClients := []*harness.Client{h.Report(), h.ReportB(), h.Connect("/report", harness.OpsA)}
 	for _, c := range reportClients {
@@ -127,7 +127,7 @@ func TestToolListsAndScopes(t *testing.T) {
 	all := append(slices.Clone(viewTools), opsTools...)
 	slices.Sort(all)
 	for _, c := range []*harness.Client{h.Ops(), h.OpsB()} {
-		if got := names(c); !slices.Equal(got, all) || len(got) != 30 {
+		if got := names(c); !slices.Equal(got, all) || len(got) != 32 {
 			t.Errorf("/ops（%s）の tools/list = %v", c.Name, got)
 		}
 	}

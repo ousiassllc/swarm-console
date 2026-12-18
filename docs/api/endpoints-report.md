@@ -273,6 +273,9 @@
 | `send_text` の `text`／`file` の中身／`dispatch` の組み立て後の全文／`ask_pick` の `text` | 8000 字 | `text_too_long` |
 | `pane_tail` の `lines` | 200 行（既定 30） | `invalid_args` |
 | `pane_tail` の本文 | 20,000 字・1 行 500 字 | 切り詰め ＋ `truncated: true` |
+| `pane_tool_calls` の `limit` | 既定 50 件・上限 100 件 | `invalid_args` |
+| `pane_tool_calls` の `output` / `input_summary` | 末尾 2,000 字 / 先頭 300 字 | 切り詰め ＋ `output_truncated: true` / `input_truncated: true` |
+| `pane_tool_output` の 1 回 | 20,000 字（`limit`） | `truncated: true` ＋ `next_offset` |
 | `report_read` の本文 | 20,000 字 | 切り詰め ＋ `truncated: true` |
 | `report_read`・`pane.idle_report` の `summary` の各値（`what_done`・`result`・`ask`・`next`） | 各 1,000 字 | 切り詰め ＋ `summary.truncated: true` |
 | `ask_card` の `question` | 1,000 字、選択肢 `label` 300 字、選択肢 20 個 | 切り詰め ＋ `truncated: true` |

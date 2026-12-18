@@ -217,6 +217,7 @@ box 側のウォッチャーだけでは、ペインが終わってレポート�
 | FR-R11 | `queue_list` | `dispatch_task` の順番待ちを、順番待ちの並び（作った順。`front` で先頭へ入れた依頼は `waiting` の先頭側。FR-DIS-24）で返す（`queue_id`・`position`（`starting` が先）・`queued_at`・`repo`・`skill`・`issues` または `pr`＋`head`（`merge-closeout`）または `pr`（`pr-flow`）または `prs`（`pr-batch`・`merge-sweep`）・`title`・`state`・`held_by`（同じ repo のスイープに止められている `waiting` だけ。FR-DIS-26））。`state` は `waiting`・`starting`・`failed` だけ。`comment` 全文は出さない（FR-DIS-14・15） | — |
 | FR-R12 | `queue_get` | `queue_id` の依頼を 1 件、`comment` 全文・送る内容（`profile`・`command`・`task`・`agent`・`cwd`・`model`・`thinking`）・`failed` の理由つきで返す（`prs`・`held_by` も） | 無い・許可外のセッションは `not_found`、形違いは `invalid_args` |
 | FR-R13 | `sweep_status` | スイープ系（`issue-sweep`・`refine-sweep`）の依頼の `cwd` のメインのリポジトリの `.sweep/`（`state.json`・`queue.txt`・`metrics.jsonl`）を読み、進める順の残り（`queue`）・終わったバッチ（`done`）・`phase`・`mode`・`queue_total`・`processed_count`・`pr` などを返す。読むだけで書かない（FR-DIS-27）。流れていない・`.sweep/` が無い・読めないときは `found: false` | 無い・許可外のセッションは `not_found`、スイープ系でない依頼・形違いは `invalid_args` |
+| FR-R14 | `pane_tool_calls`・`pane_tool_output` | `omp` のペインのツール呼び出しを、セッションの記録（jsonl）から 1 件ずつ構造化して返す（Issue #227）。`pane_tool_calls` は新しいほうから既定 50・上限 100 件を古い順で返し、`before`（行番号）で古い方へ遡れる。1 件は `id`・`tool`・`started_at`・`finished_at`・`state`（`running`・`done`・`error`）・`input_summary`・`output`（末尾 2,000 字。切ったら印）・`call_line`・`result_line`（記録の 1 始まりの行番号）。結果が無いまま止まった呼び出しは `state: error`・`error_reason: interrupted`。`pane_tool_output` は出力の全文を `offset`・`limit`（1 回 20,000 字まで）で返す。秘密に見える値は `[redacted]` に置き換える（`contains_secret`）。API 仕様 endpoints-toolcalls.md | `omp` 以外のペインは `unsupported_agent`。記録に無い `id` は `not_found` |
 
 ### 4.2 操作する（`/ops` のみ）
 
@@ -326,3 +327,4 @@ box 側のウォッチャーだけでは、ペインが終わってレポート�
 | 1.59 | 2026-12-15 | functional-report.md FR-DIS-11・15・29：`dispatch_task` の `skill` に `merge-sweep`（`profile=merge-sweep`＝ベースへのマージを許さない条件。`prs`・`command` は `/merge-sweep #<pr>… [--base <base>]`）。FR-R11・FR-O11：`prs` は `merge-sweep` にも付く。`pr-batch` は変わらない | Issue #216 |
 | 1.60 | 2026-12-17 | functional-report.md FR-DIS-11・15・30・§7.1：`dispatch_task` の `skill` に `pr-flow`（PR 1 本。`pr` 必須。`comment` の 1 行目の `--merge` があるときだけ `profile=pr-flow-merge`＝通常マージだけを許す。無ければ `pr-flow`＝マージ禁止のまま）。FR-R11・FR-O11：`pr` は `pr-flow` にも付く | Issue #224 |
 | 1.61 | 2026-12-18 | functional-report.md FR-DIS-30：`pr-flow` の旗の語の区切りは半角スペースとタブだけ（全角スペースは区切りにしない）。1 行目の `--head <sha>` が `head` 引数と違う・`head` 引数が無ければ `invalid_args` | Issue #226 |
+| 1.62 | 2026-12-18 | §4.1 に FR-R14（`pane_tool_calls`・`pane_tool_output`。`omp` のツール呼び出しの構造化。秘密の伏せ字・切り詰め・`unsupported_agent`） | Issue #227 |
