@@ -17,6 +17,7 @@ func TestRedactSecrets(t *testing.T) {
 		"複数行の途中":       {"a\nAKIA" + strings.Repeat("A", 16) + "\nb", "a\n" + Redacted + "\nb"},
 		"PEM は終わりの行まで": {"x\n-----BEGIN RSA PRIVATE KEY-----\nMIIB\nzzz\n-----END RSA PRIVATE KEY-----\ny", "x\n" + Redacted + "\ny"},
 		"PEM は終わりが無ければ末尾まで": {"x\n-----BEGIN PRIVATE KEY-----\nMIIB\nzzz", "x\n" + Redacted},
+		"PEM の終わりの直後に続く秘密":  {"-----BEGIN PRIVATE KEY-----\nzz\n-----END PRIVATE KEY-----sk-" + a(20), Redacted + Redacted},
 		"秘密でない": {"task-run-integration-tests PR #982 " + a(10), "task-run-integration-tests PR #982 " + a(10)},
 	}
 	for name, c := range cases {

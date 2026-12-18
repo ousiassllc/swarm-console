@@ -7,12 +7,11 @@ import (
 	"io"
 )
 
-const (
-	// chunkSize は後ろ向きに読む 1 回の大きさ。
-	chunkSize = 256 << 10
-	// maxLine はこれより長い 1 行（ツールの結果）は読まずに飛ばす（行番号は数える）。
-	maxLine = 16 << 20
-)
+// chunkSize は後ろ向きに読む 1 回の大きさ。
+const chunkSize = 256 << 10
+
+// maxLine はこれより長い 1 行（ツールの結果）は読まずに飛ばす（行番号は数える）。テストだけが替える。
+var maxLine = 16 << 20
 
 // readFull は off から len(buf) バイトを読む。読み切れなければ（ファイルが縮んだ）エラー。
 func readFull(r io.ReaderAt, buf []byte, off int64) error {

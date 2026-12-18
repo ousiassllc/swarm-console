@@ -42,6 +42,20 @@ func DetectSecret(s string) bool { return secretRe.MatchString(s) }
 // RedactSecrets は s の、DetectSecret が秘密と見る値を Redacted に置き換えた文字列と、置き換えたかを返す。
 // 置き換えは切り詰めより前に行うこと（切り口にかかった秘密の断片を残さない）。見つけた値は返さない。
 func RedactSecrets(s string) (string, bool) {
+	out, changed := s, false
+	// 1 回の置き換えで境界の字（PEM の末尾の `-` など）を使い切ると、直後の秘密が残る。置き換えの印 `]` が境界になるので、残らなくなるまで繰り返す。
+	for DetectSecret(out) {
+		next, ok := redactOnce(out)
+		if !ok {
+			break
+		}
+		out, changed = next, true
+	}
+	return out, changed
+}
+
+// redactOnce は s の、redactRe に当たる範囲を Redacted にする。当たらなければ ok=false。
+func redactOnce(s string) (string, bool) {
 	ms := redactRe.FindAllStringSubmatchIndex(s, -1)
 	if len(ms) == 0 {
 		return s, false

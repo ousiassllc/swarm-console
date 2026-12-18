@@ -216,3 +216,21 @@ func TestEachLineReverseAcrossChunks(t *testing.T) {
 		t.Errorf("err=%v, 残り %d 行", err, next)
 	}
 }
+
+// maxLine より長い結果の行は読み飛ばすが、行番号は数え続ける（前後の呼び出しの行番号が狂わない）。
+func TestListKeepsLineNumbersAcrossSkippedLongLine(t *testing.T) {
+	old := maxLine
+	maxLine = 4096
+	t.Cleanup(func() { maxLine = old })
+	p := write(t, "a.jsonl", userLine(1, "x"),
+		callLine(2, "toolUse", toolCall("c1", "bash", `{"command":"big"}`)), resultLine(3, "c1", false, strings.Repeat("あ", 1<<20)),
+		callLine(4, "toolUse", toolCall("c2", "bash", `{"command":"after"}`)), resultLine(5, "c2", false, "ok"))
+	page, err := List(p, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := byID(t, page.Calls)
+	if len(page.Calls) != 2 || m["c1"].CallLine != 2 || m["c2"].CallLine != 4 || m["c2"].ResultLine != 5 || m["c2"].Output != "ok" {
+		t.Errorf("calls = %+v", page.Calls)
+	}
+}
