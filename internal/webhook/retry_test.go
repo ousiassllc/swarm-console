@@ -11,6 +11,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/webhook/transport"
 )
 
 // idleWithReport は working → レポート → idle まで進める（送信は idle の観測で始まり、終わるまで待つ）。
@@ -71,7 +72,7 @@ func TestRetrySucceedsAndKeepsSameBody(t *testing.T) {
 	if len(hits) < 2 || string(hits[0].body) != string(hits[len(hits)-1].body) {
 		t.Fatalf("再送の本文が変わっています: %d 回", len(hits))
 	}
-	if last := hits[len(hits)-1]; last.header.Get(headerEventID) == "" {
+	if last := hits[len(hits)-1]; last.header.Get(transport.HeaderEventID) == "" {
 		t.Error("event_id ヘッダーがありません")
 	}
 	if strings.Contains(h.logs.String(), `"level":"ERROR"`) {
@@ -144,7 +145,7 @@ func TestShutdownDuringRetryKeepsItemForNextStart(t *testing.T) {
 	if len(hits) != 2 {
 		t.Fatalf("再起動後に続きから送っていません: %d 回", len(hits))
 	}
-	if !bytes.Equal(hits[0].body, hits[1].body) || hits[0].header.Get(headerEventID) != hits[1].header.Get(headerEventID) {
+	if !bytes.Equal(hits[0].body, hits[1].body) || hits[0].header.Get(transport.HeaderEventID) != hits[1].header.Get(transport.HeaderEventID) {
 		t.Error("再起動の前後で本文・event_id が変わっています")
 	}
 	if len(h.n.outbox) != 0 {

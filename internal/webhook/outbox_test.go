@@ -12,6 +12,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/notes"
+	"github.com/ousiassllc/swarm-console/internal/webhook/transport"
 )
 
 // Issue #93: 再送の途中の項目は、ペインが working に戻って新しい回が始まっても、再起動しても、同じ本文・同じ event_id で届く。
@@ -42,7 +43,7 @@ func TestRetryingItemSurvivesNewRoundAndRestartWithSameBody(t *testing.T) {
 	if !bytes.Equal(hits[0].body, hits[1].body) {
 		t.Errorf("本文が変わっています:\n%s\n%s", hits[0].body, hits[1].body)
 	}
-	for _, key := range []string{headerEventID, headerSignature} {
+	for _, key := range []string{transport.HeaderEventID, transport.HeaderSignature} {
 		if hits[0].header.Get(key) != hits[1].header.Get(key) || hits[0].header.Get(key) == "" {
 			t.Errorf("%s が変わっています: %q → %q", key, hits[0].header.Get(key), hits[1].header.Get(key))
 		}
