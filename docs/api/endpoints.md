@@ -5,7 +5,8 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 この文書は 1 ファイル 300 行の上限（Linterly）のため、次のファイルに分けている。節番号は分割前の通し番号のまま、どのファイルでも同じ番号で引く。
 
 - [API 仕様（本書）](endpoints.md)：§1 接続、§2 認証、§3 エラー、§4 共通の決まり
-- [API 仕様：ペインを見る・操作する](endpoints-pane.md)：§5 ツール：§5.1 見る、§5.2 操作する（`send_text` 以外）
+- [API 仕様：ペインを見る・操作する](endpoints-pane.md)：§5 ツール：§5.1 見る、§5.2 操作する（`ask_card`・`ask_pick`・`send_text` 以外）
+- [API 仕様：質問カードを読む・答える](endpoints-ask.md)：§5 ツール：§5.1 見る のうち `ask_card`、§5.2 操作する のうち `ask_pick`
 - [API 仕様：ペインへテキストを送る](endpoints-send.md)：§5 ツール：§5.2 操作する のうち `send_text`
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
 - [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task`、§6 prompts と resources、§7 上限一覧
@@ -235,4 +236,5 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.51 | 2026-12-17 | endpoints-pane.md `panes_status`：`subagents[]`（`omp` が動かしているサブエージェントの一覧。いないペインはキーごと出さない）。 | Issue #220 |
 | 1.52 | 2026-12-17 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `pr-flow`（PR 1 本のレビュー・修正・コメント。`pr` 必須で `issues`・`prs` などは `invalid_args`。`comment` の 1 行目の `--fix`・`--post-comments`・`--merge` が `command` に写り、`--merge` があるときだけ `profile=pr-flow-merge` で通常マージを許す）。受け付ける skill は 23 個。 | Issue #224 |
 | 1.53 | 2026-12-17 | endpoints-pane.md `panes_status`：`state` が `running` のサブエージェントがいる `omp` のペインは、本体が入力待ちでも `working`（`stalled` にもしない）。`updated_at` が 45 分より古い `running` は数えない（`subagents[].state` も `stopped`）。 | Issue #222 |
-| 1.54 | 2026-12-18 | endpoints-report.md §5.7 `dispatch_task`（`pr-flow`）：`comment` の 1 行目の語は半角スペースとタブだけで区切る（全角スペースは区切りにせず、含む語は旗でないので旗を 1 つも読まない）。1 行目の `--head <sha>` が `head` 引数と違う・`head` 引数が無いときは `invalid_args`（`field: "head"`。以前は `head` 引数が無いと黙って捨てていた）。 | Issue #226 |
+| 1.54 | 2026-12-18 | endpoints-pane.md が 300 行を超えたので、`ask_card`（§5.1）・`ask_pick`（§5.2）を endpoints-ask.md に分け、冒頭のファイル一覧を更新。内容の変更なし | Issue #160・#161 |
+| 1.55 | 2026-12-18 | endpoints-report.md §5.7 `dispatch_task`（`pr-flow`）：`comment` の 1 行目の語は半角スペースとタブだけで区切る（全角スペースは区切りにせず、含む語は旗でないので旗を 1 つも読まない）。1 行目の `--head <sha>` が `head` 引数と違う・`head` 引数が無いときは `invalid_args`（`field: "head"`。以前は `head` 引数が無いと黙って捨てていた）。 | Issue #226 |

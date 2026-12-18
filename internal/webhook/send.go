@@ -1,20 +1,14 @@
 package webhook
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"time"
 
-	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/destination"
 	"github.com/ousiassllc/swarm-console/internal/webhook/httpfail"
+	"github.com/ousiassllc/swarm-console/internal/webhook/transport"
 )
 
 // 失敗の理由（通信の失敗の語は httpfail。固定の短い語だけをログに出す。エラーの文面には URL・ホスト名が入りうるので、そのまま出さない）。
@@ -23,23 +17,8 @@ const (
 	reasonExhausted = "attempts_exhausted"
 )
 
-// 署名・認証のヘッダー名。値はログに出さない。
-const (
-	headerSignature = "X-Swarm-Console-Signature" // sha256=<本文の HMAC-SHA256（hex）>
-	headerEventID   = "X-Swarm-Console-Event-Id"
-	maxDrainBytes   = 64 << 10
-)
-
 // errGaveUp は再送の上限まで（または再送しても無駄な応答で）送れなかったこと。理由はログに残してある。
 var errGaveUp = errors.New("webhook を送れませんでした")
-
-// newClient は設定した URL だけに送るクライアント。リダイレクトは追わない（Authorization を別の宛先へ送らないため）。
-func newClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout:       timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
 
 // send は項目の本文を、送れる（2xx）か諦めるまで POST する。送った回数の上限は MaxAttempts（最初の 1 回を含み、
 // 再起動をまたいで数える）で、間隔は RetryInterval から倍々（上限 config.MaxWebhookRetryInterval）。
@@ -57,7 +36,7 @@ func (n *Notifier) send(ctx context.Context, it *item) error {
 	}
 	// 再起動で引き継いだ件は、送った回数に応じた間隔をあけてから続ける（再送の待ちの途中で止まったときの続き）。
 	if it.Attempts > 0 && it.Attempts < cfg.MaxAttempts {
-		if err := n.o.Sleep(ctx, retryDelay(cfg.RetryInterval, it.Attempts)); err != nil {
+		if err := n.o.Sleep(ctx, transport.RetryDelay(cfg.RetryInterval, it.Attempts)); err != nil {
 			return err
 		}
 	}
@@ -71,7 +50,7 @@ func (n *Notifier) send(ctx context.Context, it *item) error {
 		if err != nil {
 			return err
 		}
-		status, reason := n.post(ctx, cfg, it.EventID, it.Payload)
+		status, reason := transport.Post(ctx, n.o.Client, n.o.Version, cfg, it.EventID, it.Payload)
 		if reason == "" {
 			n.o.Logger.Info("webhook を送りました", "event", pl.Event, "event_id", it.EventID, "session", pl.Session, "pane", pl.Pane, "attempt", attempt, "status", status)
 			return nil
@@ -85,56 +64,13 @@ func (n *Notifier) send(ctx context.Context, it *item) error {
 				"attempts", attempt, "reason", reason, "status", status)
 			return errGaveUp
 		}
-		delay := retryDelay(cfg.RetryInterval, attempt)
+		delay := transport.RetryDelay(cfg.RetryInterval, attempt)
 		n.o.Logger.Warn("webhook の送信に失敗しました。あとで再送します", "event_id", it.EventID, "session", pl.Session, "pane", pl.Pane,
 			"attempt", attempt, "max_attempts", cfg.MaxAttempts, "retry_in", delay.String(), "reason", reason, "status", status)
 		if err := n.o.Sleep(ctx, delay); err != nil {
 			return err
 		}
 	}
-}
-
-// retryDelay は attempt 回目の失敗のあとの待ち。RetryInterval から倍々で、上限は config.MaxWebhookRetryInterval。
-// 再起動後に続けるときも、送った回数から同じ値になる。
-func retryDelay(base time.Duration, attempt int) time.Duration {
-	d := base
-	for i := 1; i < attempt && d < config.MaxWebhookRetryInterval; i++ {
-		d *= 2
-	}
-	return min(d, config.MaxWebhookRetryInterval)
-}
-
-// post は 1 回送る。成功なら reason は ""。失敗の理由は固定の語で返し、err の文面は使わない。
-func (n *Notifier) post(ctx context.Context, cfg config.Webhook, id string, body []byte) (status int, reason string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL.Reveal(), bytes.NewReader(body))
-	if err != nil {
-		return 0, httpfail.Request
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "swarm-console/"+n.o.Version)
-	req.Header.Set(headerEventID, id)
-	if cfg.Secret != "" {
-		mac := hmac.New(sha256.New, []byte(cfg.Secret.Reveal()))
-		mac.Write(body)
-		req.Header.Set(headerSignature, "sha256="+hex.EncodeToString(mac.Sum(nil)))
-	}
-	if cfg.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.Token.Reveal())
-	}
-	client := n.o.Client
-	if client == nil {
-		client = newClient(cfg.Timeout) // Transport は共通（http.DefaultTransport）なので、接続は使い回される
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, httpfail.Classify(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return resp.StatusCode, ""
-	}
-	return resp.StatusCode, httpfail.Status
 }
 
 // sleepCtx は d 待つ。ctx が終わったらそのエラーで戻る。

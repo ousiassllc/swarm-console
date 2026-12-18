@@ -5,6 +5,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -103,5 +105,21 @@ func TestDestinationSecretNeverInLogsOrLedger(t *testing.T) {
 		if strings.Contains(text, keyA) {
 			t.Errorf("鍵の値が%sに出ている:\n%s", name, text)
 		}
+	}
+}
+
+// Notifier を fmt・slog に渡しても、設定（URL・鍵・トークン）は出ない。
+func TestNotifierPrintsNoConfig(t *testing.T) {
+	g := newRig(t, true)
+	var logs strings.Builder
+	slog.New(slog.NewJSONHandler(&logs, nil)).Info("notifier", "n", g.n)
+	out := fmt.Sprintf("%v|%+v|%s|%#v\n%s", g.n, g.n, g.n, g.n, logs.String())
+	for _, secret := range []string{defSecret, defToken, strings.TrimPrefix(g.def.srv.URL, "http://"), "/def"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("%q が出ています:\n%s", secret, out)
+		}
+	}
+	if !strings.Contains(out, "webhook.Notifier") {
+		t.Errorf("固定の文がありません:\n%s", out)
 	}
 }
