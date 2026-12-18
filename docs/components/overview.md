@@ -79,6 +79,7 @@ swarm-console/
 │   │   ├── view/             読み取り系 13 ツールのハンドラと、resources が使う同じ本文の組み立て
 │   │   └── ops/              操作系 16 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`、`dispatch_task` は `ops/task*.go`、`queue_cancel` は `ops/queue_cancel.go`、`queue_move_front` は `ops/queue_move_front.go`）
 │   ├── pane/                 ペイン台帳、位置解決、スナップショット、サンプラー、ロック、操作の実行
+│   │   ├── layout/           位置の命名と段ごとの列数の計算（`pane.NamePositions`・`pane.NameLocalPositions`・`pane.ComputeLayout` の本体。Linterly のディレクトリ上限のため分離。`pane` を import しない）
 │   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）
 │   ├── agent/                Adapter インターフェース、レジストリ、共通ヘルパー
 │   │   ├── omp/
