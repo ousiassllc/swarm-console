@@ -6,6 +6,7 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 
 - [API 仕様（本書）](endpoints.md)：§1 接続、§2 認証、§3 エラー、§4 共通の決まり
 - [API 仕様：ペインを見る・操作する](endpoints-pane.md)：§5 ツール：§5.1 見る、§5.2 操作する（`send_text` 以外）
+- [API 仕様：ツール呼び出し](endpoints-toolcalls.md)：§5.1 のうち `pane_tool_calls`・`pane_tool_output`（Issue #227）
 - [API 仕様：ペインへテキストを送る](endpoints-send.md)：§5 ツール：§5.2 操作する のうち `send_text`
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
 - [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task`、§6 prompts と resources、§7 上限一覧
@@ -29,8 +30,8 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 
 | 窓口 | ツール | prompts | resources |
 |------|--------|---------|-----------|
-| `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`（13） | `report` | 全部（読み取りのみ） |
-| `/ops` | 上の 13 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`・`note_set`・`note_log`・`file_get`・`dir_list`（計 30） | `report`・`dispatch` | 全部 |
+| `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`・`pane_tool_calls`・`pane_tool_output`（15） | `report` | 全部（読み取りのみ） |
+| `/ops` | 上の 15 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`・`note_set`・`note_log`・`file_get`・`dir_list`（計 32） | `report`・`dispatch` | 全部 |
 
 `/report` の `tools/list` には操作のツール（`/ops` だけの 16 個。`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_*`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
 
@@ -106,13 +107,13 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 |--------|------|--------------|
 | `unauthorized` | 認証なし・不一致・失効 | 全部（HTTP 401） |
 | `forbidden_scope` | 窓口とスコープが合わない | 全部（HTTP 403） |
-| `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない、`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` の `queue_id` が無い、`notify_remove` の `id`・`dispatch_task` の `notify_id` が通知先のマスターに無い（または許可外のセッションの依頼） | HTTP 404・`file_get`・`dir_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` |
+| `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない、`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` の `queue_id` が無い、`notify_remove` の `id`・`dispatch_task` の `notify_id` が通知先のマスターに無い（または許可外のセッションの依頼）、`pane_tool_output` の `id` が記録に無い（`details.field` は `id`） | HTTP 404・`file_get`・`dir_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status`・`pane_tool_output` |
 | `unknown_tool` | その窓口に出ていないツール | `/report` で操作系 |
 | `invalid_args` | 引数の型・必須・未知のキー・値の範囲。HTTP では本文を読み取れないとき（400。上限超過は 413 `payload_too_large`） | 全部・HTTP 400 |
 | `pane_not_found` | `pane` を、決めたセッションの位置・ID に解決できない（別の許可外セッションのペインに当たるときは `session_forbidden`、許可内の別セッションなら `invalid_args`） | `pane` を取る全部 |
 | `session_required` | `session` を省略できない（許可セッションがちょうど 1 つではない）。メッセージ `session を指定してください`。`details` は `{"allowed_count": <許可セッション数>}`（許可の一覧は出さない） | `session` を取る全部（§4.1） |
 | `session_forbidden` | 許可されていないセッション（指定した `session`、または解決したペインのセッション）。メッセージ `このセッションは許可されていません`。`details` は `{"session": "<名前>"}` | `session` を取る全部（§4.1） |
-| `unsupported_agent` | `unknown` のペインで、`pane_tail`・メモ系以外 | `ask_card`・`ask_pick`・`send_text`・`send_escape`・`dispatch`・`pane_close` |
+| `unsupported_agent` | `unknown` のペインで、`pane_tail`・メモ系以外。`pane_tool_calls`・`pane_tool_output` は `omp` 以外のペイン（`claude`・`codex`・`unknown`）で（endpoints-toolcalls.md） | `ask_card`・`ask_pick`・`send_text`・`send_escape`・`dispatch`・`pane_close`・`pane_tool_calls`・`pane_tool_output` |
 | `invalid_state` | ペインの状態が許可表に合わない（`details.state`）。`dispatch` は、`dispatch_task` が予約中（`starting`）・受理して作業中のペインも断る（`details.state` は `starting`・`working`。§5.7）。`queue_move_front` は `waiting` 以外の依頼（`starting`・`failed`・受理済みで作業中）を断る（`details.state`・あれば `details.pane`） | 操作系全部・`queue_move_front` |
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
@@ -155,7 +156,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 
 ### 4.1 `session` 引数と許可セッション
 
-許可セッションは、トークンの `allowed_sessions`（なければ全部）と `config.toml` の `sessions` の共通部分。`session`（string、任意）を取るツール：`panes_status`・`report`・`host_status`・`pane_tail`・`ask_card`・`report_read`・`note_get`・`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`note_set`・`note_log`。`sessions_list`（`all` を取る。§5.3）・`note_history`・`agent_auth_status`・`file_get`・`dir_list`・`queue_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` は取らない（`queue_*`・`sweep_status` は依頼の `session` が許可セッションに入るものだけを扱い、許可外の依頼は一覧に出ず `not_found` になる。§5.7）。
+許可セッションは、トークンの `allowed_sessions`（なければ全部）と `config.toml` の `sessions` の共通部分。`session`（string、任意）を取るツール：`panes_status`・`report`・`host_status`・`pane_tail`・`pane_tool_calls`・`pane_tool_output`・`ask_card`・`report_read`・`note_get`・`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`note_set`・`note_log`。`sessions_list`（`all` を取る。§5.3）・`note_history`・`agent_auth_status`・`file_get`・`dir_list`・`queue_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` は取らない（`queue_*`・`sweep_status` は依頼の `session` が許可セッションに入るものだけを扱い、許可外の依頼は一覧に出ず `not_found` になる。§5.7）。
 
 | `session` | 結果 |
 |-----------|------|
@@ -235,3 +236,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.51 | 2026-12-17 | endpoints-pane.md `panes_status`：`subagents[]`（`omp` が動かしているサブエージェントの一覧。いないペインはキーごと出さない）。 | Issue #220 |
 | 1.52 | 2026-12-17 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `pr-flow`（PR 1 本のレビュー・修正・コメント。`pr` 必須で `issues`・`prs` などは `invalid_args`。`comment` の 1 行目の `--fix`・`--post-comments`・`--merge` が `command` に写り、`--merge` があるときだけ `profile=pr-flow-merge` で通常マージを許す）。受け付ける skill は 23 個。 | Issue #224 |
 | 1.53 | 2026-12-17 | endpoints-pane.md `panes_status`：`state` が `running` のサブエージェントがいる `omp` のペインは、本体が入力待ちでも `working`（`stalled` にもしない）。`updated_at` が 45 分より古い `running` は数えない（`subagents[].state` も `stopped`）。 | Issue #222 |
+| 1.54 | 2026-12-18 | endpoints-toolcalls.md（新しいファイル）：ツール `pane_tool_calls`（ツール呼び出しの一覧。`id`・`tool`・`started_at`・`finished_at`・`state`・`input_summary`・`output`（末尾 2,000 字）・`call_line`・`result_line`。既定 50 件・上限 100 件・`before` で古い方へ遡る）と `pane_tool_output`（出力の全文を `offset`・`limit` で 1 回 20,000 字まで）を追加（見る 13→15、/ops 30→32。`omp` のみ。ほかは `unsupported_agent`）。結果が無いまま止まった呼び出しは `state: error`・`error_reason: interrupted`。秘密に見える値は `[redacted]` に置き換える（`contains_secret`）。§1.1・§3.2（`unsupported_agent`・`not_found`）・§4.1・endpoints-report.md §7 も同じ。既存ツールの応答は変えない | Issue #227 |

@@ -30,6 +30,8 @@ type Deps struct {
 	Queue     *queue.Scheduler // dispatch_task の順番待ち・ペインの予約（dispatch と共通のロック。Issue #177）
 	// Adapters はアダプタ名 → アダプタ。panes_status がサブエージェントの一覧を読むのに使う（agent.SubagentProbe。Issue #220）。nil なら一覧は載らない。
 	Adapters map[string]agent.Adapter
+	// ToolProbes はエージェント名 → ツール呼び出しの読み取り（pane_tool_calls・pane_tool_output。Issue #227）。載っていないエージェントのペインは unsupported_agent。nil なら全部 unsupported_agent。
+	ToolProbes map[string]agent.ToolCallProbe
 	// Destinations は完了通知の送り先のマスター（notify_add・notify_list・notify_remove・dispatch_task の notify_id。Issue #195）。
 	Destinations *destination.Store
 	Clock        clock.Clock // nil なら clock.Real
