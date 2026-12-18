@@ -115,6 +115,7 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | API 仕様 | `docs/api/endpoints.md` | 窓口・認証・エラー形式・共通の決まり |
 | API 仕様：ペインを見る・操作する | `docs/api/endpoints-pane.md` | `panes_status`・`pane_tail`・`report_read`・`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`（`file_get`・`dir_list` 以外は `session` 引数付き） |
 | API 仕様：質問カードを読む・答える | `docs/api/endpoints-ask.md` | `ask_card`・`ask_pick`（`session` 引数付き。§5.1・§5.2 の続き） |
+| API 仕様：ツール呼び出し | `docs/api/endpoints-toolcalls.md` | `pane_tool_calls`・`pane_tool_output`（`session` 引数付き。§5.1 の続き） |
 | API 仕様：ペインへテキストを送る | `docs/api/endpoints-send.md` | `send_text`（`session` 引数付き。§5.2 の続き） |
 | API 仕様：サーバーの状態・メモ | `docs/api/endpoints-state.md` | `sessions_list`・`host_status`・`agent_auth_status`・`note_*` |
 | API 仕様：レポート・指示・prompts・上限 | `docs/api/endpoints-report.md` | `report`・`dispatch`・`dispatch_task`・prompts・resources・上限一覧 |
