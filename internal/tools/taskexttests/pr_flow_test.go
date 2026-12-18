@@ -48,7 +48,7 @@ func TestPRFlowCommandAndProfile(t *testing.T) {
 		{"--merge の直後が日本語", `"skill":"pr-flow","pr":7,"comment":"--fix --mergeしない"`, "/pr-flow #7", "pr-flow"},
 		{"--merge の直後が句点", `"skill":"pr-flow","pr":7,"comment":"--merge。"`, "/pr-flow #7", "pr-flow"},
 		{"--head つきの旗だけの 1 行目", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--head ` + hexSHA + ` --fix --merge"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
-		{"全角空白の後の --merge", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix　--merge"`, "/pr-flow #7 --fix --merge --head " + hexSHA, "pr-flow-merge"},
+		{"全角空白の後の --merge は旗にしない", `"skill":"pr-flow","pr":7,"head":"` + hexSHA + `","comment":"--fix　--merge"`, "/pr-flow #7 --head " + hexSHA, "pr-flow"},
 		{"--merge に似た旗", `"skill":"pr-flow","pr":7,"comment":"--merge-all --Merge --merge=true"`, "/pr-flow #7", "pr-flow"},
 		{"--head の値が SHA でない 1 行目は旗にしない", `"skill":"pr-flow","pr":7,"comment":"--fix --merge --head abc"`, "/pr-flow #7", "pr-flow"},
 	}
@@ -255,5 +255,24 @@ func TestPRFlowCommentHeadMustMatchHeadArg(t *testing.T) {
 	}
 	if e.ops.total() != 0 || len(e.list(t)) != 0 {
 		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
+	}
+}
+
+// 1 行目が --head <sha> だけ（または旗と --head だけ）で head 引数も無いときは、黙って捨てずに invalid_args（field: head）で断る。送らない。
+// --head の値が head 引数と同じなら今までどおり通る。
+func TestPRFlowCommentHeadWithoutHeadArgIsRejected(t *testing.T) {
+	for _, comment := range []string{"--head " + hexSHA, "--fix --head " + hexSHA, "--merge --head " + hexSHA} {
+		e := newEnv(t, allFree())
+		_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":6,"comment":`+quote(comment)))
+		if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "head" {
+			t.Errorf("comment %q: field = %v", comment, d["field"])
+		}
+		if e.ops.total() != 0 || len(e.list(t)) != 0 {
+			t.Errorf("comment %q: 送信 %d 件・一覧 %d 件", comment, e.ops.total(), len(e.list(t)))
+		}
+	}
+	cmd, profile := queued(t, `"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":"--head `+hexSHA+`"`)
+	if cmd != "/pr-flow #6 --head "+hexSHA || profile != "pr-flow" {
+		t.Errorf("command = %q, profile = %q", cmd, profile)
 	}
 }
