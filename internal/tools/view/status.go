@@ -39,27 +39,28 @@ func (e *env) panesStatus(ctx context.Context, c auth.Client, raw json.RawMessag
 	if err != nil {
 		return toolkit.Result{}, err
 	}
-	b, err := render.PanesStatusJSON(e.withSubagents(e.withPluginDirs(snap)))
+	b, err := render.PanesStatusJSON(e.withSubagents(e.withQueueMarks(snap)))
 	if err != nil {
 		return toolkit.Result{}, apperr.Wrap(apperr.Internal, err)
 	}
 	return toolkit.Result{Text: string(b)}, nil
 }
 
-// withPluginDirs は snap のペインに、plugin_dir つきで起動したものの plugin_dir を足したコピーを返す（Issue #210）。
-// スナップショットは共有なので書き換えない。plugin_dir つきのペインが無ければ snap をそのまま返す。
-func (e *env) withPluginDirs(snap *pane.Snapshot) *pane.Snapshot {
+// withQueueMarks は snap のペインに、queue が持つ印を足したコピーを返す。plugin_dir つきで起動したものの plugin_dir（Issue #210）と、専用のペインの reserved（Issue #234）。
+// スナップショットは共有なので書き換えない。どちらも無ければ snap をそのまま返す。
+func (e *env) withQueueMarks(snap *pane.Snapshot) *pane.Snapshot {
 	if e.Queue == nil {
 		return snap
 	}
-	dirs := e.Queue.PluginDirs(snap)
-	if len(dirs) == 0 {
+	dirs, reserved := e.Queue.PluginDirs(snap), e.Queue.Dedicated().Of(snap)
+	if len(dirs) == 0 && len(reserved) == 0 {
 		return snap
 	}
 	out := *snap
 	out.Panes = slices.Clone(snap.Panes)
 	for i := range out.Panes {
 		out.Panes[i].PluginDir = dirs[out.Panes[i].ID]
+		out.Panes[i].Reserved = reserved[out.Panes[i].ID]
 	}
 	return &out
 }

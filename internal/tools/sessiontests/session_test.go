@@ -112,6 +112,7 @@ func TestSessionIsolationBetweenTokens(t *testing.T) {
 		{kana, "ask_pick", `{"session":"1","pane":"T1","n":1}`},
 		{kana, "pane_start", `{"session":"1","pane":"B1","agent":"omp","cwd":"` + f.Root + `","title":"t"}`},
 		{kana, "pane_close", `{"session":"1","pane":"T1"}`},
+		{kana, "pane_reserve", `{"session":"1","pane":"T1","reserved":true}`},
 		{kana, "note_set", `{"session":"1","pane":"T1","set":{"from":"x"}}`},
 		{kana, "note_log", `{"session":"1","pane":"T1","text":"x"}`},
 		{natsumi, "panes_status", `{"session":"0"}`},

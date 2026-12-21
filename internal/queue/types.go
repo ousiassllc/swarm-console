@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/queue/requestkey"
 )
 
 // State は一覧に出る状態。作業中（受理のあと）は一覧に出さず、ペインの state（working）で表す。
@@ -98,26 +98,7 @@ type Entry struct {
 }
 
 // Key は重複判定の鍵。repo + skill + （pr があれば pr、prs があれば prs、なければ issues を順序なしで正規化）。comment・title は見ない。
-func (e *Entry) Key() string { return Key(e.Repo, e.Skill, e.Issues, e.PR, e.PRs) }
-
-// Key は Entry.Key と同じ規則で鍵を作る。repo は大文字小文字を区別しない（GitHub と同じ）。
-func Key(repo, skill string, issues []int, pr int, prs []int) string {
-	target := "issues:" + joinSorted(issues)
-	if pr != 0 {
-		target = "pr:" + strconv.Itoa(pr)
-	} else if len(prs) > 0 {
-		target = "prs:" + joinSorted(prs)
-	}
-	return strings.ToLower(repo) + "\x00" + skill + "\x00" + target
-}
-
-func joinSorted(nums []int) string {
-	parts := make([]string, len(nums))
-	for i, n := range slices.Sorted(slices.Values(nums)) {
-		parts[i] = strconv.Itoa(n)
-	}
-	return strings.Join(parts, ",")
-}
+func (e *Entry) Key() string { return requestkey.Of(e.Repo, e.Skill, e.Issues, e.PR, e.PRs) }
 
 func (e *Entry) clone() Entry {
 	c := *e

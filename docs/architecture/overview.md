@@ -20,7 +20,7 @@ graph TD
         AUTH["認証ミドルウェア（Bearer・窓口スコープ・監査ログ）"]
         MCPR["MCP サーバー /report"]
         MCPO["MCP サーバー /ops"]
-        TOOLS["ツール層（32 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
+        TOOLS["ツール層（33 ツール・prompts・resources。許可セッションの検査・セッション内のペイン解決）"]
         DOM["ドメイン層（ペイン台帳・状態判定・メモ・指示組み立て・レンダラ・安全ポリシー）"]
         AD["アダプタ層（omp / claude / codex）"]
         INF["インフラ層（tmux クライアント・/proc リーダー・ファイルストア・クロック）"]
@@ -300,3 +300,4 @@ flowchart TD
 | 1.57 | 2026-12-07 | decisions.md に P-135 を追加（`pane_close` の待ちの上限を `accept_timeout` と `start_timeout` の長いほうにし、`ok: false` のあとの呼び直しの扱いを確かめた。P-70 の上限を置き換える） | Issue #187 |
 | 1.58 | 2026-12-12 | §1：ツール数 27→29（`queue_move_front`・`sweep_status`）。decisions.md に P-137（同じ repo のスイープを 1 本ずつ流す・追い越しの例外）・P-138（`front`・`queue_move_front`）・P-139（`plugin_dir`・`plugin_dir_roots`）。deployment.md §8 に `plugin_dir_roots` | Issue #199〜#203 |
 | 1.61 | 2026-12-18 | §1 の図：ツール層 29→32 ツール（`pane_tool_calls`・`pane_tool_output` を追加。記録の jsonl を読む。API 仕様：ツール呼び出し）。decisions.md に P-145 | Issue #227 |
+| 1.62 | 2026-12-22 | §1 の図：ツール層 32→33 ツール（`pane_reserve` を追加）。decisions.md に P-148（専用のペイン。流し先から外し、自動クローズもしない。`queue.json` の `dedicated_panes`） | Issue #234 |

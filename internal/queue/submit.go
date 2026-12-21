@@ -156,10 +156,11 @@ func (s *Scheduler) undoClaimLocked(c *Claim) {
 // 空きは shell と idle（shell と idle は区別しない）で、予約中・受理済みで作業中のものは除く。
 // idle は e.Agent が起動していて、作業フォルダが e.Cwd と同じで、plugin_dir が e.PluginDir と同じ（どちらも無いか同じ plugin_dir で起動した）ものだけ
 // （違うペインは選ばず次の空きへ。plugin は起動してから読ませられない。Issue #203）。
+// 専用のペイン（SetDedicated。Issue #234）は選ばない。
 func (s *Scheduler) freePaneLocked(snap *pane.Snapshot, e *Entry) *pane.PaneState {
 	for i := range snap.Panes {
 		p := &snap.Panes[i]
-		if p.Session != e.Session || s.busyLocked(p.ID) {
+		if p.Session != e.Session || s.busyLocked(p.ID) || s.dedicated.Has(p.Session, p.LocalPos()) {
 			continue
 		}
 		if p.State == agent.StateShell || (p.State == agent.StateIdle && p.Agent == e.Agent && sameDir(p.Cwd, e.Cwd) && s.plugins.Of(snap, p) == e.PluginDir) {

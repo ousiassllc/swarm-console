@@ -91,7 +91,7 @@ func checkReportArgs(in render.ReportInput) error {
 // renderReport は snap（1 セッションに絞ったスナップショット）から report を作る。resource（swarm://report・swarm://pane/…）も使う。
 // ref が nil なら全体、あればその 1 ペインの詳しい版。
 func (e *env) renderReport(ctx context.Context, in render.ReportInput, snap *pane.Snapshot, ref *pane.Ref) (string, error) {
-	in.Snapshot = e.withPluginDirs(snap) // json の panes は panes_status と同じ（plugin_dir。Issue #210）
+	in.Snapshot = e.withQueueMarks(snap) // json の panes は panes_status と同じ（plugin_dir・reserved。Issue #210・#234）
 	in.Templates = e.Templates
 	in.DefaultLang = e.Cfg.DefaultLang
 	in.ReportDir = e.Cfg.ReportDir

@@ -1,6 +1,6 @@
 # API 仕様：順番待ちのツール・スイープの待ち・plugin_dir
 
-[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task` と順番待ちのうち、スイープの待ち（Issue #199）・`plugin_dir`（Issue #203）・`queue_list`・`queue_get`・`queue_move_front`（Issue #201）・`sweep_status`（Issue #200）・`queue_cancel`・順番待ちの自動消化・イベント・保存を定める。`dispatch_task` 本体は [API 仕様：レポート・指示](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にある。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
+[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task` と順番待ちのうち、スイープの待ち（Issue #199）・`plugin_dir`（Issue #203）・`queue_list`・`queue_get`・`queue_move_front`（Issue #201）・`pane_reserve`（Issue #234）・`sweep_status`（Issue #200）・`queue_cancel`・順番待ちの自動消化・イベント・保存を定める。`dispatch_task` 本体は [API 仕様：レポート・指示](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にある。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
 ## 5. ツール（続き）
 
@@ -18,7 +18,7 @@
 #### `plugin_dir`（Issue #203）
 
 - 起動：`shell` のペインから起動するとき（`agent` は `claude` だけ）、`start_command` の末尾に ` --plugin-dir '<検証済みの実パス>'` を付ける（`StartOptions.PluginDir`）。`idle` のペインは起動済みなので付けない（plugin は起動してから読ませられない）。`pane_start`・`dispatch` には `plugin_dir` 引数は無い。
-- 空きペイン：`shell` は常に空き。`idle` は、依頼に `plugin_dir` が無ければ plugin なしで起動したペインだけ、あれば同じ `plugin_dir` で起動したペインだけを空きとみなす。どの `plugin_dir` で起動したかは、`dispatch_task` が受理した依頼が `plugin_dir` つきで、そのペインが `idle` に戻った時点で `queue.json` の `plugin_panes` に覚える（エージェントの pid・tmux サーバーの起動時刻が違えば別のペイン扱い。`shell` に戻る・消えると外す。[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）。
+- 空きペイン：専用のペイン（`pane_reserve`）は選ばない。`shell` は常に空き。`idle` は、依頼に `plugin_dir` が無ければ plugin なしで起動したペインだけ、あれば同じ `plugin_dir` で起動したペインだけを空きとみなす。どの `plugin_dir` で起動したかは、`dispatch_task` が受理した依頼が `plugin_dir` つきで、そのペインが `idle` に戻った時点で `queue.json` の `plugin_panes` に覚える（エージェントの pid・tmux サーバーの起動時刻が違えば別のペイン扱い。`shell` に戻る・消えると外す。[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）。
 - 重複の鍵に `plugin_dir` は入れない。`skill` の検証と `profile` の対応は素の名前のまま（plugin の名前は `command` の 1 行目にだけ入る）。
 
 #### `queue_list`（`/report`・`/ops`）
@@ -69,6 +69,30 @@
 | `pr` | `--single-pr` の最後の PR（`state.json` の `pr_number`。まだ無ければ `null`） |
 
 `{"ok": true, "found": false}` を返すとき：その依頼がまだ受理されていない（`waiting`・`starting`・`failed`）・前のスイープの残り（`state.json` の `started_at` が、その依頼を受理した時刻の 1 分前より前）・`cwd` が記録に無い（この項目を持つ前に受理した古い記録）・`cwd` が git のリポジトリでない・`.sweep/` が無い・読めない・形が違う。エラーは、スイープ系でない依頼が `invalid_args`（`details.field` は `queue_id`）、無い・許可外のセッションの依頼が `not_found`。引けるのは、`queue.json` の `entries`（`waiting`・`starting`・`failed`）・受理済みで作業中（`active`）・`idle` に戻って自動クローズを決める前（`closable`）の依頼で、ペインを閉じた（自動クローズ・手で閉じた）あと・`queue.json` から外れたあとは `not_found`。
+
+#### `pane_reserve`（`/ops` のみ。Issue #234）
+
+ペインを**専用**（利用者が手で使うペイン）にする・外す。専用のペインには `dispatch_task` の依頼を流さない。`autoclose.exclude_panes`（自動クローズだけを外す指定。意味は変えない）とは別の指定。
+
+| 引数 | 型 | 必須 | 説明 |
+|------|-----|------|------|
+| `pane` | string | 必須 | 位置（`T1`・`work:B2`）または tmux ID（`%12`） |
+| `reserved` | boolean | 必須 | `true` で専用にする、`false` で外す。省略・真偽値以外は `invalid_args`（`field: "reserved"`） |
+| `session` | string | 任意 | [§4.1](endpoints.md#41-session-引数と許可セッション) |
+
+```json
+{"ok": true, "pane": "T1", "reserved": true}
+```
+
+- 応答は `ok`（常に `true`）・`pane`（解決したペインの位置。`pane` に `%12` を渡しても位置で返す）・`reserved`（いまの指定）の 3 項目。すでにその状態なら何も変えず、同じ応答を返す。ペインが解けなければ `pane_not_found`。
+- **流さない**：専用のペインは、`shell` でも条件の合う `idle` でも、`wait` の有無・`skill` によらず、空きペインとして選ばない（次の空きへ進む）。空きが専用のペインだけのときは、`wait: true` は順番待ち（`waiting`）に入り、`wait: false` は空きが無いときと同じ `no_free_pane` を返して何も入れない。
+- **動いている依頼は止めない**：`starting`・作業中（`working`・`asking`・`stalled`）の依頼は、専用にしても止めず、送らずに戻すこともしない。次の依頼から入らない。
+- **外すと流れる**：専用を外すと、待っていた依頼を流せるかを見直す（順番待ちの自動消化。`shell`・条件の合う `idle` なら流れる）。
+- **自動クローズしない**：専用のペインは自動クローズの対象にしない。すでに対象になっていたペインを専用にしたら対象から外す（閉じない。置いていた `pane.idle_report` は `superseded` で出す）。専用を外しても、次に `dispatch_task` が受理するまで対象には戻らない。閉じている最中のペインは止めない。
+- **手の操作はそのまま**：位置を指定する操作（`dispatch`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`pane_tail`・`ask_pick` など）は、専用のペインにもこれまでどおりできる。
+- **保存**：専用のペインは `queue.json` の `dedicated_panes`（[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）に、セッション名とセッション内の位置（固定名なら固定名）で保存する。再起動しても残り、実行中の変更はすぐ効く（再起動は要らない）。保存に失敗したら変えず、`internal` を返す。
+- `panes_status`（と `report` の `json` の `panes`）の各ペインに、専用のときだけ `reserved: true` が付く（専用でなければキーなし。[endpoints-pane.md](endpoints-pane.md)）。指定が1つも無いときの動きは、これまでと変わらない。
+- 呼ぶ側は、`tools/list` に `pane_reserve` があるかで、この版かを見分ける。
 
 #### `queue_cancel`（`/ops` のみ）
 

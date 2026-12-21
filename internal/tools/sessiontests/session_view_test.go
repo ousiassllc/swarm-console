@@ -196,7 +196,7 @@ func TestSingleSessionKeepsWorkingWithoutSessionArg(t *testing.T) {
 		{"report", `{"format":"json"}`}, {"report", `{"pane":"T1"}`}, {"sessions_list", `{}`},
 		{"note_set", `{"pane":"T1","set":{"from":"x"}}`}, {"note_log", `{"pane":"T1","text":"x"}`},
 		{"send_text", `{"pane":"B1","text":"x"}`}, {"send_escape", `{"pane":"B2","confirm":true}`},
-		{"pane_close", `{"pane":"B1"}`}, {"ask_pick", `{"pane":"T2","n":1}`},
+		{"pane_close", `{"pane":"B1"}`}, {"pane_reserve", `{"pane":"B1","reserved":true}`}, {"ask_pick", `{"pane":"T2","n":1}`},
 	} {
 		if _, err := callAs(t, f, boss, toolkit.EndpointOps, c.tool, c.args); err != nil {
 			t.Errorf("%s(%s): %v", c.tool, c.args, err)
@@ -229,7 +229,7 @@ func TestSessionPropOnPaneTools(t *testing.T) {
 	if want := []string{"agent_auth_status", "dir_list", "file_get", "note_history", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "queue_cancel", "queue_get", "queue_list", "queue_move_front", "sessions_list", "sweep_status"}; !slices.Equal(without, want) {
 		t.Errorf("session 引数が無いツール = %v, want %v", without, want)
 	}
-	if len(withSession) != 18 {
+	if len(withSession) != 19 {
 		t.Errorf("session 引数を持つツール = %d (%v)", len(withSession), withSession)
 	}
 }

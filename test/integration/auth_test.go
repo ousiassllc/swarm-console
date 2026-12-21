@@ -117,7 +117,7 @@ func TestToolListsAndScopes(t *testing.T) {
 		return out
 	}
 	viewTools := []string{"agent_auth_status", "ask_card", "host_status", "note_get", "note_history", "pane_tail", "pane_tool_calls", "pane_tool_output", "panes_status", "queue_get", "queue_list", "report", "report_read", "sessions_list", "sweep_status"}
-	opsTools := []string{"ask_pick", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "note_log", "note_set", "pane_close", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
+	opsTools := []string{"ask_pick", "dispatch", "dispatch_task", "queue_cancel", "queue_move_front", "notify_add", "notify_list", "notify_remove", "notify_set_secret", "note_log", "note_set", "pane_close", "pane_reserve", "pane_start", "send_escape", "send_text", "file_get", "dir_list"}
 	reportClients := []*harness.Client{h.Report(), h.ReportB(), h.Connect("/report", harness.OpsA)}
 	for _, c := range reportClients {
 		if got := names(c); !slices.Equal(got, viewTools) {
@@ -127,7 +127,7 @@ func TestToolListsAndScopes(t *testing.T) {
 	all := append(slices.Clone(viewTools), opsTools...)
 	slices.Sort(all)
 	for _, c := range []*harness.Client{h.Ops(), h.OpsB()} {
-		if got := names(c); !slices.Equal(got, all) || len(got) != 32 {
+		if got := names(c); !slices.Equal(got, all) || len(got) != 33 {
 			t.Errorf("/ops（%s）の tools/list = %v", c.Name, got)
 		}
 	}
@@ -137,7 +137,7 @@ func TestToolListsAndScopes(t *testing.T) {
 	h.WaitState(id, "idle")
 	args := map[string]map[string]any{
 		"send_text": {"pane": id, "text": "x"}, "send_escape": {"pane": id, "confirm": true}, "ask_pick": {"pane": id, "n": 1},
-		"pane_close": {"pane": id}, "note_set": {"pane": id, "set": map[string]any{"from": "x"}}, "note_log": {"pane": id, "text": "x"},
+		"pane_close": {"pane": id}, "pane_reserve": {"pane": id, "reserved": true}, "note_set": {"pane": id, "set": map[string]any{"from": "x"}}, "note_log": {"pane": id, "text": "x"},
 		"pane_start":    {"pane": id, "agent": "omp", "cwd": h.Work, "title": "t"},
 		"dispatch":      {"pane": id, "agent": "omp", "task": "t", "profile": "fix"},
 		"dispatch_task": {"repo": "o/r", "skill": "issue-sweep", "issues": []int{1}, "agent": "omp", "cwd": h.Work},
