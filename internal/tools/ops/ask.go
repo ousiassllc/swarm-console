@@ -18,7 +18,7 @@ type askPickArgs struct {
 	Answers []answerArgs `json:"answers"`
 }
 
-// answerArgs は answers の 1 つ（質問 1 つへの答え）。n・ns・text のどれか 1 つ。
+// answerArgs は answers の 1 つ（質問 1 つへの答え）。n・ns・text のどれか 1 つ、または複数選択の質問へのチェックと「その他」の文章（ns と text の両方。Issue #237）。
 type answerArgs struct {
 	N    *int    `json:"n"`
 	Ns   []int   `json:"ns"`
@@ -63,8 +63,8 @@ func (e *env) askPickTool() toolkit.Tool {
 				"minItems":    1,
 				"items": toolkit.Object(nil, toolkit.Props{
 					"n":    map[string]any{"type": "integer", "minimum": 1, "description": "選ぶ番号（1 始まり）。ns・text と同時に指定しない"},
-					"ns":   map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"type": "integer", "minimum": 1}, "description": "複数選択（multi: true）の質問に、チェックを付ける番号をまとめて渡す（1 始まり、重ならない）。ちょうどその番号だけにチェックが付く。n・text と同時に指定しない"},
-					"text": toolkit.StrProp("「その他」に打つ文字（8000 字まで）。n・ns と同時に指定しない"),
+					"ns":   map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"type": "integer", "minimum": 1}, "description": "複数選択（multi: true）の質問に、チェックを付ける番号をまとめて渡す（1 始まり、重ならない）。ちょうどその番号だけにチェックが付く。text と一緒に指定するとチェックと「その他」の文章を 1 問の答えとして渡せる。n と同時に指定しない"},
+					"text": toolkit.StrProp("「その他」に打つ文字（8000 字まで）。複数選択の質問では ns と一緒に指定できる（チェックと「その他」の文章を一緒に渡す）。n と同時に指定しない"),
 				}),
 			},
 		}),
@@ -118,23 +118,20 @@ func (e *env) askPick(ctx context.Context, c auth.Client, raw json.RawMessage) (
 func (e *env) askPickAnswers(ctx context.Context, c auth.Client, a askPickArgs) (toolkit.Result, error) {
 	answers := make([]pane.PickAnswer, len(a.Answers))
 	for i, in := range a.Answers {
-		if !toolkit.ExactlyOne(in.N != nil, in.Ns != nil, in.Text != nil) || (in.Ns != nil && !toolkit.DistinctPositive(in.Ns)) {
+		// n・ns・text のどれか 1 つ。ns と text だけは一緒に指定できる（チェックと「その他」の文章。Issue #237）。
+		shapeOK := toolkit.ExactlyOne(in.N != nil, in.Ns != nil, in.Text != nil) || (in.Ns != nil && in.Text != nil && in.N == nil)
+		if !shapeOK || (in.Ns != nil && !toolkit.DistinctPositive(in.Ns)) || (in.N != nil && *in.N < 1) || (in.Text != nil && *in.Text == "") {
 			return toolkit.Result{}, toolkit.InvalidArg("answers")
 		}
-		if answers[i].Ns = in.Ns; in.Ns != nil {
-			continue
-		}
+		answers[i].Ns = in.Ns
 		if in.N != nil {
-			if answers[i].N = *in.N; *in.N < 1 {
-				return toolkit.Result{}, toolkit.InvalidArg("answers")
+			answers[i].N = *in.N
+		}
+		if in.Text != nil {
+			answers[i].Text = *in.Text
+			if err := e.Safety.CheckText(*in.Text); err != nil {
+				return toolkit.Result{}, toolkit.WithField(err, "answers")
 			}
-			continue
-		}
-		if answers[i].Text = *in.Text; *in.Text == "" {
-			return toolkit.Result{}, toolkit.InvalidArg("answers")
-		}
-		if err := e.Safety.CheckText(*in.Text); err != nil {
-			return toolkit.Result{}, toolkit.WithField(err, "answers")
 		}
 	}
 	ref, err := e.ResolvePane(ctx, c, a.Session, a.Pane)

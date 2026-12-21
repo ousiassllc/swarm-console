@@ -144,8 +144,9 @@ type PickResult struct {
 	Answers []PickedAnswer
 }
 
-// PickAnswer は ask_pick の answers の 1 つ（質問 1 つへの答え）。N・Ns・Text のどれか 1 つだけを入れる（Text は「その他」に打つ文字）。
+// PickAnswer は ask_pick の answers の 1 つ（質問 1 つへの答え）。N・Ns・Text のどれか 1 つだけを入れる（Text は「その他」に打つ文字）。ただし Ns と Text は一緒に入れられる。
 // Ns は複数選択の質問に、チェックを付ける番号をまとめて渡す（Issue #235）。ちょうどその番号だけにチェックが付いた状態で確定する。
+// Ns と Text を一緒に入れると、そのチェックを付けたうえで「その他」に Text を入れて、1 問の答えとして確定する（Issue #237）。N は Ns・Text と一緒に入れない。
 type PickAnswer struct {
 	N    int
 	Ns   []int
@@ -153,6 +154,7 @@ type PickAnswer struct {
 }
 
 // PickedAnswer は answers の 1 つを送った結果。Question は質問の番号（1 始まり）。選択肢を選んだときは Picked、「その他」に打ったときは Custom（本文は返さない）。
+// チェックと「その他」を一緒に答えたときは、選択肢（Picked か Picks）と Custom の両方が入る。
 // tern の画面で、会話の記録に確定した答えが複数選択で 2 つ以上の選択肢だったときは、Picked ではなく Picks に全部入れる（選択肢の順）。
 type PickedAnswer struct {
 	Question int

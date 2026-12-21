@@ -130,7 +130,9 @@ func TestAskPickAnswersRejectsBadNs(t *testing.T) {
 		`{"pane":"T2","answers":[{"ns":[0]}]}`,
 		`{"pane":"T2","answers":[{"ns":[1,1]}]}`,
 		`{"pane":"T2","answers":[{"ns":[1],"n":1}]}`,
-		`{"pane":"T2","answers":[{"ns":[1],"text":"x"}]}`,
+		`{"pane":"T2","answers":[{"ns":[1],"text":""}]}`,
+		`{"pane":"T2","answers":[{"n":1,"text":"x"}]}`,
+		`{"pane":"T2","answers":[{"n":1,"ns":[2],"text":"x"}]}`,
 		`{"pane":"T2","ns":[1]}`,
 	} {
 		f := toolstest.New(t)
@@ -139,5 +141,26 @@ func TestAskPickAnswersRejectsBadNs(t *testing.T) {
 		if f.Ops.Called() {
 			t.Errorf("%s: 拒否したのに操作が呼ばれました", args)
 		}
+	}
+}
+
+// Issue #237: answers の 1 つに ns と text を一緒に入れると、チェックと「その他」の文章を 1 問の答えとして pane へ渡し、結果は picks と custom の両方（本文は返さない）。
+func TestAskPickAnswersPassesCheckedNumbersAndCustomTextTogether(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.Pick = pane.PickResult{OK: true, State: agent.StateWorking, CardClosed: true, Answers: []pane.PickedAnswer{
+		{Question: 1, Picks: []agent.Option{{N: 1, Label: "読み取り"}, {N: 3, Label: "管理"}}, Custom: true},
+	}}
+	text, err := call(t, f, "ask_pick", `{"pane":"T2","answers":[{"ns":[1,3],"text":"自由な答え"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"ok":true,"state":"working","card_closed":true,"answers":[{"question":1,` +
+		`"picks":[{"n":1,"label":"読み取り"},{"n":3,"label":"管理"}],"custom":true}]}`
+	if text != want {
+		t.Errorf("ask_pick = %s\nwant %s", text, want)
+	}
+	got := f.Ops.LastAnswers
+	if len(got) != 1 || got[0].N != 0 || !slices.Equal(got[0].Ns, []int{1, 3}) || got[0].Text != "自由な答え" || f.Ops.Calls[0] != "PickAnswers" {
+		t.Errorf("Ops への引数 = %+v %v", got, f.Ops.Calls)
 	}
 }
