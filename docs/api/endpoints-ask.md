@@ -99,7 +99,7 @@ tern の画面では、最初の位置（`recommended` のある複数選択は�
  "answers": [{"question": 1, "picks": [{"n": 1, "label": "読み取り"}, {"n": 3, "label": "管理"}], "custom": true}]}
 ```
 
-「その他」のない質問・複数選択でない質問・範囲外の `ns` は、キーを 1 つも送らずに `custom_not_allowed`・`invalid_args`（`details.reason: not_multi`）・`option_out_of_range` で断る。`n` と `text`、`n` と `ns` の組み合わせは `invalid_args`。普通の画面では、`ns` のとおりにチェックが付いたのを画面で確かめたあと、「その他」の行へカーソルを動かして `text` を貼り付け、Enter を送る（カーソルが合わなければ `cursor_mismatch`。Enter は送らない）。tern の画面（TSP）は「その他」への自由入力ができないので、`ns` と `text` を一緒に渡すと、キーを 1 つも送らずに `custom_not_allowed`（`details.reason: native`）で断る。
+「その他」のない質問・複数選択でない質問・範囲外の `ns` は、キーを 1 つも送らずに `custom_not_allowed`・`invalid_args`（`details.reason: not_multi`）・`option_out_of_range` で断る。`n` と `text`、`n` と `ns` の組み合わせは `invalid_args`。普通の画面では、`ns` のとおりにチェックが付いたのを画面で確かめたあと、「その他」の行へカーソルを動かして `text` を貼り付け、Enter を送る（カーソルが合わなければ `cursor_mismatch`。Enter は送らない）。tern の画面（TSP）は「その他」への自由入力ができないので、`ns` と `text` を一緒に渡すと、キーを 1 つも送らずに `custom_not_allowed`（`details.reason: native`）で断る。フォームの全問を読めないときは、その手前で `cursor_mismatch`（`details.reason: native_form`）で断る（どちらもキーは送らない）。
 
 `answers` は、答えの数が質問の数（`ask_card` の `questions`）と同じで、各 `n` が選択肢の範囲内、`text` が「その他」のある質問のときだけ受け付ける。合わなければ、キーを 1 つも送らずに `invalid_args`（`details.questions`）・`option_out_of_range`・`custom_not_allowed`（`details.question`）で断る。送り始めたあとは質問ごとに画面を取り直して確かめ、質問が答えようとしている質問と違う（`details.reason: question_mismatch`）・次の質問が開かずに `Submit` の行やフォームの終わりになった（`details.reason: form_ended`）・カーソルが合わない、のどれかなら、そこで Enter を送らずに `cursor_mismatch` で止める（`details.question` は止まった質問の番号。それまでの答えは送ってあるので、残りは `ask_card` で読み直す）。最後の質問のあと `Submit` の行へカーソルが移ったら Enter を 1 回だけ送って確定し、フォームが閉じて作業に戻ったか（`card_closed`）を返す。
 

@@ -149,3 +149,78 @@ func TestPickAnswersChecksAndCustomTextRefusedBeforeAnyKey(t *testing.T) {
 		})
 	}
 }
+
+// formOneScreen は 2 問のフォームの 1 問目（ask-v19-form-1.txt。トッピング）の画面で、選択肢と「その他」の行のカーソル・チェック・入力した文だけを書き換えたもの。
+func formOneScreen(t *testing.T, cursor int, checked [3]bool, typed string) string {
+	t.Helper()
+	lines := strings.Split(screenOf(t, "ask-v19-form-1.txt"), "\n")
+	labels := []string{"Cheese", "Ham", "Olives", "Other: type your own"}
+	for i, l := range lines {
+		for row, label := range labels {
+			if !strings.HasPrefix(l, "│") || !strings.Contains(l, " "+label) {
+				continue
+			}
+			mark, box := " ", "\uf096"
+			if row+1 == cursor {
+				mark = "\uf054"
+			}
+			if row < 3 && checked[row] || row == 3 && typed != "" {
+				box = "\uf14a"
+			}
+			text := label
+			if row == 3 && typed != "" {
+				text = "Other: " + typed
+			}
+			body := "│ " + mark + " " + box + " " + text
+			lines[i] = body + strings.Repeat(" ", max(len([]rune(l))-len([]rune(body))-1, 0)) + "│"
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Issue #237: 質問が複数のフォームの 1 問目（複数選択）に ns と text を一緒に渡し、2 問目は n で答える。
+// 「その他」に入れたあとの Enter で 2 問目が開くのを確かめてから 2 問目に答え、Submit の Enter で確定する。
+func TestPickAnswersChecksAndCustomTextThenNextQuestion(t *testing.T) {
+	f, ref := formFixture(t, toppingsAndSize)
+	cursor, checked, typed, enters := 1, [3]bool{}, "", 0
+	f.env.Tmux.SetScreen("%0", formOneScreen(t, cursor, checked, typed))
+	f.env.Tmux.OnOp(func(o panetest.Op) {
+		if o.Kind == "paste" {
+			typed = o.Text
+		}
+		for _, k := range o.Keys {
+			switch {
+			case enters > 0 && k == "Enter":
+				enters++
+			case k == "Down":
+				cursor = min(cursor+1, 4)
+			case k == "Up":
+				cursor = max(cursor-1, 1)
+			case k == "Space" && cursor <= 3:
+				checked[cursor-1] = !checked[cursor-1]
+			case k == "Enter" && typed != "":
+				enters++
+			}
+		}
+		if enters == 0 {
+			f.env.Tmux.SetScreen("%0", formOneScreen(t, cursor, checked, typed))
+			return
+		}
+		f.env.Tmux.SetScreen("%0", screenOf(t, []string{"", "ask-v19-form-2.txt", "ask-v19-multi-submit.txt", "idle-after-ask-v19.txt"}[min(enters, 3)]))
+	})
+	res, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+		return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: []int{1, 3}, Text: "自由な答え"}, {N: 1}})
+	})
+	if err != nil {
+		t.Fatalf("err = %v ops=%v", err, opStrings(f))
+	}
+	if !res.OK || !res.CardClosed || checked != [3]bool{true, false, true} || typed != "自由な答え" || len(res.Answers) != 2 {
+		t.Fatalf("res = %+v, checked = %v, typed = %q ops=%v", res, checked, typed, opStrings(f))
+	}
+	if a := res.Answers[0]; !a.Custom || len(a.Picks) != 2 || a.Picks[0].Label != "Cheese" || a.Picks[1].Label != "Olives" {
+		t.Errorf("Answers[0] = %+v", a)
+	}
+	if a := res.Answers[1]; a.Question != 2 || a.Picked == nil || a.Picked.Label != "Small" || a.Custom {
+		t.Errorf("Answers[1] = %+v", a)
+	}
+}
