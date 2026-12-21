@@ -118,10 +118,10 @@ func (e *env) askPick(ctx context.Context, c auth.Client, raw json.RawMessage) (
 func (e *env) askPickAnswers(ctx context.Context, c auth.Client, a askPickArgs) (toolkit.Result, error) {
 	answers := make([]pane.PickAnswer, len(a.Answers))
 	for i, in := range a.Answers {
-		if !toolkit.ExactlyOne(in.N != nil, in.Ns != nil, in.Text != nil) {
+		if !toolkit.ExactlyOne(in.N != nil, in.Ns != nil, in.Text != nil) || (in.Ns != nil && !toolkit.DistinctPositive(in.Ns)) {
 			return toolkit.Result{}, toolkit.InvalidArg("answers")
 		}
-		if answers[i].Ns = in.Ns; in.Ns != nil { // 空・0 以下・重なりは pane が断る
+		if answers[i].Ns = in.Ns; in.Ns != nil {
 			continue
 		}
 		if in.N != nil {

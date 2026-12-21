@@ -123,9 +123,12 @@ func TestAskPickAnswersPassesSeveralNumbersForMultiSelect(t *testing.T) {
 	}
 }
 
-// ns は n や text との同時指定・トップレベルの指定を断り、何も送らない。
+// ns は空・0 以下・重なり・n や text との同時指定・トップレベルの指定を断り、何も送らない。
 func TestAskPickAnswersRejectsBadNs(t *testing.T) {
 	for _, args := range []string{
+		`{"pane":"T2","answers":[{"ns":[]}]}`,
+		`{"pane":"T2","answers":[{"ns":[0]}]}`,
+		`{"pane":"T2","answers":[{"ns":[1,1]}]}`,
 		`{"pane":"T2","answers":[{"ns":[1],"n":1}]}`,
 		`{"pane":"T2","answers":[{"ns":[1],"text":"x"}]}`,
 		`{"pane":"T2","ns":[1]}`,

@@ -117,3 +117,15 @@ func ExactlyOne(set ...bool) bool {
 	}
 	return n == 1
 }
+
+// DistinctPositive は ns が 1 つ以上で、すべて 1 以上で、重ならないか。
+func DistinctPositive(ns []int) bool {
+	seen := make(map[int]bool, len(ns))
+	for _, n := range ns {
+		if n < 1 || seen[n] {
+			return false
+		}
+		seen[n] = true
+	}
+	return len(ns) > 0
+}
