@@ -35,6 +35,14 @@ func multiScreen(t *testing.T, cursor int, checked [3]bool) string {
 			lines[i] = "│ " + mark + " " + box + " " + label + strings.Repeat(" ", max(len([]rune(l))-len([]rune("│ "+mark+" "+box+" "+label))-1, 0)) + "│"
 			row++
 		}
+		if strings.HasPrefix(l, "│") && strings.Contains(l, " Other: type your own") {
+			mark := " "
+			if cursor == 4 {
+				mark = "\uf054"
+			}
+			body := "│ " + mark + " \uf096 Other: type your own"
+			lines[i] = body + strings.Repeat(" ", max(len([]rune(l))-len([]rune(body))-1, 0)) + "│"
+		}
 	}
 	return strings.Join(lines, "\n")
 }

@@ -88,3 +88,17 @@ func TestAskPickAnswersRefusesBadNsBeforeAnyKeyOnTernScreen(t *testing.T) {
 		})
 	}
 }
+
+// Issue #237: tern の画面は「その他」への自由入力ができないので、ns と text を一緒に渡しても、キーを 1 つも送らずに断る。
+func TestAskPickAnswersChecksAndCustomTextRefusedOnTernScreen(t *testing.T) {
+	g := newFormRig(t)
+	_, err := run(t, g.env.Clock, func() (pane.PickResult, error) {
+		return g.op.PickAnswers(context.Background(), g.nativeRef(), []pane.PickAnswer{{N: 1}, {N: 2}, {Ns: []int{1, 3}, Text: "自由な答え"}, {N: 1}})
+	})
+	if apperr.As(err).Code != apperr.CustomNotAllowed {
+		t.Fatalf("err = %v", err)
+	}
+	if ops := g.env.Tmux.OpStrings(); len(ops) != 0 {
+		t.Errorf("キーを送った: %v", ops)
+	}
+}

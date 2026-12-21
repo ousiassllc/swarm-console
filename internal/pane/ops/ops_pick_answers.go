@@ -9,18 +9,13 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
 
-// normalizeAnswers は answers の 1 つ 1 つが N・Ns・Text のどれか 1 つだけで、Ns が 1 以上の重ならない番号か確かめ、Ns を小さい順にした写しを返す。
+// normalizeAnswers は answers の 1 つ 1 つが N・Ns・Text のどれか 1 つだけ（Ns と Text は一緒でもよい）で、Ns が 1 以上の重ならない番号か確かめ、Ns を小さい順にした写しを返す。
 // 元の answers は変えない。
 func normalizeAnswers(answers []pane.PickAnswer) ([]pane.PickAnswer, error) {
 	out := make([]pane.PickAnswer, len(answers))
 	for i, a := range answers {
-		set := 0
-		for _, ok := range []bool{a.N != 0, len(a.Ns) > 0, a.Text != ""} {
-			if ok {
-				set++
-			}
-		}
-		if set != 1 || a.N < 0 {
+		hasN, hasNs, hasText := a.N != 0, len(a.Ns) > 0, a.Text != ""
+		if a.N < 0 || (!hasN && !hasNs && !hasText) || (hasN && (hasNs || hasText)) {
 			return nil, apperr.New(apperr.InvalidArgs, "field", "answers")
 		}
 		out[i] = a
@@ -81,9 +76,14 @@ func pickedAnswer(question int, opts []agent.Option) pane.PickedAnswer {
 }
 
 // answerChecks は画面のカード card（複数選択の質問）で、ns の選択肢だけにチェックが付いた状態にして Enter を送る（Issue #235）。
+// text があれば、Enter の代わりに「その他」へカーソルを動かして text を貼り付け、Enter を送る（チェックと「その他」の文章を 1 問の答えにする。Issue #237）。
+// 「その他」が無いカードは、チェックのキーも送らずに custom_not_allowed で止める。
 // 選択肢を 1 番から順に見て、チェックの状態が答えと違うものだけ、カーソルを合わせて Space で付け外しする（最初からチェックが付いている選択肢も、ns に無ければ外す）。
 // 付け外しが画面に映らない・最後にチェックの状態が ns と違う・単一選択のカードのときは、Enter を送らずに止める。選んだ選択肢（ns の順）を返す。
-func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter, card agent.Card, ns []int) ([]agent.Option, error) {
+func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter, card agent.Card, ns []int, text string) ([]agent.Option, error) {
+	if text != "" && !card.AllowsCustom {
+		return nil, apperr.New(apperr.CustomNotAllowed)
+	}
 	picks := make([]agent.Option, len(ns))
 	want := make([]bool, len(card.Options))
 	for i, n := range ns {
@@ -134,5 +134,15 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 	if final, ok := checkedNow(ctx); !ok || !slices.Equal(final, want) {
 		return nil, apperr.New(apperr.CursorMismatch, "reason", "not_checked")
 	}
-	return picks, o.sendKeys(ctx, id, "Enter")
+	if text == "" {
+		return picks, o.sendKeys(ctx, id, "Enter")
+	}
+	cur, _, err := o.readCardFresh(ctx, id, ad)
+	if err != nil {
+		return nil, err
+	}
+	if err := o.reachCursor(ctx, id, ad, *cur, len(cur.Options)+1, true); err != nil {
+		return nil, err
+	}
+	return picks, o.submitCustom(ctx, id, ad, text, cur.Question)
 }

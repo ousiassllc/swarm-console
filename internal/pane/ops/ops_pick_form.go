@@ -198,11 +198,12 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 		}
 		var ans pane.PickedAnswer
 		if len(a.Ns) > 0 {
-			picks, err := o.answerChecks(ctx, p.ID, ad, card, a.Ns)
+			picks, err := o.answerChecks(ctx, p.ID, ad, card, a.Ns, a.Text)
 			if err != nil {
 				return pane.PickResult{}, withQuestion(err, i+1)
 			}
 			ans = pickedAnswer(i+1, picks)
+			ans.Custom = a.Text != ""
 		} else {
 			picked, err := o.answerCard(ctx, p.ID, ad, card, a)
 			if err != nil {
