@@ -46,9 +46,11 @@ type Option struct {
 
 // Card は質問カード。
 type Card struct {
-	Question     string
-	Options      []Option
-	Cursor       int // 現在のカーソル番号（1 始まり、不明なら 0）
+	Question string
+	Options  []Option
+	Cursor   int // 現在のカーソル番号（1 始まり、不明なら 0）
+	// Checked は複数選択（チェックボックス）のカードの、選択肢（Options と同じ並び）ごとのチェック。単一選択・読めないカードは nil。
+	Checked      []bool
 	AllowsCustom bool
 	// Truncated は pane が上限（選択肢 20・質問 1000 字・ラベル 300 字）で切ったとき true にする。アダプタは設定しない。
 	Truncated bool

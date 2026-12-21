@@ -8,6 +8,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/agent/agenttest"
+	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/panetest"
 )
@@ -94,4 +95,104 @@ func TestPickAskOmpV19MultiChecksOption(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Issue #235: 複数選択の質問に ns で複数の番号を渡すと、1 番から順に、チェックの状態が答えと違う選択肢だけ Space で付け外しして、最後に Enter・Submit の Enter。
+// 最初からチェックが付いていて ns に無い選択肢は外す。
+func TestPickAnswersChecksSeveralOptionsAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		checked [3]bool
+		ns      []int
+		want    []string
+	}{
+		{"1 番と 3 番", [3]bool{}, []int{3, 1}, []string{
+			"keys %0 Space", "keys %0 Down Down", "keys %0 Space", "keys %0 Enter", "keys %0 Enter"}},
+		{"付いている 2 番は外し、付いている 1 番はそのまま", [3]bool{true, true}, []int{1, 3}, []string{
+			"keys %0 Down", "keys %0 Space", "keys %0 Down", "keys %0 Space", "keys %0 Enter", "keys %0 Enter"}},
+		{"全部", [3]bool{}, []int{1, 2, 3}, []string{
+			"keys %0 Space", "keys %0 Down", "keys %0 Space", "keys %0 Down", "keys %0 Space", "keys %0 Enter", "keys %0 Enter"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.env.Adapters["omp"] = agenttest.New(t, "omp")
+			cursor, checked, phase := 1, tc.checked, "ask"
+			show := func() {
+				switch phase {
+				case "submit":
+					f.env.Tmux.SetScreen("%0", strings.Join(agent.SampleLines(agenttest.Text(t, "omp", "ask-v19-multi-submit.txt")), "\n"))
+				case "done":
+					f.env.Tmux.SetScreen("%0", strings.Join(agent.SampleLines(agenttest.Text(t, "omp", "idle-after-ask-v19.txt")), "\n"))
+				default:
+					f.env.Tmux.SetScreen("%0", multiScreen(t, cursor, checked))
+				}
+			}
+			ref := f.single(multiScreen(t, cursor, checked), []string{"omp"})
+			f.env.Tmux.OnOp(func(o panetest.Op) {
+				for _, k := range o.Keys {
+					switch {
+					case k == "Down" && phase == "ask":
+						cursor = min(cursor+1, 4)
+					case k == "Space" && phase == "ask" && cursor <= 3:
+						checked[cursor-1] = !checked[cursor-1]
+					case k == "Enter" && phase == "ask":
+						phase = "submit"
+					case k == "Enter" && phase == "submit":
+						phase = "done"
+					}
+				}
+				show()
+			})
+			want := [3]bool{}
+			for _, n := range tc.ns {
+				want[n-1] = true
+			}
+			res, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+				return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: tc.ns}})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.OK || !res.CardClosed || checked != want || len(res.Answers) != 1 || len(res.Answers[0].Picks) != len(tc.ns) {
+				t.Fatalf("res = %+v, checked = %v", res, checked)
+			}
+			if got := opStrings(f); !slices.Equal(got, tc.want) {
+				t.Fatalf("ops = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// 単一選択の質問に ns を渡したとき・Space を押してもチェックが付かないときは、Enter を送らずに止める。
+func TestPickAnswersSeveralOptionsStopsWithoutEnter(t *testing.T) {
+	t.Run("チェックが付かない", func(t *testing.T) {
+		f := newFixture(t)
+		f.env.Adapters["omp"] = agenttest.New(t, "omp")
+		ref := f.single(multiScreen(t, 1, [3]bool{}), []string{"omp"})
+		_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+			return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: []int{1, 2}}})
+		})
+		if e := apperr.As(err); e.Code != apperr.CursorMismatch || e.Details["reason"] != "not_checked" {
+			t.Fatalf("err = %v", err)
+		}
+		for _, o := range opStrings(f) {
+			if strings.HasSuffix(o, "Enter") {
+				t.Fatalf("Enter を送った: %v", opStrings(f))
+			}
+		}
+	})
+	t.Run("単一選択", func(t *testing.T) {
+		f := newFixture(t)
+		f.env.Adapters["omp"] = agenttest.New(t, "omp")
+		ref := f.single(screenOf(t, "ask-v19-1.txt"), []string{"omp"})
+		_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+			return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: []int{1, 2}}})
+		})
+		if e := apperr.As(err); e.Code != apperr.InvalidArgs || e.Details["reason"] != "not_multi" {
+			t.Fatalf("err = %v", err)
+		}
+		if got := opStrings(f); len(got) != 0 {
+			t.Fatalf("キーを送った: %v", got)
+		}
+	})
 }

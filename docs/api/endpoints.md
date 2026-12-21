@@ -110,7 +110,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `forbidden_scope` | 窓口とスコープが合わない | 全部（HTTP 403） |
 | `not_found` | HTTP では未知のパス（404）。ツールでは `file_get`・`dir_list` の `path` が許可リストの中にあるのに存在しない、`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` の `queue_id` が無い、`notify_remove` の `id`・`dispatch_task` の `notify_id` が通知先のマスターに無い（または許可外のセッションの依頼）、`pane_tool_output` の `id` が記録に無い（`details.field` は `id`） | HTTP 404・`file_get`・`dir_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status`・`pane_tool_output` |
 | `unknown_tool` | その窓口に出ていないツール | `/report` で操作系 |
-| `invalid_args` | 引数の型・必須・未知のキー・値の範囲。HTTP では本文を読み取れないとき（400。上限超過は 413 `payload_too_large`） | 全部・HTTP 400 |
+| `invalid_args` | 引数の型・必須・未知のキー・値の範囲（`ask_pick` の `answers` の `ns` が空・重なる・複数選択でない質問に付いた、を含む）。HTTP では本文を読み取れないとき（400。上限超過は 413 `payload_too_large`） | 全部・HTTP 400 |
 | `pane_not_found` | `pane` を、決めたセッションの位置・ID に解決できない（別の許可外セッションのペインに当たるときは `session_forbidden`、許可内の別セッションなら `invalid_args`） | `pane` を取る全部 |
 | `session_required` | `session` を省略できない（許可セッションがちょうど 1 つではない）。メッセージ `session を指定してください`。`details` は `{"allowed_count": <許可セッション数>}`（許可の一覧は出さない） | `session` を取る全部（§4.1） |
 | `session_forbidden` | 許可されていないセッション（指定した `session`、または解決したペインのセッション）。メッセージ `このセッションは許可されていません`。`details` は `{"session": "<名前>"}` | `session` を取る全部（§4.1） |
@@ -240,3 +240,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.54 | 2026-12-18 | endpoints-pane.md が 300 行を超えたので、`ask_card`（§5.1）・`ask_pick`（§5.2）を endpoints-ask.md に分け、冒頭のファイル一覧を更新。内容の変更なし | Issue #160・#161 |
 | 1.55 | 2026-12-18 | endpoints-report.md §5.7 `dispatch_task`（`pr-flow`）：`comment` の 1 行目の語は半角スペースとタブだけで区切る（全角スペースは区切りにせず、含む語は旗でないので旗を 1 つも読まない）。1 行目の `--head <sha>` が `head` 引数と違う・`head` 引数が無いときは `invalid_args`（`field: "head"`。以前は `head` 引数が無いと黙って捨てていた）。 | Issue #226 |
 | 1.56 | 2026-12-18 | endpoints-toolcalls.md（新しいファイル）：ツール `pane_tool_calls`（ツール呼び出しの一覧。`id`・`tool`・`started_at`・`finished_at`・`state`・`input_summary`・`output`（末尾 2,000 字）・`call_line`・`result_line`。既定 50 件・上限 100 件・`before` で古い方へ遡る）と `pane_tool_output`（出力の全文を `offset`・`limit` で 1 回 20,000 字まで）を追加（見る 13→15、/ops 30→32。`omp` のみ。ほかは `unsupported_agent`）。結果が無いまま止まった呼び出しは `state: error`・`error_reason: interrupted`。秘密に見える値は `[redacted]` に置き換える（`contains_secret`）。§1.1・§3.2（`unsupported_agent`・`not_found`）・§4.1・endpoints-report.md §7 も同じ。既存ツールの応答は変えない | Issue #227 |
+| 1.57 | 2026-12-21 | endpoints-ask.md：`ask_pick` の `answers` の 1 つに `ns`（複数選択の質問に選ぶ番号を複数まとめて渡す）。リクエスト・応答の例、`not_multi`・`not_checked`、tern の画面の照合を追記。errors に `ns` の `invalid_args` | Issue #235 |

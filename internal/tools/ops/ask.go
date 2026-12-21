@@ -18,9 +18,10 @@ type askPickArgs struct {
 	Answers []answerArgs `json:"answers"`
 }
 
-// answerArgs は answers の 1 つ（質問 1 つへの答え）。n か text のどちらか一方。
+// answerArgs は answers の 1 つ（質問 1 つへの答え）。n・ns・text のどれか 1 つ。
 type answerArgs struct {
 	N    *int    `json:"n"`
+	Ns   []int   `json:"ns"`
 	Text *string `json:"text"`
 }
 
@@ -61,8 +62,9 @@ func (e *env) askPickTool() toolkit.Tool {
 				"description": "質問が複数のフォームに、先頭の質問から順にまとめて答える（質問の数だけ）。n・text と同時に指定しない",
 				"minItems":    1,
 				"items": toolkit.Object(nil, toolkit.Props{
-					"n":    map[string]any{"type": "integer", "minimum": 1, "description": "選ぶ番号（1 始まり）。text と同時に指定しない"},
-					"text": toolkit.StrProp("「その他」に打つ文字（8000 字まで）。n と同時に指定しない"),
+					"n":    map[string]any{"type": "integer", "minimum": 1, "description": "選ぶ番号（1 始まり）。ns・text と同時に指定しない"},
+					"ns":   map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"type": "integer", "minimum": 1}, "description": "複数選択（multi: true）の質問に、チェックを付ける番号をまとめて渡す（1 始まり、重ならない）。ちょうどその番号だけにチェックが付く。n・text と同時に指定しない"},
+					"text": toolkit.StrProp("「その他」に打つ文字（8000 字まで）。n・ns と同時に指定しない"),
 				}),
 			},
 		}),
@@ -116,23 +118,24 @@ func (e *env) askPick(ctx context.Context, c auth.Client, raw json.RawMessage) (
 func (e *env) askPickAnswers(ctx context.Context, c auth.Client, a askPickArgs) (toolkit.Result, error) {
 	answers := make([]pane.PickAnswer, len(a.Answers))
 	for i, in := range a.Answers {
-		if (in.N == nil) == (in.Text == nil) {
+		if !toolkit.ExactlyOne(in.N != nil, in.Ns != nil, in.Text != nil) {
 			return toolkit.Result{}, toolkit.InvalidArg("answers")
 		}
-		if in.N != nil {
-			if *in.N < 1 {
-				return toolkit.Result{}, toolkit.InvalidArg("answers")
-			}
-			answers[i].N = *in.N
+		if answers[i].Ns = in.Ns; in.Ns != nil { // 空・0 以下・重なりは pane が断る
 			continue
 		}
-		if *in.Text == "" {
+		if in.N != nil {
+			if answers[i].N = *in.N; *in.N < 1 {
+				return toolkit.Result{}, toolkit.InvalidArg("answers")
+			}
+			continue
+		}
+		if answers[i].Text = *in.Text; *in.Text == "" {
 			return toolkit.Result{}, toolkit.InvalidArg("answers")
 		}
 		if err := e.Safety.CheckText(*in.Text); err != nil {
 			return toolkit.Result{}, toolkit.WithField(err, "answers")
 		}
-		answers[i].Text = *in.Text
 	}
 	ref, err := e.ResolvePane(ctx, c, a.Session, a.Pane)
 	if err != nil {

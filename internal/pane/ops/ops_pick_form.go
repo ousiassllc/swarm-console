@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -18,10 +19,11 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	if len(answers) == 0 {
 		return pane.PickResult{}, apperr.New(apperr.InvalidArgs, "field", "answers")
 	}
+	answers, err := normalizeAnswers(answers)
+	if err != nil {
+		return pane.PickResult{}, err
+	}
 	for _, a := range answers {
-		if (a.N == 0) == (a.Text == "") {
-			return pane.PickResult{}, apperr.New(apperr.InvalidArgs, "field", "answers")
-		}
 		if a.Text != "" {
 			if err := o.checkText(a.Text); err != nil {
 				return pane.PickResult{}, err
@@ -56,23 +58,6 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	return o.answersOnScreen(ctx, p, ad, *card, form, answers)
 }
 
-// checkAnswers は answers が form の質問と 1 対 1 で、各答えが選択肢の範囲・「その他」の可否に合うか確かめる。何も送らずに返す。
-func checkAnswers(form []agent.FormQuestion, answers []pane.PickAnswer) error {
-	if len(answers) != len(form) {
-		return apperr.New(apperr.InvalidArgs, "field", "answers", "questions", len(form))
-	}
-	for i, a := range answers {
-		q := form[i]
-		switch {
-		case a.Text != "" && !q.AllowsCustom:
-			return apperr.New(apperr.CustomNotAllowed, "question", i+1)
-		case a.Text == "" && (a.N < 1 || a.N > len(q.Options)):
-			return apperr.New(apperr.OptionOutOfRange, "question", i+1, "n", a.N, "options", len(q.Options))
-		}
-	}
-	return nil
-}
-
 // answersNative は tern の画面のペインで answers を送る。質問ごとに、カーソルを最初の位置から n へ動かす Up/Down → （複数選択なら Space）→ Enter を
 // 1 回の send-keys で送り、画面が描き直されるのを待って次の質問へ進む。最後の質問のあとはカーソルが Submit に移るので、まだ質問のままなら Enter を 1 回送って確定する。
 // 画面からは質問の進みもカーソルも読めない。そのため、フォームの全問を読めないとき・「その他」への自由入力・
@@ -101,17 +86,25 @@ func (o *Operator) answersNative(ctx context.Context, p pane.PaneState, ad agent
 				break
 			}
 		}
-		move, err := agent.ArrowKeys(start, a.N)
-		if err != nil {
-			return pane.PickResult{}, apperr.As(err)
+		targets := a.Ns
+		if len(targets) == 0 {
+			targets = []int{a.N}
 		}
-		keys := keyNames(move)
-		if q.Multi {
-			keys = append(keys, "Space")
+		var keys []string
+		cur := start
+		for _, n := range targets {
+			move, err := agent.ArrowKeys(cur, n)
+			if err != nil {
+				return pane.PickResult{}, apperr.As(err)
+			}
+			keys = append(keys, keyNames(move)...)
+			if q.Multi {
+				keys = append(keys, "Space")
+			}
+			cur = n
 		}
 		steps[i] = append(keys, "Enter")
-		opt := q.Options[a.N-1]
-		got[i] = pane.PickedAnswer{Question: i + 1, Picked: &opt}
+		got[i] = pickedAnswer(i+1, optionsOf(q, targets))
 	}
 	for _, keys := range steps {
 		if err := o.sendKeys(ctx, p.ID, keys...); err != nil {
@@ -156,31 +149,31 @@ func (o *Operator) recordedAnswers(ad agent.Adapter, rd pane.Reading, form []age
 	}
 	out := make([]pane.PickedAnswer, len(rec))
 	for i, a := range rec {
-		out[i] = pane.PickedAnswer{Question: i + 1, Custom: a.Custom}
-		if len(a.Picks) == 0 {
-			continue
-		}
-		opts := make([]agent.Option, len(a.Picks))
-		for j, n := range a.Picks {
-			opts[j] = form[i].Options[n-1]
-		}
-		if len(opts) == 1 {
-			out[i].Picked = &opts[0]
-		} else {
-			out[i].Picks = opts
-		}
+		out[i] = pickedAnswer(i+1, optionsOf(form[i], a.Picks))
+		out[i].Custom = a.Custom
 	}
 	return out, true
 }
 
-// sameAnswers は記録の答え actual が、送った answers（番号だけ）と質問の数・各問の選択肢まで同じか。
+// sameAnswers は記録の答え actual が、送った answers（番号だけ。Ns は小さい順）と質問の数・各問の選択肢まで同じか。
 func sameAnswers(answers []pane.PickAnswer, actual []pane.PickedAnswer) bool {
 	if len(actual) != len(answers) {
 		return false
 	}
 	for i, a := range answers {
 		r := actual[i]
-		if r.Custom || len(r.Picks) > 0 || r.Picked == nil || r.Picked.N != a.N {
+		want := a.Ns
+		if len(want) == 0 {
+			want = []int{a.N}
+		}
+		var got []int
+		if r.Picked != nil {
+			got = []int{r.Picked.N}
+		}
+		for _, o := range r.Picks {
+			got = append(got, o.N)
+		}
+		if r.Custom || !slices.Equal(got, want) {
 			return false
 		}
 	}
@@ -203,11 +196,21 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 		if len(form) > 0 && !pane.FormMatches(form, i, card.Question) {
 			return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "question_mismatch", "question", i+1)
 		}
-		picked, err := o.answerCard(ctx, p.ID, ad, card, a)
-		if err != nil {
-			return pane.PickResult{}, withQuestion(err, i+1)
+		var ans pane.PickedAnswer
+		if len(a.Ns) > 0 {
+			picks, err := o.answerChecks(ctx, p.ID, ad, card, a.Ns)
+			if err != nil {
+				return pane.PickResult{}, withQuestion(err, i+1)
+			}
+			ans = pickedAnswer(i+1, picks)
+		} else {
+			picked, err := o.answerCard(ctx, p.ID, ad, card, a)
+			if err != nil {
+				return pane.PickResult{}, withQuestion(err, i+1)
+			}
+			ans = pane.PickedAnswer{Question: i + 1, Picked: picked, Custom: a.Text != ""}
 		}
-		got = append(got, pane.PickedAnswer{Question: i + 1, Picked: picked, Custom: a.Text != ""})
+		got = append(got, ans)
 	}
 	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
 	if err != nil {
