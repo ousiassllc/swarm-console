@@ -144,9 +144,11 @@ type PickResult struct {
 	Answers []PickedAnswer
 }
 
-// PickAnswer は ask_pick の answers の 1 つ（質問 1 つへの答え）。N か Text のどちらか一方を入れる（Text は「その他」に打つ文字）。
+// PickAnswer は ask_pick の answers の 1 つ（質問 1 つへの答え）。N・Ns・Text のどれか 1 つだけを入れる（Text は「その他」に打つ文字）。
+// Ns は複数選択の質問に、チェックを付ける番号をまとめて渡す（Issue #235）。ちょうどその番号だけにチェックが付いた状態で確定する。
 type PickAnswer struct {
 	N    int
+	Ns   []int
 	Text string
 }
 

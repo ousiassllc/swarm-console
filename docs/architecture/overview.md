@@ -209,7 +209,7 @@ sequenceDiagram
     end
 ```
 
-- 質問が複数のフォームに `n`・`text` で 1 問だけ答えると、選んだ Enter のあとに次の質問が開くので `ok: false`・`card_closed: false` で返る（選んだ分は済んでいる）。`answers`（`PickAnswers`）は、上の「カーソル確認 → Space → Enter」を質問ごとに繰り返す：答えの数・範囲・「その他」の可否を何も送る前に検査し、2 問目からは前の Enter のあとに次の質問が開いたのを `ParseCard` で確かめてから進め（画面の質問がフォームの質問と違えば `question_mismatch`、開かずに `Submit` の行・フォームの終わりになれば `form_ended`、どちらも `cursor_mismatch`。Enter は送らない）、最後に `Submit` の Enter を 1 回だけ送って、`ok`・`state`・`card_closed`・質問ごとの `answers` を返す。全問は `ask_card` と同じく会話の記録から読む（`agent.AskForm`）。
+- 質問が複数のフォームに `n`・`text` で 1 問だけ答えると、選んだ Enter のあとに次の質問が開くので `ok: false`・`card_closed: false` で返る（選んだ分は済んでいる）。`answers`（`PickAnswers`）は、上の「カーソル確認 → Space → Enter」を質問ごとに繰り返す（複数選択の質問に `ns` で複数の番号を渡したときは、1 番から順にチェックの状態が答えと違う選択肢だけ Space で付け外しし、画面のチェックが `ns` と同じと確かめて Enter。Issue #235）：答えの数・範囲・「その他」の可否を何も送る前に検査し、2 問目からは前の Enter のあとに次の質問が開いたのを `ParseCard` で確かめてから進め（画面の質問がフォームの質問と違えば `question_mismatch`、開かずに `Submit` の行・フォームの終わりになれば `form_ended`、どちらも `cursor_mismatch`。Enter は送らない）、最後に `Submit` の Enter を 1 回だけ送って、`ok`・`state`・`card_closed`・質問ごとの `answers` を返す。全問は `ask_card` と同じく会話の記録から読む（`agent.AskForm`）。
 - `state` は固定ではなく、待ちのあとに取り直した値。
 - `text`（「その他」に文字を入れる）は、カーソルを「その他」に合わせたあと入力欄へ貼り付けて Enter を送る。tern の画面（`native`）は画面にカーソルもチェックも見えないので、質問が 1 つのフォームの番号指定と、`answers` の番号指定だけ、確かめずにキー列（Up/Down・Space・Enter・Submit の Enter）を送る（`text` は `custom_not_allowed`、複数の質問に `n` だけは `cursor_mismatch`）。`answers` は閉じたあと会話の記録の `details.answers` と照らし合わせ、違えば `ok: false` で記録の答えを返す。手順の詳細は [機能要件（質問カード）](../requirements/functional-report.md) §6.1、限界は decisions.md P-113。
 

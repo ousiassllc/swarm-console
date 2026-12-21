@@ -1,6 +1,7 @@
 package tooltests_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,7 +51,7 @@ func TestAskPickAnswers(t *testing.T) {
 	if text != want {
 		t.Errorf("ask_pick = %s\nwant %s", text, want)
 	}
-	if got := f.Ops.LastAnswers; len(got) != 2 || got[0] != (pane.PickAnswer{N: 1}) || got[1] != (pane.PickAnswer{Text: "自由な答え"}) || f.Ops.Calls[0] != "PickAnswers" {
+	if got := f.Ops.LastAnswers; len(got) != 2 || got[0].N != 1 || got[0].Ns != nil || got[0].Text != "" || got[1].N != 0 || got[1].Text != "自由な答え" || f.Ops.Calls[0] != "PickAnswers" {
 		t.Errorf("Ops への引数 = %+v %v", got, f.Ops.Calls)
 	}
 }
@@ -96,6 +97,47 @@ func TestAskPickAnswersRules(t *testing.T) {
 		wantCode(t, err, tc.code)
 		if f.Ops.Called() {
 			t.Errorf("%s: 拒否したのに操作が呼ばれました", tc.args)
+		}
+	}
+}
+
+// Issue #235: 複数選択の質問は、answers の 1 つに ns（選ぶ番号の配列）を入れて複数まとめて渡せる。小さい順に並べ替えるのは pane 側で、tools は渡したまま。
+func TestAskPickAnswersPassesSeveralNumbersForMultiSelect(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.Pick = pane.PickResult{OK: true, State: agent.StateWorking, CardClosed: true, Answers: []pane.PickedAnswer{
+		{Question: 1, Picked: &agent.Option{N: 2, Label: "任意"}},
+		{Question: 2, Picks: []agent.Option{{N: 1, Label: "読み取り"}, {N: 3, Label: "管理"}}},
+	}}
+	text, err := call(t, f, "ask_pick", `{"pane":"T2","answers":[{"n":2},{"ns":[3,1]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"ok":true,"state":"working","card_closed":true,"answers":[{"question":1,"picked":{"n":2,"label":"任意"}},` +
+		`{"question":2,"picks":[{"n":1,"label":"読み取り"},{"n":3,"label":"管理"}]}]}`
+	if text != want {
+		t.Errorf("ask_pick = %s\nwant %s", text, want)
+	}
+	got := f.Ops.LastAnswers
+	if len(got) != 2 || got[0].N != 2 || got[0].Ns != nil || got[1].N != 0 || !slices.Equal(got[1].Ns, []int{3, 1}) || f.Ops.Calls[0] != "PickAnswers" {
+		t.Errorf("Ops への引数 = %+v %v", got, f.Ops.Calls)
+	}
+}
+
+// ns は空・0 以下・重なり・n や text との同時指定・トップレベルの指定を断り、何も送らない。
+func TestAskPickAnswersRejectsBadNs(t *testing.T) {
+	for _, args := range []string{
+		`{"pane":"T2","answers":[{"ns":[]}]}`,
+		`{"pane":"T2","answers":[{"ns":[0]}]}`,
+		`{"pane":"T2","answers":[{"ns":[1,1]}]}`,
+		`{"pane":"T2","answers":[{"ns":[1],"n":1}]}`,
+		`{"pane":"T2","answers":[{"ns":[1],"text":"x"}]}`,
+		`{"pane":"T2","ns":[1]}`,
+	} {
+		f := toolstest.New(t)
+		_, err := call(t, f, "ask_pick", args)
+		wantCode(t, err, apperr.InvalidArgs)
+		if f.Ops.Called() {
+			t.Errorf("%s: 拒否したのに操作が呼ばれました", args)
 		}
 	}
 }

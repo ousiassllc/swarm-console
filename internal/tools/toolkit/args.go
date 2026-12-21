@@ -106,3 +106,26 @@ func WithField(err error, field string) error {
 	e.Details["field"] = field
 	return e
 }
+
+// ExactlyOne は set のうち true がちょうど 1 つか（n・ns・text のどれか 1 つだけ、のような排他の指定の検査）。
+func ExactlyOne(set ...bool) bool {
+	n := 0
+	for _, ok := range set {
+		if ok {
+			n++
+		}
+	}
+	return n == 1
+}
+
+// DistinctPositive は ns が 1 つ以上で、すべて 1 以上で、重ならないか。
+func DistinctPositive(ns []int) bool {
+	seen := make(map[int]bool, len(ns))
+	for _, n := range ns {
+		if n < 1 || seen[n] {
+			return false
+		}
+		seen[n] = true
+	}
+	return len(ns) > 0
+}

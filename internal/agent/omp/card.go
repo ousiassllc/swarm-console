@@ -42,16 +42,10 @@ type rawOption struct {
 // v19 は区切りがなく、見出しのあとに選択肢が続き、最後に Submit の行が来る。質問が複数のフォームは、開いている質問
 // （選択肢の行がある質問）だけを読む。選び済みの質問は 1 行にたたまれ、まだの質問は `○ 見出し` と横並びの選択肢で、どちらも選択肢の行の形ではない。
 func (a *adapter) ParseCard(s agent.Screen) (agent.Card, bool) {
-	c, _, ok := a.readCard(s)
-	return c, ok
-}
-
-// readCard は ParseCard の本体。選択肢の行（Other を除く、Options と同じ並び）の記号も返す。
-func (a *adapter) readCard(s agent.Screen) (agent.Card, []rune, bool) {
 	lines := agent.TrimScreen(s.Lines)
 	span, ok := a.liveCard(lines)
 	if !ok || strings.Contains(lines[span.top], "Custom answer") {
-		return agent.Card{}, nil, false
+		return agent.Card{}, false
 	}
 	region := lines[span.top+1 : span.bottom]
 	sectioned := slices.ContainsFunc(region, func(l string) bool { return strings.HasPrefix(l, "├") })
@@ -98,7 +92,6 @@ func (a *adapter) readCard(s agent.Screen) (agent.Card, []rune, bool) {
 		}
 	}
 	c := agent.Card{Question: joinWrapped(head...)}
-	var glyphs []rune
 	for _, o := range opts {
 		label := recommendedRE.ReplaceAllString(o.label, "")
 		if customRE.MatchString(label) {
@@ -109,20 +102,22 @@ func (a *adapter) readCard(s agent.Screen) (agent.Card, []rune, bool) {
 			continue
 		}
 		c.Options = append(c.Options, agent.Option{N: len(c.Options) + 1, Label: label, Recommended: recommendedRE.MatchString(o.label)})
-		glyphs = append(glyphs, o.glyph)
+		if o.glyph == checkedGlyph || o.glyph == uncheckedGlyph {
+			c.Checked = append(c.Checked, o.glyph == checkedGlyph)
+		}
 		if o.cursor {
 			c.Cursor = len(c.Options)
 		}
 	}
-	return c, glyphs, len(c.Options) > 0
+	return c, len(c.Options) > 0
 }
 
 // ToggleKeys は複数選択（チェックボックス）の質問で n 番を選ぶために、カーソルを n に合わせたあとに送るキー（agent.Toggler）。
 // 画面に n 番がまだチェックされていないチェックボックスで出ているときだけ Space を返す。チェック済み・単一選択（丸）・読めない画面では空。
 // v19 の実機では、Space でチェックを付け外しし、Enter はその質問をチェックのまま確定する。
 func (a *adapter) ToggleKeys(s agent.Screen, n int) []agent.Key {
-	_, glyphs, ok := a.readCard(s)
-	if !ok || n < 1 || n > len(glyphs) || glyphs[n-1] != uncheckedGlyph {
+	c, ok := a.ParseCard(s)
+	if !ok || n < 1 || n > len(c.Checked) || c.Checked[n-1] {
 		return nil
 	}
 	return []agent.Key{{Name: "Space"}}

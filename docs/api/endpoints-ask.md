@@ -56,7 +56,7 @@
 | `session` | string | 任意 | §4.1 |
 | `n` | int | `text`・`answers` がなければ必須 | 選ぶ番号（1 始まり） |
 | `text` | string | 任意 | 「その他」に打つ文字。`n` と同時指定は不可（P-10）。8000 字まで、制御文字は §5.2 [`send_text`](endpoints-send.md#send_text) と同じ規則 |
-| `answers` | array | 任意 | 質問が複数のフォームに、先頭の質問から順にまとめて答える（Issue #185）。1 つが 1 問の答えで、`{"n": 2}` か `{"text": "…"}`（どちらか一方。`text` の規則は上と同じ）。`n`・`text` と同時指定は不可。空配列は `invalid_args` |
+| `answers` | array | 任意 | 質問が複数のフォームに、先頭の質問から順にまとめて答える（Issue #185）。1 つが 1 問の答えで、`{"n": 2}`・`{"ns": [1, 3]}`・`{"text": "…"}` のどれか 1 つ（`text` の規則は上と同じ）。`ns` は複数選択（`multi: true`）の質問に、チェックを付ける番号をまとめて渡す（Issue #235。下記）。`n`・`text` と同時指定は不可。空配列は `invalid_args` |
 
 ```json
 {"ok": true, "state": "working", "picked": {"n": 1, "label": "TS 仕様どおり"}, "card_closed": true}
@@ -68,6 +68,23 @@
 {"ok": true, "state": "working", "card_closed": true,
  "answers": [{"question": 1, "picked": {"n": 1, "label": "必須にする"}}, {"question": 2, "custom": true}]}
 ```
+
+複数選択の質問は、`answers` の 1 つに `ns`（1 以上の整数の配列。順序は問わず、重ならない）を入れて、選ぶ番号を複数まとめて渡す。質問が 1 つだけの複数選択カードも `answers: [{"ns": [1, 3]}]` で答える（`n` は 1 つしか選べない）。**ちょうどその番号だけにチェックが付いた状態**で確定する（最初からチェックが付いていて `ns` に無い選択肢は外す）。リクエストの例（1 問目は 1 つだけ選ぶ、2 問目は複数選択で 1 番と 3 番、3 問目は「その他」）:
+
+```json
+{"pane": "T2", "answers": [{"n": 2}, {"ns": [1, 3]}, {"text": "自由な答え"}]}
+```
+
+`ns` が空・0 以下・重なる・`n`／`text` と同時、または複数選択でない質問（`details.reason: not_multi`）は `invalid_args`、範囲外は `option_out_of_range`（`details.question`）で、キーを 1 つも送らずに断る（普通の画面で全問を読めないときは、画面の質問に当たったときに断る）。普通の画面では、選択肢を 1 番から順に見て、チェックの状態が答えと違うものだけカーソルを合わせて Space で付け外しし、最後にチェックが `ns` と同じになったのを画面で確かめてから Enter を送る（付かなければ `cursor_mismatch`、`details.reason: not_checked`。Enter は送らない）。結果は、選んだ選択肢が 1 つなら `picked`、2 つ以上なら `picks`（選択肢の順）:
+
+```json
+{"ok": true, "state": "working", "card_closed": true,
+ "answers": [{"question": 1, "picked": {"n": 2, "label": "任意にする"}},
+             {"question": 2, "picks": [{"n": 1, "label": "読み取り"}, {"n": 3, "label": "管理"}]},
+             {"question": 3, "custom": true}]}
+```
+
+tern の画面では、最初の位置（`recommended` のある複数選択は断る）から、`ns` を小さい順に番号ごとに Up/Down と Space を送って Enter する。フォームが閉じたあと、記録の答えが `ns` の番号と 1 つも違わない（チェックの数も同じ）ときだけ `ok: true`。
 
 `answers` は、答えの数が質問の数（`ask_card` の `questions`）と同じで、各 `n` が選択肢の範囲内、`text` が「その他」のある質問のときだけ受け付ける。合わなければ、キーを 1 つも送らずに `invalid_args`（`details.questions`）・`option_out_of_range`・`custom_not_allowed`（`details.question`）で断る。送り始めたあとは質問ごとに画面を取り直して確かめ、質問が答えようとしている質問と違う（`details.reason: question_mismatch`）・次の質問が開かずに `Submit` の行やフォームの終わりになった（`details.reason: form_ended`）・カーソルが合わない、のどれかなら、そこで Enter を送らずに `cursor_mismatch` で止める（`details.question` は止まった質問の番号。それまでの答えは送ってあるので、残りは `ask_card` で読み直す）。最後の質問のあと `Submit` の行へカーソルが移ったら Enter を 1 回だけ送って確定し、フォームが閉じて作業に戻ったか（`card_closed`）を返す。
 
