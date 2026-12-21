@@ -196,3 +196,70 @@ func TestPickAnswersSeveralOptionsStopsWithoutEnter(t *testing.T) {
 		}
 	})
 }
+
+// ns が 1 つだけのときは picked で返る。ns が空・0 以下・重なる・n と同時のときは、何も送らずに invalid_args。
+func TestPickAnswersNsShapeRules(t *testing.T) {
+	for name, ns := range map[string][]int{"空": {}, "0 以下": {0, 1}, "重なり": {2, 2}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.env.Adapters["omp"] = agenttest.New(t, "omp")
+			ref := f.single(multiScreen(t, 1, [3]bool{}), []string{"omp"})
+			_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+				return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: ns}})
+			})
+			if e := apperr.As(err); e.Code != apperr.InvalidArgs {
+				t.Fatalf("err = %v", err)
+			}
+			if got := opStrings(f); len(got) != 0 {
+				t.Fatalf("キーを送った: %v", got)
+			}
+		})
+	}
+	t.Run("n と同時", func(t *testing.T) {
+		f := newFixture(t)
+		f.env.Adapters["omp"] = agenttest.New(t, "omp")
+		ref := f.single(multiScreen(t, 1, [3]bool{}), []string{"omp"})
+		_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+			return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{N: 1, Ns: []int{2}}})
+		})
+		if e := apperr.As(err); e.Code != apperr.InvalidArgs {
+			t.Fatalf("err = %v", err)
+		}
+		if got := opStrings(f); len(got) != 0 {
+			t.Fatalf("キーを送った: %v", got)
+		}
+	})
+}
+
+// 質問が複数のフォームで、複数選択の 1 問目に ns を渡す（2 問目は n。カーソルが最初から 1 番にある）。1 問目のチェックを付けて Enter、次の質問が開いてから 2 問目の Enter、Submit の Enter。
+func TestPickAnswersNsOnFirstQuestionOfForm(t *testing.T) {
+	f, ref := formFixture(t, toppingsAndSize)
+	enters := 0
+	f.env.Tmux.OnOp(func(o panetest.Op) {
+		switch {
+		case o.Kind == "keys" && o.Keys[0] == "Space":
+			f.env.Tmux.SetScreen("%0", screenOf(t, "ask-v19-form-1-checked.txt"))
+		case o.Kind == "keys" && o.Keys[0] == "Enter":
+			enters++
+			f.env.Tmux.SetScreen("%0", screenOf(t, []string{"", "ask-v19-form-2.txt", "ask-v19-multi-submit.txt", "idle-after-ask-v19.txt"}[enters]))
+		}
+	})
+	res, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+		return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: []int{1}}, {N: 1}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK || !res.CardClosed || len(res.Answers) != 2 {
+		t.Fatalf("res = %+v ops=%v logs=%s", res, opStrings(f), f.logs)
+	}
+	if a := res.Answers[0]; a.Question != 1 || a.Picked == nil || a.Picked.Label != "Cheese" || a.Picks != nil {
+		t.Errorf("Answers[0] = %+v", a)
+	}
+	if a := res.Answers[1]; a.Question != 2 || a.Picked == nil || a.Picked.Label != "Small" {
+		t.Errorf("Answers[1] = %+v", a)
+	}
+	if got, want := opStrings(f), []string{"keys %0 Space", "keys %0 Enter", "keys %0 Enter", "keys %0 Enter"}; !slices.Equal(got, want) {
+		t.Fatalf("ops = %v, want %v", got, want)
+	}
+}

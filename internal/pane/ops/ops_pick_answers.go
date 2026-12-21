@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"context"
 	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -77,4 +78,61 @@ func pickedAnswer(question int, opts []agent.Option) pane.PickedAnswer {
 		out.Picks = opts
 	}
 	return out
+}
+
+// answerChecks は画面のカード card（複数選択の質問）で、ns の選択肢だけにチェックが付いた状態にして Enter を送る（Issue #235）。
+// 選択肢を 1 番から順に見て、チェックの状態が答えと違うものだけ、カーソルを合わせて Space で付け外しする（最初からチェックが付いている選択肢も、ns に無ければ外す）。
+// 付け外しが画面に映らない・最後にチェックの状態が ns と違う・単一選択のカードのときは、Enter を送らずに止める。選んだ選択肢（ns の順）を返す。
+func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter, card agent.Card, ns []int) ([]agent.Option, error) {
+	picks := make([]agent.Option, len(ns))
+	want := make([]bool, len(card.Options))
+	for i, n := range ns {
+		_, opt, err := pickTarget(&card, n, "")
+		if err != nil {
+			return nil, err
+		}
+		picks[i] = *opt
+		want[n-1] = true
+	}
+	checkedNow := func(ctx context.Context) ([]bool, bool) {
+		text, err := o.deps.Tmux.Capture(ctx, id, pane.CaptureLines)
+		if err != nil {
+			return nil, false
+		}
+		c, ok := ad.ParseCard(agent.NewScreen(pane.SplitLines(text)))
+		return c.Checked, ok && len(c.Checked) == len(want)
+	}
+	checked, ok := checkedNow(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.InvalidArgs, "field", "answers", "reason", "not_multi")
+	}
+	for i := range want {
+		if checked[i] == want[i] {
+			continue
+		}
+		cur, _, err := o.readCardFresh(ctx, id, ad)
+		if err != nil {
+			return nil, err
+		}
+		if err := o.reachCursor(ctx, id, ad, *cur, i+1, false); err != nil {
+			return nil, err
+		}
+		if err := o.sendKeys(ctx, id, "Space"); err != nil {
+			return nil, err
+		}
+		toggled, err := o.waitFor(ctx, cursorSettle, cursorStep, func(ctx context.Context) bool {
+			now, ok := checkedNow(ctx)
+			return ok && now[i] == want[i]
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !toggled {
+			return nil, apperr.New(apperr.CursorMismatch, "target", i+1, "reason", "not_checked")
+		}
+	}
+	if final, ok := checkedNow(ctx); !ok || !slices.Equal(final, want) {
+		return nil, apperr.New(apperr.CursorMismatch, "reason", "not_checked")
+	}
+	return picks, o.sendKeys(ctx, id, "Enter")
 }
