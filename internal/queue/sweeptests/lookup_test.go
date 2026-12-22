@@ -8,6 +8,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/requestkey"
 )
 
 func (r *rig) wantRef(t *testing.T, name string, e queue.Entry, id string, accepted bool) {
@@ -113,10 +114,10 @@ func TestLookupFailedSweepExpires(t *testing.T) {
 	}
 }
 
-// queue.Key: repo の大文字小文字・prs と issues の順序は無視。prs の集合が違えば別、issues が同じで skill が違えば別。
+// requestkey.Of: repo の大文字小文字・prs と issues の順序は無視。prs の集合が違えば別、issues が同じで skill が違えば別。
 func TestKey(t *testing.T) {
 	k := func(repo, skill string, issues []int, pr int, prs []int) string {
-		return queue.Key(repo, skill, issues, pr, prs)
+		return requestkey.Of(repo, skill, issues, pr, prs)
 	}
 	if k("O/R", "pr-batch", nil, 0, []int{3, 1, 2}) != k("o/r", "pr-batch", nil, 0, []int{1, 2, 3}) {
 		t.Error("repo の大文字小文字・prs の順序で鍵が変わります")

@@ -15,6 +15,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue/dedicatedpane"
 	"github.com/ousiassllc/swarm-console/internal/queue/pluginpane"
 	"github.com/ousiassllc/swarm-console/internal/store"
 )
@@ -58,14 +59,15 @@ type Scheduler struct {
 	holdLimit time.Duration // Options.HoldLimit
 
 	mu         sync.Mutex
-	entries    []*Entry           // 作った順。waiting・starting・failed
-	active     []active           // 受理済み（ペインが作業中）の重複判定用
-	closable   []closable         // 受理したペインが idle に戻った依頼（自動クローズの対象。ペインごとに 1 件）
-	plugins    pluginpane.Records // plugin_dir つきで起動して idle にいるペイン（Issue #203。ペインごとに 1 件）
-	pending    []pendingReport    // 決める前に対象から外れた、置いていた pane.idle_report の出す待ち（FlushHeldReports が出す）
-	reserved   map[string]string  // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
-	restored   []string           // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
-	dispatched uint64             // 通常の dispatch の予約が解けた回数（lockFresh が、その前の古いスナップショットで空きを選ばない）
+	entries    []*Entry              // 作った順。waiting・starting・failed
+	active     []active              // 受理済み（ペインが作業中）の重複判定用
+	closable   []closable            // 受理したペインが idle に戻った依頼（自動クローズの対象。ペインごとに 1 件）
+	plugins    pluginpane.Records    // plugin_dir つきで起動して idle にいるペイン（Issue #203。ペインごとに 1 件）
+	pending    []pendingReport       // 決める前に対象から外れた、置いていた pane.idle_report の出す待ち（FlushHeldReports が出す）
+	dedicated  dedicatedpane.Records // 専用のペイン（Issue #234。流す先に選ばない・自動クローズしない）
+	reserved   map[string]string     // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
+	restored   []string              // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
+	dispatched uint64                // 通常の dispatch の予約が解けた回数（lockFresh が、その前の古いスナップショットで空きを選ばない）
 
 	wake chan struct{} // 待ちを流せるかもしれない変化があった印（容量 1。まとめて 1 回）
 }
@@ -76,9 +78,10 @@ type fileData struct {
 	Entries []*Entry `json:"entries"`
 	Active  []active `json:"active"`
 	// Closable は自動クローズの対象。再起動しても、idle に戻ったペインを閉じ忘れない（idle の経過時間は持たず、起動し直したら数え直す）。
-	Closable    []closable         `json:"closable"`
-	Pending     []pendingReport    `json:"pending_reports,omitempty"` // 置いていた pane.idle_report の出す待ち（落ちても次の起動で出す）
-	PluginPanes pluginpane.Records `json:"plugin_panes,omitempty"`    // plugin_dir つきで起動した idle のペイン（古い queue.json には無い）
+	Closable    []closable            `json:"closable"`
+	Pending     []pendingReport       `json:"pending_reports,omitempty"` // 置いていた pane.idle_report の出す待ち（落ちても次の起動で出す）
+	PluginPanes pluginpane.Records    `json:"plugin_panes,omitempty"`    // plugin_dir つきで起動した idle のペイン（古い queue.json には無い）
+	Dedicated   dedicatedpane.Records `json:"dedicated_panes,omitempty"` // 専用のペイン（Issue #234。古い queue.json には無い）
 }
 
 // New は opts.Path の queue.json を開く。無ければ空で始める。壊れていれば queue.json.corrupt-<時刻> に退避して空で始める
@@ -150,7 +153,7 @@ func (s *Scheduler) load() error {
 		s.log.Warn("queue.json が壊れているため退避して空で開始します", "path", s.path, "moved_to", dest, "reason", perr.Error())
 		return nil
 	}
-	s.entries, s.active, s.closable, s.pending, s.plugins = d.Entries, d.Active, d.Closable, d.Pending, d.PluginPanes
+	s.entries, s.active, s.closable, s.pending, s.plugins, s.dedicated = d.Entries, d.Active, d.Closable, d.Pending, d.PluginPanes, d.Dedicated
 	for _, e := range s.entries {
 		if e.State == StateStarting {
 			s.reserved[e.Pane] = e.ID
@@ -213,7 +216,7 @@ func (s *Scheduler) quarantine() (string, error) {
 
 // saveLocked は現在の状態を書き出す。
 func (s *Scheduler) saveLocked() error {
-	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active, Closable: s.closable, Pending: s.pending, PluginPanes: s.plugins}
+	d := fileData{Version: fileVersion, Entries: s.entries, Active: s.active, Closable: s.closable, Pending: s.pending, PluginPanes: s.plugins, Dedicated: s.dedicated}
 	if d.Entries == nil {
 		d.Entries = []*Entry{}
 	}

@@ -110,7 +110,12 @@ func (s *Scheduler) releaseClosableLocked(reason string, drop func(closable) boo
 func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
 	now := s.clk.Now()
 	open := func(c closable) bool { return s.reserved[c.Pane] != closeOwner }
-	changed := s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return open(c) && staleTarget(snap, c) })
+	// 専用のペイン（Issue #234）は対象から外す（すでに対象だったものも。専用を外しても対象には戻らない）。
+	dedicated := func(c closable) bool {
+		p, ok := snap.Find(c.Pane)
+		return ok && s.dedicated.Has(p.Session, p.LocalPos())
+	}
+	changed := s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return open(c) && (staleTarget(snap, c) || dedicated(c)) })
 	for i := range s.closable {
 		c := &s.closable[i]
 		if !open(*c) || c.Held == nil {

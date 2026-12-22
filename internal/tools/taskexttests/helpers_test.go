@@ -1,4 +1,4 @@
-// Package taskexttests は dispatch_task の拡張（スイープは同じ repo で 1 本ずつ・plugin_dir・sweep_status。Issue #199・#200・#203）を
+// Package taskexttests は dispatch_task の拡張（スイープは同じ repo で 1 本ずつ・plugin_dir・sweep_status・pane_reserve。Issue #199・#200・#203・#234）を
 // MCP ハンドラ経由で確かめる。env の組み方は internal/tools/tasktests と同じ（Fake の Ops が受理すると、そのペインを working にする）。
 package taskexttests_test
 

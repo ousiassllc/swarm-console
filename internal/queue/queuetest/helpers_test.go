@@ -115,9 +115,14 @@ type sink struct {
 	mu      sync.Mutex
 	started []queue.Event
 	failed  []queue.Event
+	idle    []queue.Report
 }
 
-func (*sink) IdleReport(queue.Report) {} // 自動クローズは closetest で確かめる
+func (s *sink) IdleReport(r queue.Report) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.idle = append(s.idle, r)
+}
 
 func (s *sink) Started(e queue.Event) {
 	s.mu.Lock()

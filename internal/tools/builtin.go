@@ -6,7 +6,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/tools/view"
 )
 
-// builtin は登録順（API 仕様 §1.1）の 32 ツール。見る 15 のあとに操作 17 個。
+// builtin は登録順（API 仕様 §1.1）の 33 ツール。見る 15 のあとに操作 18 個。
 func builtin(e *toolkit.Env) []toolkit.Tool {
 	return append(view.Tools(e), ops.Tools(e)...)
 }

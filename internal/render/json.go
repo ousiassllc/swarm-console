@@ -37,8 +37,10 @@ type jsonPane struct {
 	Model    string `json:"model,omitempty"`
 	Thinking string `json:"thinking,omitempty"`
 	// PluginDir は plugin_dir つきで起動したペインだけ（plugin なし・不明はキーごと出さない。Issue #210）。
-	PluginDir string         `json:"plugin_dir,omitempty"`
-	Note      *notes.Summary `json:"note"`
+	PluginDir string `json:"plugin_dir,omitempty"`
+	// Reserved は専用のペイン（pane_reserve）だけ true（専用でないペインはキーごと出さない。Issue #234）。
+	Reserved bool           `json:"reserved,omitempty"`
+	Note     *notes.Summary `json:"note"`
 	// Subagents はサブエージェントが 1 件でもあるペインだけ（無いペインはキーごと出さない。Issue #220）。
 	Subagents []jsonSubagent `json:"subagents,omitempty"`
 	// Truncated は activity を上限で切ったときだけ true（API 仕様 §4。切っていなければキーごと出さない）。
@@ -136,7 +138,7 @@ func newJSONPane(p *pane.PaneState) jsonPane {
 	jp := jsonPane{
 		Pos: p.Pos, ID: p.ID, Agent: nilIfEmpty(p.Agent), State: string(p.State), Title: p.Title, Cwd: p.Cwd,
 		Elapsed: nilIfEmpty(p.Elapsed), Activity: nilIfEmpty(p.Activity), ChangedAgo: nilIfEmpty(p.ChangedAgo),
-		Truncated: p.ActivityTrunc, PluginDir: p.PluginDir, Subagents: newJSONSubagents(p.Subagents),
+		Truncated: p.ActivityTrunc, PluginDir: p.PluginDir, Reserved: p.Reserved, Subagents: newJSONSubagents(p.Subagents),
 	}
 	if p.Note != nil && !p.Note.IsZero() {
 		n := *p.Note

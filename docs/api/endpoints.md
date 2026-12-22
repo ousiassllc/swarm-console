@@ -32,9 +32,9 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 | 窓口 | ツール | prompts | resources |
 |------|--------|---------|-----------|
 | `/report` | `report`・`sessions_list`・`panes_status`・`pane_tail`・`ask_card`・`report_read`・`host_status`・`agent_auth_status`・`note_get`・`note_history`・`queue_list`・`queue_get`・`sweep_status`・`pane_tool_calls`・`pane_tool_output`（15） | `report` | 全部（読み取りのみ） |
-| `/ops` | 上の 15 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`・`note_set`・`note_log`・`file_get`・`dir_list`（計 32） | `report`・`dispatch` | 全部 |
+| `/ops` | 上の 15 ＋ `ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`pane_reserve`・`dispatch`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`・`note_set`・`note_log`・`file_get`・`dir_list`（計 33） | `report`・`dispatch` | 全部 |
 
-`/report` の `tools/list` には操作のツール（`/ops` だけの 16 個。`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_*`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
+`/report` の `tools/list` には操作のツール（`/ops` だけの 18 個。`pane_reserve`・`dispatch_task`・`queue_cancel`・`queue_move_front`・`notify_*`・`file_get`・`dir_list` を含む）は載らない。`tools/call` で呼んでも `-32601`（Method not found）相当の `unknown_tool` で拒否する。`file_get`・`dir_list` は `ops` スコープのトークンでも `/report` では呼べない（`/ops` で呼ぶ）。
 
 ### 1.2 curl からの呼び出し例
 
@@ -157,7 +157,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 
 ### 4.1 `session` 引数と許可セッション
 
-許可セッションは、トークンの `allowed_sessions`（なければ全部）と `config.toml` の `sessions` の共通部分。`session`（string、任意）を取るツール：`panes_status`・`report`・`host_status`・`pane_tail`・`pane_tool_calls`・`pane_tool_output`・`ask_card`・`report_read`・`note_get`・`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`dispatch`・`dispatch_task`・`note_set`・`note_log`。`sessions_list`（`all` を取る。§5.3）・`note_history`・`agent_auth_status`・`file_get`・`dir_list`・`queue_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` は取らない（`queue_*`・`sweep_status` は依頼の `session` が許可セッションに入るものだけを扱い、許可外の依頼は一覧に出ず `not_found` になる。§5.7）。
+許可セッションは、トークンの `allowed_sessions`（なければ全部）と `config.toml` の `sessions` の共通部分。`session`（string、任意）を取るツール：`panes_status`・`report`・`host_status`・`pane_tail`・`pane_tool_calls`・`pane_tool_output`・`ask_card`・`report_read`・`note_get`・`ask_pick`・`send_text`・`send_escape`・`pane_start`・`pane_close`・`pane_reserve`・`dispatch`・`dispatch_task`・`note_set`・`note_log`。`sessions_list`（`all` を取る。§5.3）・`note_history`・`agent_auth_status`・`file_get`・`dir_list`・`queue_list`・`queue_get`・`queue_cancel`・`queue_move_front`・`sweep_status` は取らない（`queue_*`・`sweep_status` は依頼の `session` が許可セッションに入るものだけを扱い、許可外の依頼は一覧に出ず `not_found` になる。§5.7）。
 
 | `session` | 結果 |
 |-----------|------|
@@ -242,3 +242,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.56 | 2026-12-18 | endpoints-toolcalls.md（新しいファイル）：ツール `pane_tool_calls`（ツール呼び出しの一覧。`id`・`tool`・`started_at`・`finished_at`・`state`・`input_summary`・`output`（末尾 2,000 字）・`call_line`・`result_line`。既定 50 件・上限 100 件・`before` で古い方へ遡る）と `pane_tool_output`（出力の全文を `offset`・`limit` で 1 回 20,000 字まで）を追加（見る 13→15、/ops 30→32。`omp` のみ。ほかは `unsupported_agent`）。結果が無いまま止まった呼び出しは `state: error`・`error_reason: interrupted`。秘密に見える値は `[redacted]` に置き換える（`contains_secret`）。§1.1・§3.2（`unsupported_agent`・`not_found`）・§4.1・endpoints-report.md §7 も同じ。既存ツールの応答は変えない | Issue #227 |
 | 1.57 | 2026-12-21 | endpoints-ask.md：`ask_pick` の `answers` の 1 つに `ns`（複数選択の質問に選ぶ番号を複数まとめて渡す）。リクエスト・応答の例、`not_multi`・`not_checked`、tern の画面の照合を追記。errors に `ns` の `invalid_args` | Issue #235 |
 | 1.58 | 2026-12-21 | endpoints-ask.md：`ask_pick` の `answers` の 1 つに `ns` と `text` を一緒に入れて、複数選択の質問にチェックした番号と「その他」の文章を 1 問の答えとして渡せる。リクエスト・応答（`picks`／`picked` と `custom`）の例、tern の画面は `custom_not_allowed` で断ることを追記。`n`・`ns`・`text` だけの答えと、1 問だけのカードの `n`・`text` は変えない | Issue #237 |
+| 1.59 | 2026-12-22 | §1.1：ツール 32→33（`pane_reserve` を追加）。endpoints-queue.md `pane_reserve`（ペインを専用にする・外す。専用のペインには `dispatch_task` の依頼を流さず、自動クローズもしない。応答は `ok`・`pane`・`reserved`）、endpoints-pane.md `panes_status` の `reserved`（専用のときだけ `true`）。機能要件は functional-report.md FR-DIS-31（functional.md は行数の上限のため改訂履歴に足さない）・FR-SESS-4 | Issue #234 |
