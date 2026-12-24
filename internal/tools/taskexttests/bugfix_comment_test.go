@@ -17,7 +17,7 @@ import (
 
 // Issue #240: skill=bug-fix-wt は、issues が無くても comment に直す内容があれば受け付ける。
 
-const bugTaskTail = "対象の Issue は無い。直す内容は、下の「条件」の末尾に書いてある。"
+const bugTaskTail = "対象の Issue は無い。直す内容は、下の「条件」の末尾に書いてある。それをバグ報告として扱い、症状のヒアリングから始めない。"
 
 func bugArgs(comment string) string {
 	return `"skill":"bug-fix-wt","comment":` + strconv.Quote(comment)

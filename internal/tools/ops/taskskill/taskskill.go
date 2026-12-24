@@ -64,5 +64,5 @@ func CommentOnlyNote(skill string, issues []int, comment string) string {
 	if skill != BugFixWT || len(issues) > 0 || strings.TrimSpace(comment) == "" {
 		return ""
 	}
-	return "対象の Issue は無い。直す内容は、下の「条件」の末尾に書いてある。"
+	return "対象の Issue は無い。直す内容は、下の「条件」の末尾に書いてある。それをバグ報告として扱い、症状のヒアリングから始めない。"
 }
