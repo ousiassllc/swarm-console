@@ -44,6 +44,27 @@
 
 `asking` でなければ `{"asking": false}`。`unknown` のペインは `unsupported_agent`。
 
+#### omp の html フォーム（Issue #242）
+
+omp v19.8 の `ask` の画面（選択肢が `◉`/`○`・`☑`/`☐`、閉じた質問が `✓ 質問`・`○ 質問`、一番下に `Submit`）は、次を足して返す。1 問だけのフォームもこの形になる。ほかの形式の応答は変わらない。
+
+```json
+{"asking": true, "question": "main の wtest 3 件",
+ "options": [{"n": 1, "label": "(a) この sweep で直す（…おすすめ）", "recommended": true}, {"n": 2, "label": "(c) 止めておく"}],
+ "cursor": 1, "allows_custom": true, "selected": [1],
+ "questions": [
+   {"n": 1, "question": "main の wtest 3 件", "options": [], "allows_custom": true, "answered": true},
+   {"n": 2, "question": "#1287 のモーダル", "options": [], "allows_custom": true, "answered": false}],
+ "current": 1}
+```
+
+- `multi`：開いている質問が複数選択なら `true`（質問が 1 つでも付く）。
+- `selected`：開いている質問で、いま `◉`/`☑` が付いている番号。最初から `checked` の選択肢を含む。スクロールしている画面では、映っている分だけ。
+- `questions[].answered`：画面に答えが入っているか。最初から `checked` のある質問は、人が何もしなくても `true`。スクロールで見えない質問には付かない。
+- `recommended`：html の `checked`（複数選択は最初の 1 つ）か、文言の `(recommended)`・かっこ書きの「おすすめ」「推奨」（`非推奨`・`おすすめしない`・`not recommended` などの否定は除く）。
+- 選択肢・質問文は会話の記録から読み、画面の選択肢と突き合わせる。縦に収まらずスクロールしている画面も、記録と突き合わせられれば全部の選択肢を返す。突き合わせられないと `{"asking": false}`。
+- `{"asking": false}` になる画面：カーソルが `Submit` の行にある、開いている欄が文字の入力欄・`select`（`<input type="text">`・`<textarea>`・`<select>`）、`<booldeck>` の画面、Alt+H で畳んだ画面。
+
 ### 5.2 操作する（`/ops` のみ）
 
 共通の返り値：`{"ok": bool, "state": "...", ...}`。操作後の状態はスナップショットを取り直した結果。
@@ -105,6 +126,15 @@ tern の画面では、最初の位置（`recommended` のある複数選択は�
 
 キーを送ったあとは、画面にカーソルの移動が映るまで（1 試行あたり最大 1 秒）画面を取り直して確かめる。映る前に次のキーを送らない。カーソルが 3 回の試行で合わなければ（最大 3 秒）`cursor_mismatch`（Enter は送らない）。カードが閉じず `working` にもならなければ `{"ok": false, "state": "asking", "card_closed": false}`。
 omp v19 の質問フォームは、選択肢を選ぶ Enter のあとカーソルが `Submit` の行に移り、もう 1 回 Enter を送るまで回答が確定しない。`ask_pick` は、カードが閉じるのを待つ間に `Submit` の行へカーソルが移ったのを見たら、Enter をもう 1 回だけ送る（`text` で「その他」を選んだときも同じ）。質問が複数のフォームで、選んだあとに別の質問が開いたときは、待たずに `{"ok": false, "state": "asking", "picked": {…}, "card_closed": false}` を返す。次の質問は `ask_card` で読み直すか、最初から `answers` でまとめて答える。複数選択（チェックボックス）の質問は、`n` 番にカーソルを合わせたあと、`n` 番がまだチェックされていなければ Space でチェックを付け、画面にチェックが映るのを確かめてから Enter を送る（すでにチェックされていれば Space は送らない＝外さない。ほかの選択肢のチェックは触らない）。チェックが映らなければ `cursor_mismatch`（Enter は送らない）。
+
+omp の html フォーム（Issue #242）には、次の規則が加わる。
+
+- 選択肢の Enter で次の質問へ進み、最後の質問のあとは `Submit` の行へ移るので、`ask_pick` が Enter を 1 回足して確定する。最初から答えが入っていて `N of N answered` の画面でも同じ。
+- `answers` は、画面の欄の数（`N of M answered` の M）が、記録から読めた質問の数と違うと、何も送らずに `cursor_mismatch`（`details.reason: unsupported_field`）。文字の入力欄・`select` を含むフォームは答えきれない（`n`・`text` で選択肢の質問に答えることはできるが、入力欄から先は人が操作する）。
+- `answers` は、開いている質問を記録の質問と突き合わせられない画面（`disabled` の選択肢がある、質問文も選択肢も同じ質問が複数ある、など）では `cursor_mismatch`（`details.reason: question_mismatch`）。`n`・`text` は画面の番号で答えられる。
+- 次のときも、何も送らずに `cursor_mismatch`。`not_focused`（どの選択肢にもカーソルが無い。Esc で入力欄へ移った）・`custom_filled`（「その他」の行に文字があるのに `text` を渡した。複数選択では、その文章がチェックされていて `text` を渡さないときも）・`clipped`（複数選択の選択肢が画面に収まりきらず、チェックが全部は見えない）。
+- 複数選択の `n` は `ns: [n]` と同じで、最初から付いているチェックは外して `n` 番だけにする。`text` だけを渡すと、付いているチェックを全部外してから「その他」に入れる。
+- `text` の改行は、omp には CR（`\r`）で渡る。
 
 omp が tern の画面（TSP）のペインでは、カーソルが画面に映らないので、カーソルは最初の位置（`recommended`、無ければ 1 番）にあるとして Up/Down の差分・（複数選択なら Space）・Enter を送り、500 ms たっても質問のままなら Submit の Enter を送って、回答が記録されて質問でなくなったら閉じたと見る。**質問が 2 つ以上のフォーム**に `n` だけで答えるのは `cursor_mismatch`（`details.reason: native_form`、`details.questions`）、**`text`（その他への自由入力）**は `custom_not_allowed`（`details.reason: native`）で、キーを送らずに断る（[P-113](../architecture/decisions.md)）。質問が複数のフォームは `answers` でまとめて答える。会話の記録から読んだ全問について、質問ごとに最初の位置（`recommended`、無ければ 1 番）からの Up/Down の差分・（複数選択なら Space）・Enter を送り（質問のあと 500 ms 待つ）、最後に質問のままなら Submit の Enter を 1 回送る。`answers` に `text` を含むとき、`recommended` を持つ複数選択の質問（最初からチェックが付いているか画面から読めない。`details.reason: native_multi_recommended`）、全問を読めないときは、キーを送らずに断る（P-134）。
 

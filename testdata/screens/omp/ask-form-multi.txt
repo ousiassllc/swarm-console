@@ -1,0 +1,28 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 120×40 で立て、偽のモデルに ask の html フォームを呼ばせて capture-pane -p -J で取った。ホスト名は devbox にした。Issue #242）
+
+                                            ████████████    
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄                                             
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀                                             
+                                               ▒▒  ██                  █                                                
+                                                   ██       v19.8.14                                                    
+
+                         Tip: Start your prompt with `$ ` to run Python — `$$ ` runs it without                         
+                                              adding the output to context                                              
+
+ FORM:multi                                                                                                             
+╭─ Ask · 2 of 2 answered ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Pick toppings                                                                                                        │
+│ ❯ ☑ Cheese                                                                                                           │
+│   ☐ Ham                                                                                                              │
+│   ☐ Olives                                                                                                           │
+│   ☐ Other: type your own                                                                                             │
+│                                                                                                                      │
+│ ✓ Pick a size                                                                                                        │
+│    Small   ✓ Large                                                                                                   │
+│                                                                                                                      │
+│   Submit                                                                                                             │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                    
+  2s   devbox   Fake   sc242/work   main  󰁑 01a2a769-7ecb ─0.0%──────󰕝─󰁨─128K─  1   1   2.6s 
+╰─                                                                                                                      

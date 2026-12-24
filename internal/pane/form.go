@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -24,15 +25,60 @@ func ReadForm(ad agent.Adapter, rd Reading, pid int) []agent.FormQuestion {
 	return nil
 }
 
+// BindForm は ad が agent.FormBinder で form があれば、カードを form と突き合わせて読むアダプタにする。そうでなければ ad のまま（Issue #242）。
+func BindForm(ad agent.Adapter, form []agent.FormQuestion) agent.Adapter {
+	if b, ok := ad.(agent.FormBinder); ok && len(form) > 0 {
+		return b.BindForm(form)
+	}
+	return ad
+}
+
+// markForm は html フォーム（c.Inline）の全問に、かっこ書きのおすすめと、画面で分かる回答済みの印を付けた写しを返す。form は変えない。
+// 閉じた質問の行は、行の先頭に当たる質問文のうち最も長いものに割り当てる（`対象` と `対象の環境` を取り違えない）。
+func markForm(c agent.Card, form []agent.FormQuestion) []agent.FormQuestion {
+	out := slices.Clone(form)
+	for i := range out {
+		out[i].Options = slices.Clone(out[i].Options)
+		for j, o := range out[i].Options {
+			out[i].Options[j].Recommended = o.Recommended || agent.MarkedRecommended(o.Label)
+		}
+	}
+	for _, f := range c.Inline.Folded {
+		text, best, length := squash(f.Text), -1, 0
+		for i := range out {
+			if want := squash(out[i].Question); len(want) > length && strings.HasPrefix(text, want) {
+				best, length = i, len(want)
+			}
+		}
+		if best >= 0 {
+			answered := f.Answered
+			out[best].Answered = &answered
+		}
+	}
+	// 開いている質問は、選択肢の行で決める。一部が隠れていて選んだ印が見えないときは分からない。
+	if i := c.Current - 1; i >= 0 && i < len(out) {
+		answered := len(c.Inline.Selected) > 0 || c.Inline.CustomChosen
+		out[i].Answered = &answered
+		if !answered && c.Inline.Partial {
+			out[i].Answered = nil
+		}
+	}
+	return out
+}
+
 // withForm は質問が 2 つ以上のフォームのカードに、全問と開いている質問の番号を付ける。1 問だけのフォームは付けない（カードそのまま）。
 // 番号は画面のカードの質問文で決める。tern の画面は最初の 1 問だけを映すので決めない（0）。
 func withForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 	if len(form) < 2 {
+		c.Current = 0 // html フォームは突き合わせで番号が入るが、1 問だけのフォームには付けない
 		return c
 	}
 	c.Form = form
-	if !native {
+	if !native && c.Current == 0 {
 		c.Current = FormIndex(form, c.Question) + 1
+	}
+	if c.Inline != nil {
+		c.Form = markForm(c, form)
 	}
 	return c
 }

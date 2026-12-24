@@ -42,11 +42,15 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	if err != nil {
 		return pane.PickResult{}, err
 	}
+	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
+	ad = pane.BindForm(ad, form)
 	card, rd, err := o.readCardFresh(ctx, p.ID, ad)
 	if err != nil {
 		return pane.PickResult{}, err
 	}
-	form := pane.ReadForm(ad, rd, p.AgentPID)
+	if rd.Native {
+		form = rd.Form
+	}
 	if len(form) > 0 {
 		if err := checkAnswers(form, answers); err != nil {
 			return pane.PickResult{}, err
@@ -54,6 +58,9 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	}
 	if rd.Native {
 		return o.answersNative(ctx, p, ad, rd, form, answers)
+	}
+	if err := checkInlineForm(*card, form, answers); err != nil {
+		return pane.PickResult{}, err
 	}
 	return o.answersOnScreen(ctx, p, ad, *card, form, answers)
 }
@@ -193,7 +200,7 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 			}
 			card = next
 		}
-		if len(form) > 0 && !pane.FormMatches(form, i, card.Question) {
+		if len(form) > 0 && !questionOpen(form, i, card) {
 			return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "question_mismatch", "question", i+1)
 		}
 		var ans pane.PickedAnswer

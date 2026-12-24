@@ -58,6 +58,8 @@ type Card struct {
 	Form []FormQuestion
 	// Current は Form のうち、いま画面に開いている質問の番号（1 始まり）。tern の画面など、画面から決められないときは 0。Form が無ければ 0。
 	Current int
+	// Inline は omp の html フォーム（`◉`/`○`・`☑`/`☐` の画面。Issue #242）のカードだけが持つ情報。ほかの形式は nil。
+	Inline *InlineCard
 }
 
 // FormQuestion は質問フォーム（ask ツールの 1 回の呼び出し）の質問 1 つ。会話の記録から読むので、カーソルは持たない。
@@ -66,6 +68,9 @@ type FormQuestion struct {
 	Options      []Option // N は 1 始まり。Recommended は最初にカーソルが合う選択肢
 	Multi        bool     // 複数選択（チェックボックス）
 	AllowsCustom bool     // 「その他」への自由入力の行があるか
+	// Answered は画面の上でこの質問に答えが入っているか（omp の html フォームだけ。画面から分からないときは nil）。
+	Answered *bool
+	Dropdown bool // html の `<select>`（multiple でないもの）。画面では 1 行のドロップダウンで、ここからは答えられない
 }
 
 // Key は send-keys に渡す 1 キー。Name は tmux のキー名（"Up"・"Down"・"Enter"）か数字 "1".."9"。
