@@ -125,7 +125,7 @@
 |------|------|
 | `event` | `queue.started` か `queue.failed` |
 | `pane`・`pane_id` | セッション内の位置（`T2`。固定名があればそれ）と tmux のペイン ID（`%3`）。`pane.idle_report` と同じ |
-| `issues`・`pr` | `issues` は `merge-closeout`・`pr-batch`・`merge-sweep`・`pr-flow` のとき `[]`、`pr` は `merge-closeout`・`pr-flow` 以外のとき `0`（`pr-batch`・`merge-sweep` の対象の PR（`prs`）は通知に載せない。呼び出し側が `queue_id` で覚える） |
+| `issues`・`pr` | `issues` は Issue 番号の無い依頼（`merge-closeout`・`pr-batch`・`merge-sweep`・`pr-flow`、`issues` を省略した `bug-fix-wt`・`refine-sweep`・調査系）では `[]`、`pr` は `merge-closeout`・`pr-flow` 以外のとき `0`（`pr-batch`・`merge-sweep` の対象の PR（`prs`）は通知に載せない。呼び出し側が `queue_id` で覚える） |
 | `reason` | `queue.failed` の固定の理由コード：`not_accepted`（再送しても受理されない）・`close_failed`（再送の前にペインを閉じられない）・`interrupted`（再起動のとき、送ったか確かめられなかった）・送信のエラーコード（`tmux_error` など）。`queue.started` は `""` |
 | `at` | 流れ始めた・`failed` になった時刻（RFC 3339・UTC） |
 | 載せないもの | `comment`・`task`・`note`・`head`・`cwd`・最終報告・トークン・`url`・署名の鍵（全文は `queue_get` だけ。NFR-SEC-18） |
@@ -135,4 +135,4 @@
 #### 保存・重複・保持
 
 - 待ちは `~/.local/share/swarm-console/queue.json`（600。[ER §10](../architecture/er-runtime.md#10-順番待ちqueuejson)）に保存し、再起動で消えない。GitHub には問い合わせない。
-- 重複の鍵は `repo`＋`skill`＋（`merge-closeout`・`pr-flow` は `pr`、`pr-batch`・`merge-sweep` は `prs`、ほかは `issues`。`prs`・`issues` は順序なしで正規化）。`plugin_dir`・`front` は見ない。`comment`・`title`・`base`・`head` は見ない。待ち中・`starting`・作業中・`failed`（7 日以内）の同じ鍵は入れず `duplicate_request`。作業中の鍵は、受理したペインが `idle`・`shell` に戻る（またはペインが消える）まで持つ。`failed` は 7 日で消える。
+- 重複の鍵は `repo`＋`skill`＋（`merge-closeout`・`pr-flow` は `pr`、`pr-batch`・`merge-sweep` は `prs`、`issues` の無い `bug-fix-wt` は `comment` の SHA-256、ほかは `issues`。`prs`・`issues` は順序なしで正規化）。`comment` のハッシュは、各行の前後の空白を落として空行を捨て、改行でつないだものから取る（前後の空白・空行だけの違いは同じ依頼。Issue #240）。`plugin_dir`・`front`・`title`・`base`・`head` は見ない。`comment` は `issues` の無い `bug-fix-wt` のほかは見ない。待ち中・`starting`・作業中・`failed`（7 日以内）の同じ鍵は入れず `duplicate_request`。作業中の鍵は、受理したペインが `idle`・`shell` に戻る（またはペインが消える）まで持つ。`failed` は 7 日で消える。
