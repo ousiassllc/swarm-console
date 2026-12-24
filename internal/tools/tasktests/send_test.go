@@ -82,40 +82,46 @@ func TestPaneSelectionOrderIgnoresShellVsIdle(t *testing.T) {
 	}
 }
 
-func TestShellPaneStartsWithModelAndThinkingDefaults(t *testing.T) {
+func TestShellPaneStartsWithModelAndThinkingOnlyWhenGiven(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateShell, "T2": agent.StateIdle})
 	e.ops.res.Started = true
-	e.ops.res.StartCommand = "omp --model=anthropic/claude-sonnet-5-5 --thinking=high"
 	m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7]`))
-	if m["pane"] != "T1" || m["started"] != true || m["model"] != "anthropic/claude-sonnet-5-5" || m["thinking"] != "high" || m["start_command"] == nil {
+	if m["pane"] != "T1" || m["started"] != true || m["model"] != nil || m["thinking"] != nil || m["start_command"] != nil {
 		t.Errorf("応答 = %v", m)
 	}
 	got := e.ops.last()
-	if got.Cwd != e.cwd || got.Title != "swarm-console bug-fix-wt #7" || got.Agent != "omp" ||
-		got.Start != (agent.StartOptions{Model: "anthropic/claude-sonnet-5-5", Thinking: "high"}) {
+	if got.Cwd != e.cwd || got.Title != "swarm-console bug-fix-wt #7" || got.Agent != "omp" || !got.Start.IsZero() {
 		t.Errorf("Ops への引数 = %+v", got)
 	}
-	// 引数で上書きできる。
+	// 指定すると起動に渡り、応答にも出る。
 	e = newEnv(t, map[string]agent.State{"T1": agent.StateShell})
-	e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7],"model":"anthropic/claude-opus-5-5","thinking":"xhigh","title":"t"`))
+	e.ops.res.Started = true
+	e.ops.res.StartCommand = "omp --model=anthropic/claude-opus-5-5 --thinking=xhigh"
+	m = e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7],"model":"anthropic/claude-opus-5-5","thinking":"xhigh","title":"t"`))
+	if m["model"] != "anthropic/claude-opus-5-5" || m["thinking"] != "xhigh" || m["start_command"] != e.ops.res.StartCommand {
+		t.Errorf("指定の応答 = %v", m)
+	}
 	if got := e.ops.last(); got.Title != "t" || got.Start != (agent.StartOptions{Model: "anthropic/claude-opus-5-5", Thinking: "xhigh"}) {
-		t.Errorf("上書き = %+v", got)
+		t.Errorf("指定 = %+v", got)
 	}
 	// 起動済み（idle）のペインに起動時の指定は効かないので、渡さない（start_options_not_applicable にならない）。
 	e = newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
-	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7]`)); m["pane"] != "T1" || m["accepted"] != true {
+	if m := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[7],"model":"m","thinking":"high"`)); m["pane"] != "T1" || m["accepted"] != true {
 		t.Errorf("idle の応答 = %v", m)
 	}
 	if got := e.ops.last(); !got.Start.IsZero() {
 		t.Errorf("idle に起動時の指定を渡しました: %+v", got.Start)
 	}
-	for field, extra := range map[string]string{"model": `"model":"a b"`, "thinking": `"thinking":"HIGH"`} {
-		_, err := e.call(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[8],`+extra))
-		if d := apperr.As(err).Details; d["field"] != field {
+	for field, c := range map[string]struct {
+		extra string
+		code  apperr.Code
+	}{"model": {`"model":"a b"`, apperr.InvalidModel}, "thinking": {`"thinking":"HIGH"`, apperr.InvalidThinking}} {
+		_, err := e.call(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[8],`+c.extra))
+		if d := wantErr(t, err, c.code); d["field"] != field {
 			t.Errorf("%s: err = %v", field, err)
 		}
 	}
-	// 別のエージェント（claude）には omp の既定のモデルを付けない。
+	// claude も省略したら何も付けない。
 	e = newEnv(t, map[string]agent.State{"T1": agent.StateShell})
 	e.must(t, "dispatch_task", strings.Replace(e.task(`"skill":"bug-fix-wt","issues":[7]`), `"agent":"omp"`, `"agent":"claude"`, 1))
 	if got := e.ops.last(); !got.Start.IsZero() || got.Agent != "claude" {
@@ -133,7 +139,7 @@ func TestIdlePaneOfOtherAgentIsNotFree(t *testing.T) {
 	}
 }
 
-// メモ（repo・items。FR-NOTE-2）は送信後に保存する。shell から起動したときは model・thinking も重なる。
+// メモ（repo・items。FR-NOTE-2）は送信後に保存する。model・thinking を省略して起動したときは、メモに書かない。
 func TestNoteSavedAfterSend(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle, "T3": agent.StateShell})
 	e.must(t, "dispatch_task", e.task(sweepArgs))
@@ -143,7 +149,7 @@ func TestNoteSavedAfterSend(t *testing.T) {
 	}
 	e.must(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":175,"head":"`+strings.Repeat("a", 40)+`"`))
 	n, ok = e.Notes.Get("%3")
-	if !ok || strings.Join(n.Items, ",") != "PR #175" || n.Model != "anthropic/claude-sonnet-5-5" || n.Thinking != "high" {
+	if !ok || strings.Join(n.Items, ",") != "PR #175" || n.Model != "" || n.Thinking != "" {
 		t.Fatalf("shell のメモ = %+v", n)
 	}
 	// 送れなかった（Sent: false）ときはメモを残さない。

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
-	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskstart"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasktitle"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
@@ -178,9 +178,9 @@ func (e *env) finishTaskEntry(a *taskArgs, en *queue.Entry) error {
 	if en.Cwd, err = e.Safety.CheckCWD(cwd); err != nil {
 		return apperr.As(err)
 	}
-	opts, err := taskstart.Options(en.Agent, a.Model, a.Thinking)
+	opts, err := agent.NewStartOptions(en.Agent, a.Model, a.Thinking)
 	if err != nil {
-		return err
+		return apperr.As(err)
 	}
 	en.Model, en.Thinking = opts.Model, opts.Thinking
 	items := make([]string, 0, len(en.Issues)+len(en.PRs)+1)
