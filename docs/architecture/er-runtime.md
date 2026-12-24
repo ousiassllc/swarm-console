@@ -169,7 +169,7 @@ erDiagram
         bool front "front: true または queue_move_front で先頭へ入れた依頼（Issue #201）。省略は false"
     }
     ACTIVE_REQUEST {
-        string key "repo + skill + (pr または 並べ替えた issues)"
+        string key "repo + skill + (pr、prs、comment のハッシュ、issues のどれか。下の表の重複の鍵)"
         string queue_id
         string session
         string pane "受理したペイン ID"

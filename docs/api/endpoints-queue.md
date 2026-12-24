@@ -23,7 +23,7 @@
 
 #### `queue_list`（`/report`・`/ops`）
 
-引数なし。許可セッションの依頼を順番待ちの並び（作った順。`front: true`・`queue_move_front` で先頭へ入れた依頼は `waiting` の先頭側）で `{"queue": [...]}` に入れて返す。1 件は `queue_id`・`position`（`starting` を先に、そのあとに `waiting` を流れる順に数えた順番。1 から。`failed` は付かない。先頭へ入れた依頼も `starting` は追い越さない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（`merge-closeout`・`pr-batch` 以外）または `pr`＋`head`（`merge-closeout`）または `prs`（`pr-batch`）・`title`・`state`・`held_by`（止められている `waiting` のスイープ系の依頼だけ。前の依頼の `queue_id`。無ければ出さない）。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
+引数なし。許可セッションの依頼を順番待ちの並び（作った順。`front: true`・`queue_move_front` で先頭へ入れた依頼は `waiting` の先頭側）で `{"queue": [...]}` に入れて返す。1 件は `queue_id`・`position`（`starting` を先に、そのあとに `waiting` を流れる順に数えた順番。1 から。`failed` は付かない。先頭へ入れた依頼も `starting` は追い越さない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（Issue 番号のある依頼だけ。`merge-closeout`・`pr-batch`・`merge-sweep`・`pr-flow` と、`issues` を省略した `bug-fix-wt`・`refine-sweep`・調査系のような Issue 番号の無い依頼ではキーが無い）または `pr`＋`head`（`merge-closeout`）または `prs`（`pr-batch`）・`title`・`state`・`held_by`（止められている `waiting` のスイープ系の依頼だけ。前の依頼の `queue_id`。無ければ出さない）。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
 
 #### `queue_get`（`/report`・`/ops`）
 
