@@ -15,6 +15,7 @@ type Question struct {
 	Recommended int // 最初にカーソルが合う選択肢の番号（0 始まり）
 	// HasRecommended は recommended が指定されていること（questions の recommended、html の checked）。omp はその選択肢の文言に ` (recommended)` を足す。
 	HasRecommended bool
+	Dropdown       bool // `<select>`（multiple でないもの）
 }
 
 // ParseAsk は ask ツールの引数（omp v19 は html のフォームか questions の配列）から質問を読む。読めなければ nil。
@@ -65,6 +66,7 @@ var (
 	typeAttrRE = regexp.MustCompile(`(?i)\btype\s*=\s*["']?(\w+)`)
 	checkedRE  = regexp.MustCompile(`(?i)\bchecked\b|\bselected\b`)
 	tagRE      = regexp.MustCompile(`(?s)<[^>]*>`)
+	multipleRE = regexp.MustCompile(`(?i)\smultiple\b`)
 )
 
 // parseHTML は ask の html のフォームを、fieldset ごとの質問にする。fieldset が無ければフォーム全体で 1 問。
@@ -93,6 +95,7 @@ func parseHTML(src string) []Question {
 			q.Options = append(q.Options, htmlText(m[2]))
 		}
 		if sm := selectRE.FindStringSubmatch(g); sm != nil && len(q.Options) == 0 {
+			q.Dropdown = !multipleRE.MatchString(sm[0][:strings.IndexByte(sm[0], '>')])
 			for _, m := range optionTag.FindAllStringSubmatch(sm[1], -1) {
 				if checkedRE.MatchString(m[1]) && !q.HasRecommended {
 					q.Recommended, q.HasRecommended = len(q.Options), true

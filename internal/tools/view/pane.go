@@ -87,6 +87,8 @@ type formQuestionJSON struct {
 	Options      []optionJSON `json:"options"`
 	Multi        bool         `json:"multi,omitempty"`
 	AllowsCustom bool         `json:"allows_custom"`
+	// Answered は omp の html フォームだけ。画面から分からない質問には付かない。
+	Answered *bool `json:"answered,omitempty"`
 }
 
 // askCardJSON の question・options・cursor・allows_custom は、画面に開いているカードのもの。
@@ -100,6 +102,9 @@ type askCardJSON struct {
 	Questions    []formQuestionJSON `json:"questions,omitempty"`
 	Current      int                `json:"current,omitempty"`
 	Truncated    bool               `json:"truncated,omitempty"`
+	// multi・selected は omp の html フォームのカードだけに付く（開いている質問が複数選択か・いま選ばれている番号）。
+	Multi    bool  `json:"multi,omitempty"`
+	Selected []int `json:"selected,omitempty"`
 }
 
 func (e *env) askCardTool() toolkit.Tool {
@@ -134,9 +139,12 @@ func (e *env) askCard(ctx context.Context, c auth.Client, raw json.RawMessage) (
 	}
 	out.Options = optionsJSON(card.Options)
 	out.Current = card.Current
+	if card.Inline != nil {
+		out.Multi, out.Selected = card.Inline.Multi, card.Inline.Selected
+	}
 	for i, q := range card.Form {
 		out.Questions = append(out.Questions, formQuestionJSON{
-			N: i + 1, Question: q.Question, Options: optionsJSON(q.Options), Multi: q.Multi, AllowsCustom: q.AllowsCustom,
+			N: i + 1, Question: q.Question, Options: optionsJSON(q.Options), Multi: q.Multi, AllowsCustom: q.AllowsCustom, Answered: q.Answered,
 		})
 	}
 	return toolkit.MarshalResult(out)

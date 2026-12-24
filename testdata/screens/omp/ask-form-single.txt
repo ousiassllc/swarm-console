@@ -1,0 +1,24 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 120×40 で立て、偽のモデルに ask の html フォームを呼ばせて capture-pane -p -J で取った。ホスト名は devbox にした。Issue #242）
+
+                                            ████████████    
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄                                             
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀                                             
+                                               ▒▒  ██                  █                                                
+                                                   ██       v19.8.14                                                    
+
+                         Tip: `/shake` rips heavy tool results out of context to reclaim tokens                         
+                              without a full /compact — `/shake images` drops just images                               
+
+ FORM:single                                                                                                            
+╭─ Ask ────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Which fruit do you like?                                                                                             │
+│ ❯ ◉ Apple                                                                                                            │
+│   ○ Banana                                                                                                           │
+│   ○ Other: type your own                                                                                             │
+│                                                                                                                      │
+│   Submit                                                                                                             │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                    
+  2s   devbox   Fake   sc242/work   main  󰁑 01a2a769-6f73 ─0.0%──────󰕝─󰁨─128K─  1   1   2.6s 
+╰─                                                                                                                      

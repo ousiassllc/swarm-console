@@ -106,11 +106,15 @@ func (r *SnapshotRegistry) Card(ctx context.Context, ref Ref) (*agent.Card, erro
 	if err != nil {
 		return nil, err
 	}
-	c := RawCard(ad, rd.Lines)
+	if ad.Detect(agent.NewScreen(rd.Lines)).State != agent.StateAsking {
+		return nil, nil
+	}
+	form := ReadForm(ad, rd, p.AgentPID)
+	c := RawCard(BindForm(ad, form), rd.Lines)
 	if c == nil {
 		return nil, nil
 	}
-	return limitCard(withForm(*c, ReadForm(ad, rd, p.AgentPID), rd.Native)), nil
+	return limitCard(withForm(*c, form, rd.Native)), nil
 }
 
 // ReadCard は画面が質問カードなら上限で切ったカードを返す。そうでなければ nil。

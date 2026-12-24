@@ -1,0 +1,45 @@
+package agent
+
+import (
+	"regexp"
+	"slices"
+)
+
+// InlineCard は omp の html フォーム（質問が同じ枠に並び、選択肢の下に Submit がある画面。Issue #242）の、開いている質問の情報。
+// この形では「その他」の行がそのまま入力欄で、別の入力欄は開かない。
+type InlineCard struct {
+	Multi    bool  // 開いている質問が複数選択
+	Selected []int // 開いている質問で、いま選ばれている・チェックされている選択肢の番号（画面に映っている分。最初から選ばれているものを含む）
+	// CustomFilled は「その他」の行に文字が入っていること。CustomChosen はそれが答えになっていること。
+	CustomFilled bool
+	CustomChosen bool
+	// Fields は Submit までの欄の数（枠の見出しの `N of M answered` の M。見出しに無ければ 1）。
+	Fields int
+	// Partial は開いている質問の選択肢の一部がスクロールで隠れていること（Selected は映っている分だけ）。
+	Partial bool
+	// Folded は閉じている質問の行（画面に映っている分だけ）。
+	Folded []FoldedQuestion
+}
+
+// FoldedQuestion は閉じている質問の行。Text は見出しの行と字下げの続き行をつないだもので、後ろに入力欄の行が混ざることがある。
+type FoldedQuestion struct {
+	Text     string
+	Answered bool
+}
+
+// FormBinder は、画面の開いている質問を会話の記録の全問と突き合わせて読めるアダプタが、Adapter に加えて実装する（omp。Issue #242）。
+type FormBinder interface {
+	// BindForm は ParseCard・ToggleKeys が form と突き合わせて読むアダプタを返す。
+	BindForm(form []FormQuestion) Adapter
+}
+
+var (
+	markedRE  = regexp.MustCompile(`(?i)[（(][^（()）]*(?:おすすめ|推奨|recommended)[^（()）]*[）)]`)
+	negatedRE = regexp.MustCompile(`(?i)非推奨|非おすすめ|ない|ません|\bnot\b`)
+)
+
+// MarkedRecommended は選択肢の文言が、かっこ書きでおすすめ（`（おすすめ）`・`（…推奨）` など）を示しているか。
+// 否定の書き方（`（非推奨）`・`(not recommended)`・`（おすすめしない）`）は数えない。
+func MarkedRecommended(label string) bool {
+	return slices.ContainsFunc(markedRE.FindAllString(label, -1), func(m string) bool { return !negatedRE.MatchString(m) })
+}

@@ -1,4 +1,5 @@
-package omp_test
+// Package screentest は omp アダプタの画面の読み取りを、testdata/screens/omp の実画面で確かめる。
+package screentest_test
 
 import (
 	"testing"
@@ -64,7 +65,7 @@ func TestScreens(t *testing.T) {
 		{File: "paste-prompt.txt", State: agent.StateUnknown},
 		{File: "paste-pending.txt", State: agent.StateIdle},
 	}
-	agenttest.CheckRows(t, agenttest.New(t, "omp"), "omp", append(rows, v19Rows...))
+	agenttest.CheckRows(t, agenttest.New(t, "omp"), "omp", append(append(rows, v19Rows...), inlineRows()...))
 }
 
 func TestKeys(t *testing.T) {

@@ -18,7 +18,7 @@ var recommendedSuffix = regexp.MustCompile(`(?i)\s*\(recommended\)\s*$`)
 func Form(qs []Question) []agent.FormQuestion {
 	out := make([]agent.FormQuestion, len(qs))
 	for i, q := range qs {
-		out[i] = agent.FormQuestion{Question: q.Question, Multi: q.Multi, AllowsCustom: true, Options: make([]agent.Option, len(q.Options))}
+		out[i] = agent.FormQuestion{Question: q.Question, Multi: q.Multi, Dropdown: q.Dropdown, AllowsCustom: true, Options: make([]agent.Option, len(q.Options))}
 		for j, label := range q.Options {
 			rec := (q.HasRecommended && j == q.Recommended) || recommendedSuffix.MatchString(label)
 			out[i].Options[j] = agent.Option{N: j + 1, Label: recommendedSuffix.ReplaceAllString(label, ""), Recommended: rec}

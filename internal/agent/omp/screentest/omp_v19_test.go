@@ -1,4 +1,4 @@
-package omp_test
+package screentest_test
 
 import (
 	"testing"

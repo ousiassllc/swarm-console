@@ -1,0 +1,27 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 120×40 で立て、偽のモデルに ask の html フォームを呼ばせて capture-pane -p -J で取った。ホスト名は devbox にした。Issue #242）
+
+                                            ████████████    
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄                                             
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀                                             
+                                               ▒▒  ██                  █                                                
+                                                   ██       v19.8.14                                                    
+
+                         Tip: No native tool_calling? Inference provider botches parsing them?                          
+                              `PI_DIALECT=glm|kimi|anthropic…` rolls it locally for them!                               
+
+ FORM:mixed                                                                                                             
+╭─ Ask · 1 of 2 answered ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ✓ Deploy?                                                                                                            │
+│    Yes   No   ✓ Other: later                                                                                         │
+│                                                                                                                      │
+│ ❯ Notes                                                                                                              │
+│   │  任意                                                                                                            │
+│                                                                                                                      │
+│   Submit                                                                                                             │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                    
+  5s   devbox   Fake   sc242/work   main  󰁑 01a2a769-ed2d ─0.0%──────󰕝─󰁨─128K─  1   1   4.6s 
+╰─                                                                                                                      

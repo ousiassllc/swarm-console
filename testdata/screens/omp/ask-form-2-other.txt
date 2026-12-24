@@ -1,0 +1,29 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 120×40 で立て、偽のモデルに ask の html フォームを呼ばせて capture-pane -p -J で取った。ホスト名は devbox にした。Issue #242）
+
+                                            ████████████    
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄                                             
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀                                             
+                                               ▒▒  ██                  █                                                
+                                                   ██       v19.8.14                                                    
+
+                         Tip: Pair up live: `/collab` shares your session through an end-to-end                         
+                          encrypted relay link — a teammate runs `/join <link>` to watch tool                           
+                                  calls stream and prompt the agent from their own omp                                  
+
+ FORM:issue                                                                                                             
+╭─ Ask · 2 of 2 answered ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ✓ main の wtest 3 件                                                                                                 │
+│    ✓ (a) この sweep で直…   (b) 別 Issue にして…   (c) 止めておく                                                    │
+│                                                                                                                      │
+│ #1287 のモーダル                                                                                                     │
+│   ◉ (d2) ガラスの意匠はそのままで、文字の下だけ不透明にする（おすすめ）                                              │
+│   ○ (d1) 不透明のままにする                                                                                          │
+│ ❯ ○ Other:  type your own                                                                                            │
+│                                                                                                                      │
+│   Submit                                                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                    
+  4s   devbox   Fake   sc242/work   main  󰁑 01a2a76b-69d2 ─0.0%──────󰕝─󰁨─128K─  1   1   4.3s 
+╰─                                                                                                                      

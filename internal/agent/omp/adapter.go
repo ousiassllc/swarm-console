@@ -46,6 +46,8 @@ type adapter struct {
 	sessionsDir string
 	now         func() time.Time // 空なら time.Now（テストだけが替える）
 	subs        subagents.Reader // サブエージェントの記録の読み取り結果の使い回し（Issue #220）
+	// form は html フォームのカードを突き合わせる会話の記録の全問（BindForm で作った写しだけが持つ）。
+	form []agent.FormQuestion
 }
 
 func init() {
