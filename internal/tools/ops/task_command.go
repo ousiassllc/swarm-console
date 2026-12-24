@@ -33,14 +33,14 @@ func rejectMergeOnly(a *taskArgs) error {
 	return nil
 }
 
-// buildIssues は sweep・fix・investigate の command・task を組む。
+// buildIssues は sweep・fix・investigate の command・task を組む（issues の省略は調査系・refine-sweep（Issue #202）と taskskill.CommentOnlyNote）。
 // command は slash（/<skill>。plugin_dir があれば /<name>:<skill>）に Issue 番号・comment の先頭のフラグ・--base <base> を並べたもの。
-// refine-sweep はリポジトリ全体なので issues は省略できる（付けてもよい。Issue #202）。
 func (e *env) buildIssues(a *taskArgs, en *queue.Entry, slash string) error {
 	if err := rejectMergeOnly(a); err != nil {
 		return err
 	}
-	if len(a.Issues) > maxTaskIssues || (len(a.Issues) == 0 && en.Profile != taskskill.ProfileInvestigate && en.Skill != taskskill.RefineSweep) {
+	note := taskskill.CommentOnlyNote(en.Skill, a.Issues, deref(a.Comment))
+	if len(a.Issues) > maxTaskIssues || (len(a.Issues) == 0 && note == "" && en.Profile != taskskill.ProfileInvestigate && en.Skill != taskskill.RefineSweep) {
 		return toolkit.InvalidArg("issues")
 	}
 	seen := map[int]bool{}
@@ -68,7 +68,7 @@ func (e *env) buildIssues(a *taskArgs, en *queue.Entry, slash string) error {
 	if en.Base != "" {
 		en.Task += "（ベース " + en.Base + "）"
 	}
-	en.Task += "。"
+	en.Task += "。" + note
 	return nil
 }
 

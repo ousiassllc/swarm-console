@@ -288,3 +288,4 @@ erDiagram
 | 1.41 | 2026-12-15 | §11 通知先のマスター（er-runtime.md）：`secret` の列（署名の鍵。書き込み専用）、`user_version` 2 | Issue #197 |
 | 1.42 | 2026-12-15 | §6 `profiles.toml`（er-config.md）：組み込みの `merge-sweep`（ベースへのマージを許さない条件。`omit_common` なし・必須ではない）。§10 `queue.json`（er-runtime.md）：`prs`・`profile`・重複の鍵に `merge-sweep` | Issue #216 |
 | 1.43 | 2026-12-17 | §6 `profiles.toml`（er-config.md）：組み込みの `pr-flow`（マージ禁止のまま）・`pr-flow-merge`（共通のマージ禁止の 1 行だけ `omit_common` で外し、通常マージだけを許す）。§10（er-runtime.md）：重複の鍵に `pr-flow` の `pr` | Issue #224 |
+| 1.44 | 2026-12-24 | §10 `queue.json`（er-runtime.md）：`issues` の無い `bug-fix-wt` の重複の鍵は `comment:<sha256 hex>` | Issue #240 |

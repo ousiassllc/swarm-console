@@ -142,7 +142,7 @@ erDiagram
         string repo "owner/name"
         string base "任意"
         string skill "issue-sweep など"
-        array issues "merge-closeout 以外"
+        array issues "merge-closeout 以外。bug-fix-wt は comment があれば省略できる"
         int pr "merge-closeout のとき"
         array prs "pr-batch・merge-sweep のとき。PR 番号（1〜20 個）。重複の鍵に入る（順序なし）"
         string head "40 桁の小文字 hex。merge-closeout のとき"
@@ -252,7 +252,7 @@ erDiagram
 | `dedicated_panes`（Issue #234 の追加。省略可。無い `queue.json` はそのまま読める） | 専用のペイン（`pane_reserve`。利用者が手で使うペイン）。`session`・`pos` の組を、変えた順に持つ。専用のペインは空きペインに選ばず、自動クローズの対象にもしない（対象だったものは次の観測で外す）。`dispatch`・`send_text` など位置を指定する操作には効かない |
 | `front`・並び | `entries` の並びが流れる順。`front: true` の依頼は、`waiting` のうち先頭へ入れた依頼（`front: true`）の後ろ・それ以外の `waiting` の前に入る（先頭へ入れた順）。`queue_move_front` は `waiting` の先頭（先頭へ入れた依頼よりも前）へ移し、`front` を立てる。`position` は `starting` を先に、そのあとに `waiting` を `entries` の順に数える（FR-DIS-24） |
 | `failed` の保持 | `failed_at` から 7 日（`clock` の時刻）。過ぎたものは一覧・重複判定・取得のたびに消し、そのあと書き出す |
-| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`（`merge-closeout`・`pr-flow`）、なければ `prs`（`pr-batch`・`merge-sweep`）を昇順に並べたもの、なければ `issues` を昇順に並べたもの）。`comment`・`title`・`base`・`head`・`plugin_dir`・`front` は見ない |
+| 重複の鍵 | `repo`（大文字小文字を区別しない）＋`skill`＋（`pr` があれば `pr`（`merge-closeout`・`pr-flow`）、なければ `prs`（`pr-batch`・`merge-sweep`）を昇順に並べたもの、`issues` の無い `bug-fix-wt` は `comment:<sha256 hex>`（`comment` の各行の前後の空白を落として空行を捨て、改行でつないだものの SHA-256。Issue #240）、なければ `issues` を昇順に並べたもの）。`title`・`base`・`head`・`plugin_dir`・`front` は見ない。`comment` は `issues` の無い `bug-fix-wt` のほかは見ない |
 | 予約の持ち方 | 予約中のペイン ID の集合はメモリに持ち、`starting` の件の `pane` から起動時に作り直す。`dispatch`（ペイン指定）が使う間の予約も同じ集合に入るが、ファイルには書かない。`starting` のまま残った件は、起動時に 1 度だけ整理する（次の行。FR-DIS-18） |
 | 再起動時の `starting` | `sending_at` が無い（予約しただけ）→ `waiting` に戻す。あって、そのペインが `working`・`asking`・`stalled` → 受理済み（`entries` から外し `active` に鍵を持つ）。それ以外（`idle`・`shell`・`unknown`・ペインなし。貼ったか確かめられない）→ `failed`（`reason: interrupted`）。再送はしない（二重送信を避ける） |
 | 再送 | `accepted: false` のとき `resends` を 1 にして書いてからペインを閉じ、`shell` から再送する。`resends` が 1 のときは閉じも再送もせず `failed`（`not_accepted`）。`sending_at` は送り始めるたびに書き直す（書けなければ送らず `waiting` に戻す） |
