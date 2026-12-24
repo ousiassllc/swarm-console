@@ -3,6 +3,7 @@ package taskexttests_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -11,6 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
+	"github.com/ousiassllc/swarm-console/internal/tools"
 )
 
 // Issue #240: skill=bug-fix-wt は、issues が無くても comment に直す内容があれば受け付ける。
@@ -121,8 +123,38 @@ func TestBugFixDuplicateKeyUsesComment(t *testing.T) {
 	e := newEnv(t, allWorking)
 	// issues のある bug-fix-wt と、issues の無い refine-sweep の鍵は comment を見ない。
 	for _, args := range []string{`"skill":"bug-fix-wt","issues":[5]`, `"skill":"refine-sweep"`} {
-		e.must(t, "dispatch_task", e.task(args+`,"comment":"A"`))
+		m := e.must(t, "dispatch_task", e.task(args+`,"comment":"A"`))
+		if task := e.get(t, m["queue_id"].(string))["task"].(string); strings.Contains(task, "対象の Issue は無い") {
+			t.Errorf("%s: task = %q", args, task)
+		}
 		_, err := e.call(t, "dispatch_task", e.task(args+`,"comment":"B"`))
 		wantErr(t, err, apperr.DuplicateRequest)
+	}
+}
+
+// queue.json を読み直して（再起動）も、作業中（active）・待ち中の comment の鍵は変わらない。
+func TestBugFixDuplicateKeySurvivesRestart(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
+	active := e.must(t, "dispatch_task", e.task(bugArgs("作業中の不具合")))
+	waiting := e.must(t, "dispatch_task", e.task(bugArgs("待ち中の不具合")))
+	if active["state"] != "working" || waiting["state"] != "waiting" {
+		t.Fatalf("active = %v, waiting = %v", active, waiting)
+	}
+	var err error
+	if e.Queue, err = queue.New(queue.Options{Path: e.QueuePath, Clock: e.Clock, Panes: e.reg}); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.Queue = e.Queue
+	if e.Tools, err = tools.New(e.Deps); err != nil {
+		t.Fatal(err)
+	}
+	for comment, id := range map[string]any{"作業中の不具合": active["queue_id"], "待ち中の不具合": waiting["queue_id"]} {
+		_, err := e.call(t, "dispatch_task", e.task(bugArgs(comment)))
+		if d := wantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != id {
+			t.Errorf("%s: details = %v", comment, d)
+		}
+	}
+	if m := e.must(t, "dispatch_task", e.task(bugArgs("別の不具合"))); m["state"] != "waiting" {
+		t.Errorf("別の comment = %v", m)
 	}
 }
