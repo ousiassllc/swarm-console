@@ -3,7 +3,12 @@
 // pr-merge・merge-chain などここに無い名前は受け付けない。
 package taskskill
 
-import "github.com/ousiassllc/swarm-console/internal/config"
+import (
+	"strings"
+
+	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/queue/requestkey"
+)
 
 // 組み込みの profile 名。merge・pr-batch・merge-sweep は profiles.default.toml の組み込みの定義（config）。
 const (
@@ -12,18 +17,19 @@ const (
 	ProfileInvestigate = "investigate"
 )
 
-// MergeCloseout・PRBatch・MergeSweep・RefineSweep・PRFlow は skill ごとに command・引数の形が違うもの。
+// MergeCloseout・PRBatch・MergeSweep・RefineSweep・PRFlow・BugFixWT は skill ごとに command・引数の形が違うもの。
 const (
 	PRFlow        = "pr-flow"
 	MergeCloseout = "merge-closeout"
 	PRBatch       = "pr-batch"
 	MergeSweep    = "merge-sweep"
 	RefineSweep   = "refine-sweep"
+	BugFixWT      = requestkey.BugFixWT
 )
 
 var table = []struct{ skill, profile string }{
 	{"issue-sweep", ProfileSweep}, {RefineSweep, ProfileSweep},
-	{"bug-fix-wt", ProfileFix},
+	{BugFixWT, ProfileFix},
 	{MergeCloseout, config.MergeProfile}, {PRBatch, config.PRBatchProfile}, {MergeSweep, config.MergeSweepProfile},
 	{PRFlow, config.PRFlowProfile}, // --merge が付いた依頼は profile だけ pr-flow-merge に変わる（task_command.go の buildPRFlow）
 	{"code-review", ProfileInvestigate}, {"code-review-en", ProfileInvestigate}, {"code-review-git", ProfileInvestigate}, {"code-review-git-en", ProfileInvestigate},
@@ -50,4 +56,13 @@ func Profile(skill string) (profile string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// CommentOnlyNote は、issues が無く comment に直す内容がある bug-fix-wt（Issue #240）のとき、task の後ろに足す文を返す。ほかは ""。
+// comment 本文は command に入れず、条件（extra_rules）で渡す。引数なしの bug-fix-wt スキルはユーザーへのヒアリングを始めるので、直す内容の場所を書く。
+func CommentOnlyNote(skill string, issues []int, comment string) string {
+	if skill != BugFixWT || len(issues) > 0 || strings.TrimSpace(comment) == "" {
+		return ""
+	}
+	return "対象の Issue は無い。直す内容は、下の「条件」の末尾に書いてある。それをバグ報告として扱い、症状のヒアリングから始めない。"
 }

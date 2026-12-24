@@ -193,7 +193,11 @@ func newSender(r *rig) *sender { return &sender{rig: r, got: make(chan sentCall,
 
 func (s *sender) send(_ context.Context, c queue.Claim) (bool, error) {
 	s.rig.Reg.set(s.rig.Clk.Now(), map[string]agent.State{c.Ref.Pos: agent.StateWorking})
-	s.got <- sentCall{Issue: c.Entry.Issues[0], Pos: c.Ref.Pos, PaneState: c.PaneState}
+	call := sentCall{Pos: c.Ref.Pos, PaneState: c.PaneState}
+	if len(c.Entry.Issues) > 0 {
+		call.Issue = c.Entry.Issues[0]
+	}
+	s.got <- call
 	return true, nil
 }
 

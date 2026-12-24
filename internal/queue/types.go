@@ -97,8 +97,10 @@ type Entry struct {
 	Front bool `json:"front,omitempty"`
 }
 
-// Key は重複判定の鍵。repo + skill + （pr があれば pr、prs があれば prs、なければ issues を順序なしで正規化）。comment・title は見ない。
-func (e *Entry) Key() string { return requestkey.Of(e.Repo, e.Skill, e.Issues, e.PR, e.PRs) }
+// Key は重複判定の鍵。repo + skill + （pr があれば pr、prs があれば prs、なければ issues を順序なしで正規化）。title は見ない。comment は issues の無い bug-fix-wt だけが見る。
+func (e *Entry) Key() string {
+	return requestkey.Of(e.Repo, e.Skill, e.Issues, e.PR, e.PRs, e.Comment)
+}
 
 func (e *Entry) clone() Entry {
 	c := *e

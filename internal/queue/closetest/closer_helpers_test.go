@@ -127,6 +127,14 @@ func newCloseRigHold(t *testing.T, hold time.Duration) *closeRig { return newClo
 // newCloseRigFor は通知先 ID（Entry.NotifyID。Issue #195）が notifyID の依頼を受理した closeRig。
 func newCloseRigFor(t *testing.T, hold time.Duration, notifyID string) *closeRig {
 	t.Helper()
+	e := entry("issue-sweep", 172)
+	e.NotifyID = notifyID
+	return newCloseRigEntry(t, hold, e)
+}
+
+// newCloseRigEntry は依頼 e を受理した closeRig。
+func newCloseRigEntry(t *testing.T, hold time.Duration, e queue.Entry) *closeRig {
+	t.Helper()
 	r := newRigHold(t, map[string]agent.State{closePane: agent.StateShell}, hold)
 	r.Reg.editSnap(func(s *pane.Snapshot) { s.ServerStart = "srv-1" })
 	g := &closeRig{rig: r, dir: filepath.Join(t.TempDir(), "reports"), probe: panetest.NewProbeAdapter("omp"), notes: &fakeNotes{note: &notes.Note{Repo: "o/r", Items: []string{"#172"}, Log: []notes.LogEntry{}}}}
@@ -136,8 +144,7 @@ func newCloseRigFor(t *testing.T, hold time.Duration, notifyID string) *closeRig
 	g.cl = &fakeClose{rig: r}
 	g.arch = &fakeArchiver{inner: archive.FileArchiver{ReportDir: g.dir}}
 	g.closer = g.newCloser(nil)
-	g.entry = entry("issue-sweep", 172)
-	g.entry.NotifyID = notifyID
+	g.entry = e
 	g.accept(t)
 	return g
 }
