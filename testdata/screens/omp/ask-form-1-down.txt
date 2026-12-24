@@ -1,0 +1,29 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 120×40 で立て、偽のモデルに ask の html フォームを呼ばせて capture-pane -p -J で取った。ホスト名は devbox にした。Issue #242）
+
+                                            ████████████    
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄                                             
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀                                             
+                                               ▒▒  ██                  █                                                
+                                                   ██       v19.8.14                                                    
+
+                        Tip: Bulk data to classify or triage? Say `jevify` in your message — the                        
+                         eval kernel's `judge()` processes the batch and you read only what it                          
+                                           flags — watch it glow as you type                                            
+
+ FORM:issue                                                                                                             
+╭─ Ask · 2 of 2 answered ──────────────────────────────────────────────────────────────────────────────────────────────╮
+│ main の wtest 3 件                                                                                                   │
+│   ◉ (a) この sweep で直す（…おすすめ）                                                                               │
+│ ❯ ○ (b) 別 Issue にして、この sweep はフックの扱いを別途決める                                                       │
+│   ○ (c) 止めておく                                                                                                   │
+│   ○ Other: type your own                                                                                             │
+│                                                                                                                      │
+│ ✓ #1287 のモーダル                                                                                                   │
+│    ✓ (d2) ガラスの意匠は…   (d1) 不透明のままに…                                                                     │
+│                                                                                                                      │
+│   Submit                                                                                                             │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                    
+  3s   devbox   Fake   sc242/work   main  󰁑 01a2a769-4f92 ─0.0%──────󰕝─󰁨─128K─  1   1   2.6s 
+╰─                                                                                                                      

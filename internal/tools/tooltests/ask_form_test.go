@@ -36,6 +36,32 @@ func TestAskCardReturnsFormQuestions(t *testing.T) {
 	}
 }
 
+// Issue #242: omp の html フォームのカードは、multi・selected と、questions の answered（分かる質問だけ）を返す。
+func TestAskCardReturnsInlineFormState(t *testing.T) {
+	f := toolstest.New(t)
+	yes, no := true, false
+	opts := []agent.Option{{N: 1, Label: "A"}}
+	f.Registry.Cards = map[string]*agent.Card{"%2": {
+		Question: "q1", Cursor: 1, Current: 1, Options: opts, Inline: &agent.InlineCard{Multi: true, Selected: []int{1}},
+		Form: []agent.FormQuestion{
+			{Question: "q1", Multi: true, Options: opts, Answered: &yes},
+			{Question: "q2", Options: opts, Answered: &no},
+			{Question: "q3", Options: opts},
+		},
+	}}
+	text, err := call(t, f, "ask_card", `{"pane":"T2"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"asking":true,"question":"q1","options":[{"n":1,"label":"A"}],"cursor":1,"allows_custom":false,` +
+		`"questions":[{"n":1,"question":"q1","options":[{"n":1,"label":"A"}],"multi":true,"allows_custom":false,"answered":true},` +
+		`{"n":2,"question":"q2","options":[{"n":1,"label":"A"}],"allows_custom":false,"answered":false},` +
+		`{"n":3,"question":"q3","options":[{"n":1,"label":"A"}],"allows_custom":false}],"current":1,"multi":true,"selected":[1]}`
+	if text != want {
+		t.Errorf("ask_card = %s\nwant %s", text, want)
+	}
+}
+
 // answers は先頭の質問から順にペインへ渡り、結果の answers に質問ごとの選択（「その他」は custom だけで本文を返さない）が載る。
 func TestAskPickAnswers(t *testing.T) {
 	f := toolstest.New(t)

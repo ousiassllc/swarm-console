@@ -41,6 +41,7 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if err != nil {
 		return pane.PickResult{}, err
 	}
+	ad = pane.BindForm(ad, pane.ReadForm(ad, pane.Reading{}, p.AgentPID))
 	card, rd, err := o.readCardFresh(ctx, p.ID, ad)
 	if err != nil {
 		return pane.PickResult{}, err
@@ -66,6 +67,12 @@ func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkInline(card, a.Text != ""); err != nil {
+		return nil, err
+	}
+	if card.Inline != nil && card.Inline.Multi {
+		return o.answerInlineMulti(ctx, id, ad, card, a, picked)
+	}
 	if err := o.reachCursor(ctx, id, ad, card, target, a.Text != ""); err != nil {
 		return nil, err
 	}
@@ -75,7 +82,7 @@ func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, 
 		}
 		return picked, o.sendKeys(ctx, id, "Enter")
 	}
-	return nil, o.submitCustom(ctx, id, ad, a.Text, card.Question)
+	return nil, o.submitCustom(ctx, id, ad, a.Text, card)
 }
 
 // checkOption は複数選択の質問（agent.Toggler）で、カーソルがある n 番にチェックを付ける（Space）。付いたのを画面で確かめる。
@@ -232,10 +239,11 @@ func (o *Operator) reachCursor(ctx context.Context, id string, ad agent.Adapter,
 	return apperr.New(apperr.CursorMismatch, "target", target)
 }
 
-// submitCustom は「その他」を選んだ状態で text を貼り付けて Enter を送る。
+// submitCustom は、カード card の「その他」を選んだ状態で text を貼り付けて Enter を送る。
 // Enter のあとも質問のままでカードが読めない（自由入力欄が別に開いた）ときは、もう 1 度だけ貼り付けて Enter を送る。
 // カーソルが Submit の行に移った（omp v19。入力はその行に入っている）、または別の質問が開いたときは、入力欄は開いていない。
-func (o *Operator) submitCustom(ctx context.Context, id string, ad agent.Adapter, text, question string) error {
+// html フォーム（card.Inline）は入力欄が別に開かないので、貼り直さない（次の欄がカードとして読めなくても、そこへは貼らない）。
+func (o *Operator) submitCustom(ctx context.Context, id string, ad agent.Adapter, text string, card agent.Card) error {
 	enter := func() error {
 		if err := o.deps.Tmux.Paste(ctx, id, text); err != nil {
 			return pane.TmuxError(err)
@@ -257,8 +265,8 @@ func (o *Operator) submitCustom(ctx context.Context, id string, ad agent.Adapter
 			return true
 		}
 		c, ok := ad.ParseCard(screen)
-		inputOpen = !ok
-		return inputOpen || c.Question != question
+		inputOpen = !ok && card.Inline == nil
+		return !ok || c.Question != card.Question
 	}); err != nil {
 		return err
 	}

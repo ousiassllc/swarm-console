@@ -84,6 +84,9 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 	if text != "" && !card.AllowsCustom {
 		return nil, apperr.New(apperr.CustomNotAllowed)
 	}
+	if err := checkInline(card, text != ""); err != nil {
+		return nil, err
+	}
 	picks := make([]agent.Option, len(ns))
 	want := make([]bool, len(card.Options))
 	for i, n := range ns {
@@ -117,6 +120,10 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 		if err := o.reachCursor(ctx, id, ad, *cur, i+1, false); err != nil {
 			return nil, err
 		}
+		// html フォームは、カーソルを動かすとスクロールして選択肢が隠れることがある。確かめられない Space は送らない。
+		if _, ok := checkedNow(ctx); !ok && card.Inline != nil {
+			return nil, apperr.New(apperr.CursorMismatch, "target", i+1, "reason", "clipped")
+		}
 		if err := o.sendKeys(ctx, id, "Space"); err != nil {
 			return nil, err
 		}
@@ -144,5 +151,5 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 	if err := o.reachCursor(ctx, id, ad, *cur, len(cur.Options)+1, true); err != nil {
 		return nil, err
 	}
-	return picks, o.submitCustom(ctx, id, ad, text, cur.Question)
+	return picks, o.submitCustom(ctx, id, ad, text, *cur)
 }

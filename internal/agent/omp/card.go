@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
+	"github.com/ousiassllc/swarm-console/internal/agent/omp/htmlform"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 )
 
@@ -17,7 +18,7 @@ var (
 	// 自由入力の行。v18 は `Other (type your own)`、v19 は `Other: type your own`（カーソルがあると `Other:  type your own`、
 	// 入力したあとは `Other: <入力した文>`）。
 	customRE      = regexp.MustCompile(`^Other(?: \(type your own\)|:.*)$`)
-	recommendedRE = regexp.MustCompile(`(?i)\s*\(recommended\)\s*$`)
+	recommendedRE = htmlform.RecommendedRE
 	submitFocused = string(cursorGlyph) + " Submit" // カーソルがある Submit の行の中身
 )
 
@@ -35,6 +36,7 @@ type rawOption struct {
 }
 
 // ParseCard は質問カード（`╭─ Ask`）から質問・選択肢・カーソルを読む。
+// html フォーム（`◉`/`○`・`☑`/`☐`）は htmlform で読む（Issue #242）。以下はそれより前の形。
 // 「Other (type your own)」「Other: …」は Options に入れず AllowsCustom にする（カーソルがそこなら Cursor=len(Options)+1）。
 // 自由入力中（`Custom answer`）の枠・選択肢がたたまれた Submit の画面は選ぶ対象がないので ok=false。
 //
@@ -46,6 +48,9 @@ func (a *adapter) ParseCard(s agent.Screen) (agent.Card, bool) {
 	span, ok := a.liveCard(lines)
 	if !ok || strings.Contains(lines[span.top], "Custom answer") {
 		return agent.Card{}, false
+	}
+	if c, ok, isForm := htmlform.Card(lines[span.top], lines[span.top+1:span.bottom], a.form); isForm {
+		return c, ok
 	}
 	region := lines[span.top+1 : span.bottom]
 	sectioned := slices.ContainsFunc(region, func(l string) bool { return strings.HasPrefix(l, "├") })
@@ -85,13 +90,13 @@ func (a *adapter) ParseCard(s agent.Screen) (agent.Card, bool) {
 		case tabRE.MatchString(t):
 		case len(opts) > 0:
 			if prevOpt { // 長い選択肢の折り返し
-				opts[len(opts)-1].label = joinWrapped(opts[len(opts)-1].label, t)
+				opts[len(opts)-1].label = htmlform.JoinWrapped(opts[len(opts)-1].label, t)
 			}
 		default:
 			para = append(para, t)
 		}
 	}
-	c := agent.Card{Question: joinWrapped(head...)}
+	c := agent.Card{Question: htmlform.JoinWrapped(head...)}
 	for _, o := range opts {
 		label := recommendedRE.ReplaceAllString(o.label, "")
 		if customRE.MatchString(label) {
@@ -123,22 +128,6 @@ func (a *adapter) ToggleKeys(s agent.Screen, n int) []agent.Key {
 	return []agent.Key{{Name: "Space"}}
 }
 
-// joinWrapped は折り返された行をつなぐ。折り返しの境目の両側が ASCII のときだけ空白を入れる（日本語は空白なしでつながる）。
-func joinWrapped(parts ...string) string {
-	var b strings.Builder
-	for _, p := range parts {
-		if b.Len() > 0 {
-			last, _ := utf8.DecodeLastRuneInString(b.String())
-			first, _ := utf8.DecodeRuneInString(p)
-			if last < utf8.RuneSelf && first < utf8.RuneSelf {
-				b.WriteByte(' ')
-			}
-		}
-		b.WriteString(p)
-	}
-	return b.String()
-}
-
 // SubmitFocused は質問カードのカーソルが Submit の行にあるか（agent.Submitter）。
 // v19 は選択肢を選ぶ Enter のあとにカーソルが Submit へ移り、もう 1 回 Enter を送るまで回答は確定しない。
 func (a *adapter) SubmitFocused(s agent.Screen) bool {
@@ -152,7 +141,7 @@ func (a *adapter) SubmitFocused(s agent.Screen) bool {
 			return true
 		}
 	}
-	return false
+	return htmlform.SubmitFocused(lines[span.top+1 : span.bottom])
 }
 
 // PickKeys は n 番へカーソルを動かす Up/Down を差分だけ返す（Enter は含めない）。
