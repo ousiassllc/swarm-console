@@ -224,7 +224,7 @@ erDiagram
   "entries": [
     {"queue_id": "q_0123456789abcdef0123456789abcdef", "queued_at": "2026-11-29T10:00:00Z", "state": "waiting",
      "session": "0", "repo": "ousiassllc/swarm-console", "skill": "issue-sweep", "issues": [172], "title": "swarm-console issue-sweep #172",
-     "agent": "omp", "cwd": "/mnt/nvme/ousiassllc/swarm-console", "model": "anthropic/claude-sonnet-5-5", "thinking": "high",
+     "agent": "omp", "cwd": "/mnt/nvme/ousiassllc/swarm-console",
      "profile": "sweep", "command": "/issue-sweep #172 --base main", "task": "ousiassllc/swarm-console の #172 を issue-sweep で扱う（ベース main）。",
      "note": {"repo": "ousiassllc/swarm-console", "items": ["#172"]}}
   ],

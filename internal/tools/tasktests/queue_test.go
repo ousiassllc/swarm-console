@@ -48,7 +48,7 @@ func TestListOmitsCommentAndGetHasIt(t *testing.T) {
 		t.Errorf("merge の項目 = %v", list[1])
 	}
 	g := e.get(t, a["queue_id"].(string))
-	if g["comment"] != comment || g["state"] != "waiting" || g["base"] != "main" || g["cwd"] != e.cwd || g["agent"] != "omp" || g["task"] == "" || g["model"] != "anthropic/claude-sonnet-5-5" {
+	if g["comment"] != comment || g["state"] != "waiting" || g["base"] != "main" || g["cwd"] != e.cwd || g["agent"] != "omp" || g["task"] == "" || g["model"] != nil || g["thinking"] != nil {
 		t.Errorf("queue_get = %v", g)
 	}
 	// 見つからない・形が違う。
