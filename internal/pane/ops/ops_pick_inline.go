@@ -49,13 +49,11 @@ func checkInlineForm(card agent.Card, form []agent.FormQuestion, answers []pane.
 
 // answerInlineMulti は html フォームの複数選択の n・text を、全部の選択肢のチェックを画面で確かめる answerChecks で答える。
 // カーソルを動かすとスクロールして選択肢が隠れることがあり、その画面では 1 つ分のチェック（checkOption）が確かめられないため。
-// n は最初から付いているチェックを残して n 番を足す。「その他」だけの答え（text）は、チェックを全部外してから入れる。
+// n は ns: [n] と同じで、最初から付いているチェックは外す（呼ぶ側が指定していない選択肢を答えに混ぜない）。「その他」だけの答え（text）は、チェックを全部外してから入れる。
 func (o *Operator) answerInlineMulti(ctx context.Context, id string, ad agent.Adapter, card agent.Card, a pane.PickAnswer, picked *agent.Option) (*agent.Option, error) {
 	var ns []int
 	if a.Text == "" {
-		ns = append(slices.Clone(card.Inline.Selected), a.N)
-		slices.Sort(ns)
-		ns = slices.Compact(ns)
+		ns = []int{a.N}
 	}
 	if _, err := o.answerChecks(ctx, id, ad, card, ns, a.Text); err != nil {
 		return nil, err

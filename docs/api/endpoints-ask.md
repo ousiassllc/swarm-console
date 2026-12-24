@@ -133,7 +133,7 @@ omp の html フォーム（Issue #242）には、次の規則が加わる。
 - `answers` は、画面の欄の数（`N of M answered` の M）が、記録から読めた質問の数と違うと、何も送らずに `cursor_mismatch`（`details.reason: unsupported_field`）。文字の入力欄・`select` を含むフォームは答えきれない（`n`・`text` で選択肢の質問に答えることはできるが、入力欄から先は人が操作する）。
 - `answers` は、開いている質問を記録の質問と突き合わせられない画面（`disabled` の選択肢がある、質問文も選択肢も同じ質問が複数ある、など）では `cursor_mismatch`（`details.reason: question_mismatch`）。`n`・`text` は画面の番号で答えられる。
 - 次のときも、何も送らずに `cursor_mismatch`。`not_focused`（どの選択肢にもカーソルが無い。Esc で入力欄へ移った）・`custom_filled`（「その他」の行に文字があるのに `text` を渡した。複数選択では、その文章がチェックされていて `text` を渡さないときも）・`clipped`（複数選択の選択肢が画面に収まりきらず、チェックが全部は見えない）。
-- 複数選択に `n` を渡すと、最初から付いているチェックは残り、`n` 番が足される。ちょうどの組み合わせにするには `ns`。`text` だけを渡すと、付いているチェックを全部外してから「その他」に入れる。
+- 複数選択の `n` は `ns: [n]` と同じで、最初から付いているチェックは外して `n` 番だけにする。`text` だけを渡すと、付いているチェックを全部外してから「その他」に入れる。
 - `text` の改行は、omp には CR（`\r`）で渡る。
 
 omp が tern の画面（TSP）のペインでは、カーソルが画面に映らないので、カーソルは最初の位置（`recommended`、無ければ 1 番）にあるとして Up/Down の差分・（複数選択なら Space）・Enter を送り、500 ms たっても質問のままなら Submit の Enter を送って、回答が記録されて質問でなくなったら閉じたと見る。**質問が 2 つ以上のフォーム**に `n` だけで答えるのは `cursor_mismatch`（`details.reason: native_form`、`details.questions`）、**`text`（その他への自由入力）**は `custom_not_allowed`（`details.reason: native`）で、キーを送らずに断る（[P-113](../architecture/decisions.md)）。質問が複数のフォームは `answers` でまとめて答える。会話の記録から読んだ全問について、質問ごとに最初の位置（`recommended`、無ければ 1 番）からの Up/Down の差分・（複数選択なら Space）・Enter を送り（質問のあと 500 ms 待つ）、最後に質問のままなら Submit の Enter を 1 回送る。`answers` に `text` を含むとき、`recommended` を持つ複数選択の質問（最初からチェックが付いているか画面から読めない。`details.reason: native_multi_recommended`）、全問を読めないときは、キーを送らずに断る（P-134）。

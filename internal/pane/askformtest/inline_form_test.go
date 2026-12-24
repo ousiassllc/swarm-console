@@ -212,8 +212,24 @@ func toppingsScreen(t *testing.T, cursor int, checked [3]bool, typed string) str
 	return strings.Join(lines, "\n")
 }
 
-// 複数選択に「その他」の文章だけを渡すと、最初から付いているチェックを外してから入れる。
-func TestInlineMultiTextOnlyUnchecksPreselected(t *testing.T) {
+// 複数選択に n か「その他」の文章だけを渡すと、最初から付いているチェックを外し、指定した答えだけにする。
+func TestInlineMultiUnchecksPreselected(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		n       int
+		text    string
+		checked [3]bool
+	}{
+		{name: "n", n: 2, checked: [3]bool{false, true, false}},
+		{name: "text", text: "具はおまかせ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { inlineMultiPick(t, tc.n, tc.text, tc.checked) })
+	}
+}
+
+// inlineMultiPick は Cheese が最初からチェック済みの複数選択に n か text で答え、確定時のチェックが want になるのを確かめる。
+func inlineMultiPick(t *testing.T, n int, text string, want [3]bool) {
+	t.Helper()
 	cursor, checked, typed, enters := 1, [3]bool{true, false, false}, "", 0
 	f, ref := inlineFixture(t, askForm(t, fieldset("Pick toppings", "checkbox", "*Cheese", "Ham", "Olives"), fieldset("Pick a size", "radio", "Small", "*Large")),
 		toppingsScreen(t, cursor, checked, typed))
@@ -225,6 +241,8 @@ func TestInlineMultiTextOnlyUnchecksPreselected(t *testing.T) {
 			switch {
 			case k == "Down":
 				cursor = min(cursor+1, 4)
+			case k == "Up":
+				cursor = max(cursor-1, 1)
 			case k == "Space" && cursor <= 3:
 				checked[cursor-1] = !checked[cursor-1]
 			case k == "Enter":
@@ -238,12 +256,12 @@ func TestInlineMultiTextOnlyUnchecksPreselected(t *testing.T) {
 		f.env.Tmux.SetScreen("%0", screenOf(t, "idle-after-ask-v19.txt"))
 	})
 	res, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
-		return f.op.PickAsk(context.Background(), ref, 0, "具はおまかせ")
+		return f.op.PickAsk(context.Background(), ref, n, text)
 	})
 	if err != nil {
 		t.Fatalf("err = %v ops=%v", err, opStrings(f))
 	}
-	if !res.OK || checked != [3]bool{} || typed != "具はおまかせ" {
+	if !res.OK || checked != want || typed != text {
 		t.Errorf("res = %+v checked = %v typed = %q ops=%v", res, checked, typed, opStrings(f))
 	}
 }
@@ -251,10 +269,10 @@ func TestInlineMultiTextOnlyUnchecksPreselected(t *testing.T) {
 // 複数選択の n は、カーソルを動かした先で選択肢が隠れてチェックが確かめられなくなったら、Enter を送らずに止める。
 func TestInlineMultiStopsWhenOptionsScrollAway(t *testing.T) {
 	f, ref := inlineFixture(t, askForm(t, fieldset("Pick toppings", "checkbox", "*Cheese", "Ham", "Olives"), fieldset("Pick a size", "radio", "Small", "*Large")),
-		toppingsScreen(t, 1, [3]bool{true}, ""))
+		toppingsScreen(t, 1, [3]bool{}, ""))
 	// Down のあとは、上の選択肢がスクロールで隠れた画面になる。
 	scrolled := []string{"╭─ Ask · 2 of 2 answered ───╮", "│ ❯ ☐ Ham              █ │", "│   ☐ Olives           █ │", "│   ☐ Other: type your own │ │", "╰───────────────╯"}
-	lines := strings.Split(toppingsScreen(t, 2, [3]bool{true}, ""), "\n")
+	lines := strings.Split(toppingsScreen(t, 2, [3]bool{}, ""), "\n")
 	top := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "╭─ Ask") })
 	bottom := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "╰──") })
 	clipped := strings.Join(slices.Concat(lines[:top], scrolled, lines[bottom+1:]), "\n")
