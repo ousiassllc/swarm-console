@@ -97,6 +97,18 @@ func TestInlineAskCard(t *testing.T) {
 	}
 }
 
+// 質問が 1 つの html フォームは、これまでの 1 問のカードと同じく questions・current を付けない。
+func TestInlineAskCardSingleQuestion(t *testing.T) {
+	f, ref := inlineFixture(t, askForm(t, fieldset("Which fruit do you like?", "radio", "*Apple", "Banana")), screenOf(t, "ask-form-single.txt"))
+	c, err := f.reg.Card(context.Background(), ref)
+	if err != nil || c == nil {
+		t.Fatalf("card = %+v err = %v", c, err)
+	}
+	if c.Current != 0 || c.Form != nil || c.Cursor != 1 || len(c.Options) != 2 || !c.Options[0].Recommended {
+		t.Errorf("card = %+v", c)
+	}
+}
+
 // 1 問目を Down・Enter、2 問目が開いたら「その他」へ Down・Down して貼り付けて Enter、Submit の行で Enter を 1 回。
 func TestInlinePickAnswersSubmits(t *testing.T) {
 	f, ref := inlineFixture(t, wtestForm(t), screenOf(t, "ask-form-1.txt"))

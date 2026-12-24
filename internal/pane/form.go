@@ -70,6 +70,7 @@ func markForm(c agent.Card, form []agent.FormQuestion) []agent.FormQuestion {
 // 番号は画面のカードの質問文で決める。tern の画面は最初の 1 問だけを映すので決めない（0）。
 func withForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 	if len(form) < 2 {
+		c.Current = 0 // html フォームは突き合わせで番号が入るが、1 問だけのフォームには付けない
 		return c
 	}
 	c.Form = form
