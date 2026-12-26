@@ -10,10 +10,12 @@ import (
 // bindInline は画面の読み取り q を form の質問に結び付けたカードを返す。
 // 結び付いたら、選択肢・質問文・おすすめは記録のもの、カーソル・選択・チェックは画面のもの（スクロールで隠れた分は番号をずらして合わせる）。
 // 結び付かないときは画面の読み取りのまま。ただし選択肢が隠れているかもしれない画面は番号が決まらないので ok=false。
+// 記録があるのに、スクロールしてカーソルも映らない画面の並びが結び付かないときも、本文の `○` などの行かもしれないので ok=false。
 func bindInline(q inlineQuestion, form []agent.FormQuestion) (agent.Card, bool) {
 	idx, offset, ok := locate(q, form)
 	if !ok {
-		return q.card, !q.clippedTop && !q.clippedBottom && len(q.card.Options) > 0
+		lost := len(form) > 0 && q.card.Inline.Scrolled && q.card.Cursor == 0
+		return q.card, !lost && !q.clippedTop && !q.clippedBottom && len(q.card.Options) > 0
 	}
 	c, info, f := q.card, q.card.Inline, form[idx]
 	visible := len(c.Options)

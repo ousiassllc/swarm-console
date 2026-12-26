@@ -208,3 +208,28 @@ func TestTallPickAnswersStopsAtOffscreenQuestion(t *testing.T) {
 		t.Errorf("ops = %v", got)
 	}
 }
+
+// 本文の字下げした `○` の行は選択肢ではない。記録があれば offscreen にし、無ければ Home で戻した画面と選択肢が違うので答えない。
+func TestTallBodyMarksAreNotAnswered(t *testing.T) {
+	screen := strings.Replace(screenOf(t, "ask-form-tall-offscreen.txt"), "Background note 3:", "  ○ Body mark:", 1)
+	t.Run("記録あり", func(t *testing.T) {
+		f, ref := inlineFixture(t, tallForm(t), screen)
+		c, err := f.reg.Card(context.Background(), ref)
+		if err != nil || c == nil || !c.Inline.Offscreen || len(c.Options) != 6 {
+			t.Fatalf("card = %+v err = %v, want offscreen with 6 options", c, err)
+		}
+	})
+	t.Run("記録なし", func(t *testing.T) {
+		f, ref := inlineFixture(t, nil, screen)
+		keyScreens(t, f, []string{"Home"}, []string{"ask-form-tall.txt"})
+		_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+			return f.op.PickAsk(context.Background(), ref, 1, "")
+		})
+		if e := apperr.As(err); e == nil || e.Code != apperr.CursorMismatch || e.Details["reason"] != "offscreen" {
+			t.Errorf("err = %v, want cursor_mismatch offscreen", err)
+		}
+		if got := opStrings(f); !slices.Equal(got, []string{"keys %0 Home"}) {
+			t.Errorf("ops = %v", got)
+		}
+	})
+}

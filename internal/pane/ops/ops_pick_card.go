@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -33,6 +34,7 @@ func offscreenError(details ...any) error {
 // Home を 1 回送って読み直す（omp は Up/Down でないキーでスクロールをカーソルの位置へ戻し、選択は変えない。Issue #246）。
 // 戻しても読めなければ cursor_mismatch（reason: offscreen）。戻してもカーソルが無い（入力欄へ移った）カードは、そのまま返す。
 // identified は、呼ぶ側が開いている質問を知っていること（戻す前の画面で読めたか、記録だけで決まる 1 問のフォーム）。
+// 戻す前に読めた選択肢と違えば、本文の行を読んでいたので、同じく cursor_mismatch（reason: offscreen）。
 func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (card *agent.Card, rd pane.Reading, identified bool, err error) {
 	rd, err = o.reg.ReadScreen(ctx, id, pane.CaptureLines, ad)
 	if err != nil {
@@ -49,6 +51,7 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (c
 	} else if card.Inline == nil || !card.Inline.Scrolled || card.Cursor > 0 {
 		return card, rd, true, nil
 	}
+	before := card
 	if err := o.sendKeys(ctx, id, "Home"); err != nil {
 		return nil, rd, false, err
 	}
@@ -66,8 +69,10 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (c
 	switch {
 	case readErr != nil:
 		return nil, rd, false, readErr
-	case card == nil:
+	case card == nil, before != nil && !slices.EqualFunc(before.Options, card.Options, sameLabel):
 		return nil, rd, false, offscreenError()
 	}
 	return card, rd, identified, nil
 }
+
+func sameLabel(a, b agent.Option) bool { return a.Label == b.Label }
