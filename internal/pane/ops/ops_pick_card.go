@@ -34,7 +34,7 @@ func offscreenError(details ...any) error {
 // Home を 1 回送って読み直す（omp は Up/Down でないキーでスクロールをカーソルの位置へ戻し、選択は変えない。Issue #246）。
 // 戻しても読めなければ cursor_mismatch（reason: offscreen）。戻してもカーソルが無い（入力欄へ移った）カードは、そのまま返す。
 // identified は、呼ぶ側が開いている質問を知っていること（戻す前の画面で読めたか、記録だけで決まる 1 問のフォーム）。
-// 戻す前に読めた選択肢と違えば、本文の行を読んでいたので、同じく cursor_mismatch（reason: offscreen）。
+// 戻す前に返せた選択肢（画面で読めたもの・1 問のフォームの記録のもの）と違えば、番号がずれうるので、同じく cursor_mismatch（reason: offscreen）。
 func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (card *agent.Card, rd pane.Reading, identified bool, err error) {
 	rd, err = o.reg.ReadScreen(ctx, id, pane.CaptureLines, ad)
 	if err != nil {
@@ -47,7 +47,9 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (c
 		if off == nil {
 			return nil, rd, false, apperr.New(apperr.NotAsking)
 		}
-		identified = len(off.Options) > 0
+		if identified = len(off.Options) > 0; identified {
+			card = off // 戻した画面と照合する
+		}
 	} else if card.Inline == nil || !card.Inline.Scrolled || card.Cursor > 0 {
 		return card, rd, true, nil
 	}

@@ -233,3 +233,18 @@ func TestTallBodyMarksAreNotAnswered(t *testing.T) {
 		}
 	})
 }
+
+// 画面外のカードで記録の選択肢を返したあと、戻した画面の選択肢が記録と違えば（番号がずれうる）、答えない。
+func TestTallPickRejectsChoicesThatDifferFromRecord(t *testing.T) {
+	f, ref := inlineFixture(t, tallForm(t), screenOf(t, "ask-form-tall-offscreen.txt"))
+	keyScreens(t, f, []string{"Home"}, []string{"ask-form-tall-multi-1.txt"}) // 記録に無い選択肢の画面
+	_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+		return f.op.PickAsk(context.Background(), ref, 1, "")
+	})
+	if e := apperr.As(err); e == nil || e.Code != apperr.CursorMismatch || e.Details["reason"] != "offscreen" {
+		t.Errorf("err = %v, want cursor_mismatch offscreen", err)
+	}
+	if got := opStrings(f); !slices.Equal(got, []string{"keys %0 Home"}) {
+		t.Errorf("ops = %v", got)
+	}
+}
