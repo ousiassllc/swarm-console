@@ -1,0 +1,22 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 80×24 で立て、偽のモデルに匿名のダミー文面の html フォームを呼ばせて capture-pane -p -J で取った。作業フォルダ名はダミーにした。Issue #246）
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│ Background note 1: the sample service keeps a dummy record for each        █ │
+│ placeholder item.                                                          █ │
+│                                                                            █ │
+│ Background note 2: the sample service keeps a dummy record for each        █ │
+│ placeholder item.                                                          │ │
+│                                                                            │ │
+│ Background note 3: the sample service keeps a dummy record for each        │ │
+│ placeholder item.                                                          │ │
+│                                                                            │ │
+│ Background note 4: the sample service keeps a dummy record for each        │ │
+│ placeholder item.                                                          │ │
+│                                                                            │ │
+│ Background note 5: the sample service keeps a dummy record for each        │ │
+│ placeholder item.                                                          │ │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                                                                  done
+  15s  󰪣 Fake   …/sample   main ──9%──────────────󰕝─󰁨───128K─
+╰─                                                                              

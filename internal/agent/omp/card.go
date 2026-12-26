@@ -117,6 +117,19 @@ func (a *adapter) ParseCard(s agent.Screen) (agent.Card, bool) {
 	return c, len(c.Options) > 0
 }
 
+// OffscreenCard は agent.OffscreenReader（html フォームだけ。Issue #246）。
+func (a *adapter) OffscreenCard(s agent.Screen) (agent.Card, bool) {
+	lines := agent.TrimScreen(s.Lines)
+	span, ok := a.liveCard(lines)
+	if !ok || strings.Contains(lines[span.top], "Custom answer") {
+		return agent.Card{}, false
+	}
+	if _, ok := a.ParseCard(s); ok {
+		return agent.Card{}, false
+	}
+	return htmlform.Offscreen(lines[span.top], lines[span.top+1:span.bottom], a.form)
+}
+
 // ToggleKeys は複数選択（チェックボックス）の質問で n 番を選ぶために、カーソルを n に合わせたあとに送るキー（agent.Toggler）。
 // 画面に n 番がまだチェックされていないチェックボックスで出ているときだけ Space を返す。チェック済み・単一選択（丸）・読めない画面では空。
 // v19 の実機では、Space でチェックを付け外しし、Enter はその質問をチェックのまま確定する。

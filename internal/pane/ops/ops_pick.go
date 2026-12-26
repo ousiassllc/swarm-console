@@ -42,9 +42,12 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 		return pane.PickResult{}, err
 	}
 	ad = pane.BindForm(ad, pane.ReadForm(ad, pane.Reading{}, p.AgentPID))
-	card, rd, err := o.readCardFresh(ctx, p.ID, ad)
+	card, rd, identified, err := o.openCard(ctx, p.ID, ad)
 	if err != nil {
 		return pane.PickResult{}, err
+	}
+	if !identified { // 呼ぶ側はどの質問に答えるか分からない。表示は戻したので、ask_card を読み直せる。
+		return pane.PickResult{}, offscreenError()
 	}
 	if rd.Native {
 		return o.pickNative(ctx, p, ad, *card, rd, n, text)
@@ -163,19 +166,6 @@ func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adap
 	return closed && !nextQuestion, nil
 }
 
-// readCardFresh は画面を取り直して質問カードを読む。カードが無ければ not_asking。
-func (o *Operator) readCardFresh(ctx context.Context, id string, ad agent.Adapter) (*agent.Card, pane.Reading, error) {
-	rd, err := o.reg.ReadScreen(ctx, id, pane.CaptureLines, ad)
-	if err != nil {
-		return nil, pane.Reading{}, err
-	}
-	c := pane.RawCard(ad, rd.Lines)
-	if c == nil {
-		return nil, pane.Reading{}, apperr.New(apperr.NotAsking)
-	}
-	return c, rd, nil
-}
-
 // pickTarget は目標のカーソル番号と、選んだ選択肢（text のときは nil）を決める。
 // 「その他」は Options に含まれず、カーソルは len(Options)+1 になる（agent.ParseCard の約束）。
 func pickTarget(c *agent.Card, n int, text string) (target int, picked *agent.Option, err error) {
@@ -213,14 +203,18 @@ func (o *Operator) reachCursor(ctx context.Context, id string, ad agent.Adapter,
 			}
 		}
 		var captureErr error
+		var unread []string // 最後に取った画面がカードとして読めなければ、その行
 		matched, err := o.waitFor(ctx, cursorSettle, cursorStep, func(ctx context.Context) bool {
 			text, err := o.deps.Tmux.Capture(ctx, id, pane.CaptureLines)
 			if err != nil {
 				captureErr = err
 				return true
 			}
-			c, ok := ad.ParseCard(agent.NewScreen(pane.SplitLines(text)))
+			lines := pane.SplitLines(text)
+			c, ok := ad.ParseCard(agent.NewScreen(lines))
+			unread = nil
 			if !ok {
+				unread = lines
 				return false
 			}
 			card = c // 合わなければ、次の試行はいま読めたカーソルからの差分で送る
@@ -234,6 +228,10 @@ func (o *Operator) reachCursor(ctx context.Context, id string, ad agent.Adapter,
 		}
 		if matched {
 			return nil
+		}
+		// 選択肢が画面の外へ出たら、今のカーソルが分からないまま同じキーを重ねない。
+		if pane.OffscreenCard(ad, unread) != nil {
+			return offscreenError("target", target)
 		}
 	}
 	return apperr.New(apperr.CursorMismatch, "target", target)

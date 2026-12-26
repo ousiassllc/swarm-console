@@ -1,0 +1,22 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 80×24 で立て、偽のモデルに匿名のダミー文面の html フォームを呼ばせて capture-pane -p -J で取った。作業フォルダ名はダミーにした。Issue #246）
+
+╭─ Ask · 0 of 3 answered ──────────────────────────────────────────────────────╮
+│ placeholder item.                                                          │ │
+│                                                                            │ │
+│ Pick the sample size                                                       │ │
+│ ❯ ○ Small sample                                                           │ │
+│   ○ Large sample                                                           │ │
+│   ○ Other: type your own                                                   │ │
+│                                                                            │ │
+│ ○ Pick the sample color                                                    │ │
+│    Red sample   Blue sample   Green sample                                 │ │
+│                                                                            │ │
+│ ○ Pick the sample speed                                                    █ │
+│    Slow sample   Fast sample                                               █ │
+│                                                                            █ │
+│   Submit                                                                   █ │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                                                                  done
+  34s  󰪣 Fake   …/sample   main ──9%──────────────󰕝─󰁨───128K─
+╰─                                                                              

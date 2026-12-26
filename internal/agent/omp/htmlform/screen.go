@@ -2,12 +2,12 @@
 //
 // 枠の中身は、開いている質問の文と選択肢の行（`❯ ◉ ラベル`・`  ○ ラベル`・`☑`・`☐`、折り返しは 4 字下げ）、閉じた質問（`✓ 文`・`○ 文` と次の行の選択肢の並び）、`Submit` の行。
 // 枠に収まらないときは中身がスクロールし、各行の右端にスクロールバー（`│`・`█`）が付く。
+// 入力欄に下書きがあると、中身の下にスクロールバーの付かない注意の行（`… skips these questions …`）が付く。
 package htmlform
 
 import (
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -40,6 +40,9 @@ var (
 	progressRE     = regexp.MustCompile(` · \d+ of (\d+) answered`)
 )
 
+// skipNotice は、入力欄の下書きを送ると質問を飛ばすときの注意の行の文言（omp の ASK_SKIP_NOTICE の一部。折り返されても残る部分）。
+const skipNotice = "skips these"
+
 const (
 	inlineSubmit      = "❯ Submit"
 	otherPrompt       = "Other:"
@@ -70,6 +73,7 @@ func SubmitFocused(body []string) bool {
 }
 
 // inlineRows は枠の中身の行（枠の罫線・余白・スクロールバーを除く）。scrolled は中身が枠に収まらずスクロールしているか。
+// スクロールしている枠では、下の注意の行（下書きの送信で質問を飛ばすときの警告）は中身に含めない。
 func inlineRows(body []string) (rows []string, scrolled bool) {
 	for _, l := range body {
 		inner, boxed := agent.BoxInner(l)
@@ -78,18 +82,15 @@ func inlineRows(body []string) (rows []string, scrolled bool) {
 		}
 		rows = append(rows, strings.TrimRightFunc(strings.TrimPrefix(inner, " "), unicode.IsSpace))
 	}
-	thumb := false
-	for _, r := range rows {
-		switch {
-		case strings.HasSuffix(r, "█"):
-			thumb = true
-		case !strings.HasSuffix(r, "│"):
-			return rows, false
-		}
+	// 中身は先頭から続くスクロールバー付きの行。そのあとに残るのが注意の行だけなら、スクロールしている。
+	n, thumb := 0, false
+	for ; n < len(rows) && (strings.HasSuffix(rows[n], "█") || strings.HasSuffix(rows[n], "│")); n++ {
+		thumb = thumb || strings.HasSuffix(rows[n], "█")
 	}
-	if !thumb {
+	if !thumb || (n < len(rows) && !strings.Contains(strings.Join(rows[n:], " "), skipNotice)) {
 		return rows, false
 	}
+	rows = rows[:n]
 	for i, r := range rows {
 		rows[i] = strings.TrimRightFunc(strings.TrimSuffix(strings.TrimSuffix(r, "█"), "│"), unicode.IsSpace)
 	}
@@ -177,10 +178,7 @@ func parseInline(title string, rows []string, scrolled bool) (inlineQuestion, bo
 		}
 		labels[len(labels)-1] = JoinWrapped(labels[len(labels)-1], strings.TrimSpace(r))
 	}
-	info := &agent.InlineCard{Multi: glyphs[0] == "☑" || glyphs[0] == "☐", Fields: 1, Folded: foldedQuestions(rows, span)}
-	if m := progressRE.FindStringSubmatch(title); m != nil {
-		info.Fields, _ = strconv.Atoi(m[1])
-	}
+	info := &agent.InlineCard{Multi: glyphs[0] == "☑" || glyphs[0] == "☐", Fields: fields(title), Scrolled: scrolled, Folded: foldedQuestions(rows, span)}
 	q := inlineQuestion{
 		card:       agent.Card{Question: paragraphAbove(rows, span.start), Inline: info},
 		head:       strings.Join(rows[lastFolded(rows, span.start):span.start], " "),

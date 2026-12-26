@@ -105,6 +105,8 @@ type askCardJSON struct {
 	// multi・selected は omp の html フォームのカードだけに付く（開いている質問が複数選択か・いま選ばれている番号）。
 	Multi    bool  `json:"multi,omitempty"`
 	Selected []int `json:"selected,omitempty"`
+	// Blocked は画面の上で選べない理由。"offscreen" は選択肢が画面の外にあること（Issue #246）。ほかは付かない。
+	Blocked string `json:"blocked,omitempty"`
 }
 
 func (e *env) askCardTool() toolkit.Tool {
@@ -141,6 +143,9 @@ func (e *env) askCard(ctx context.Context, c auth.Client, raw json.RawMessage) (
 	out.Current = card.Current
 	if card.Inline != nil {
 		out.Multi, out.Selected = card.Inline.Multi, card.Inline.Selected
+		if card.Inline.Offscreen {
+			out.Blocked = "offscreen"
+		}
 	}
 	for i, q := range card.Form {
 		out.Questions = append(out.Questions, formQuestionJSON{
