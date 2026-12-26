@@ -62,7 +62,8 @@ omp v19.8 の `ask` の画面（選択肢が `◉`/`○`・`☑`/`☐`、閉じ�
 - `selected`：開いている質問で、いま `◉`/`☑` が付いている番号。最初から `checked` の選択肢を含む。スクロールしている画面では、映っている分だけ。
 - `questions[].answered`：画面に答えが入っているか。最初から `checked` のある質問は、人が何もしなくても `true`。スクロールで見えない質問には付かない。
 - `recommended`：html の `checked`（複数選択は最初の 1 つ）か、文言の `(recommended)`・かっこ書きの「おすすめ」「推奨」（`非推奨`・`おすすめしない`・`not recommended` などの否定は除く）。
-- 選択肢・質問文は会話の記録から読み、画面の選択肢と突き合わせる。縦に収まらずスクロールしている画面も、記録と突き合わせられれば全部の選択肢を返す。突き合わせられないと `{"asking": false}`。
+- 選択肢・質問文は会話の記録から読み、画面の選択肢と突き合わせる。縦に収まらずスクロールしている画面も、記録と突き合わせられれば全部の選択肢を返す。入力欄の下書きでカードの下に注意の行（`Sending your message skips these questions`）が付く画面も読む。
+- スクロールしていて、開いている質問の選択肢が画面の外にある（本文だけが映っている・1 つの選択肢がカードより長い・映っている分では番号が決まらない）ときは、`asking: false` にせず、`cursor: 0` と `blocked: "offscreen"` を付けて返す（Issue #246）。1 問のフォームは `question`・`options`・`allows_custom` を会話の記録から返す。質問が複数のフォーム（または記録が読めない）は、どの質問が開いているか分からないので `question: ""`・`options: []` で、`current` も付けない（全問は `questions`）。
 - `{"asking": false}` になる画面：カーソルが `Submit` の行にある、開いている欄が文字の入力欄・`select`（`<input type="text">`・`<textarea>`・`<select>`）、`<booldeck>` の画面、Alt+H で畳んだ画面。
 
 ### 5.2 操作する（`/ops` のみ）
@@ -135,6 +136,14 @@ omp の html フォーム（Issue #242）には、次の規則が加わる。
 - 次のときも、何も送らずに `cursor_mismatch`。`not_focused`（どの選択肢にもカーソルが無い。Esc で入力欄へ移った）・`custom_filled`（「その他」の行に文字があるのに `text` を渡した。複数選択では、その文章がチェックされていて `text` を渡さないときも）・`clipped`（複数選択の選択肢が画面に収まりきらず、チェックが全部は見えない）。
 - 複数選択の `n` は `ns: [n]` と同じで、最初から付いているチェックは外して `n` 番だけにする。`text` だけを渡すと、付いているチェックを全部外してから「その他」に入れる。
 - `text` の改行は、omp には CR（`\r`）で渡る。
+
+html フォームがスクロールしていて、開いている質問の選択肢かカーソルが画面の外にあるときは、`ask_pick` は最初に `Home` を 1 回送る（Issue #246）。omp は Up/Down でないキーでスクロールをカーソルの位置へ戻し、`Home` は選択もカーソルも変えない。戻った画面を読み直してから、ここまでの規則で答える。
+
+- 戻しても読めない（1 つの選択肢がカードより長いなど）ときは `cursor_mismatch`（`details.reason: offscreen`）。`Home` のほかのキーは送らない。
+- `n`・`text` で、戻す前の画面から開いている質問が分からなかった（質問が複数のフォームで `question` が空だった）ときは、表示を戻したうえで `cursor_mismatch`（`offscreen`）で断る。`ask_card` を読み直すと開いている質問が分かる。`answers` は 1 問目から画面と記録を確かめるので、そのまま答える。
+- カーソルを動かした先で選択肢が画面の外へ出たときや、`answers` で次の質問の選択肢が画面の外にあるときも `cursor_mismatch`（`offscreen`）で止める（同じキーを重ねず、Enter も送らない。それより前の質問の答えは済んでいる）。
+- カーソルが入力欄にある（Esc で移った・下書きがある）ときは、`Home` は入力欄に入り（下書きのカーソルが行頭へ動くだけ）、`not_focused` で断る。
+- 複数選択は、戻しても選択肢が全部は映らなければ、これまでどおり `clipped` で断る。
 
 omp が tern の画面（TSP）のペインでは、カーソルが画面に映らないので、カーソルは最初の位置（`recommended`、無ければ 1 番）にあるとして Up/Down の差分・（複数選択なら Space）・Enter を送り、500 ms たっても質問のままなら Submit の Enter を送って、回答が記録されて質問でなくなったら閉じたと見る。**質問が 2 つ以上のフォーム**に `n` だけで答えるのは `cursor_mismatch`（`details.reason: native_form`、`details.questions`）、**`text`（その他への自由入力）**は `custom_not_allowed`（`details.reason: native`）で、キーを送らずに断る（[P-113](../architecture/decisions.md)）。質問が複数のフォームは `answers` でまとめて答える。会話の記録から読んだ全問について、質問ごとに最初の位置（`recommended`、無ければ 1 番）からの Up/Down の差分・（複数選択なら Space）・Enter を送り（質問のあと 500 ms 待つ）、最後に質問のままなら Submit の Enter を 1 回送る。`answers` に `text` を含むとき、`recommended` を持つ複数選択の質問（最初からチェックが付いているか画面から読めない。`details.reason: native_multi_recommended`）、全問を読めないときは、キーを送らずに断る（P-134）。
 

@@ -1,0 +1,22 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 80×24 で立て、偽のモデルに匿名のダミー文面の html フォームを呼ばせて capture-pane -p -J で取った。作業フォルダ名はダミーにした。Issue #246）
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│                                                                            │ │
+│ Background note 8: the sample service keeps a dummy record for each        │ │
+│ placeholder item.                                                          │ │
+│                                                                            │ │
+│ Background note 9: the sample service keeps a dummy record for each        │ │
+│ placeholder item.                                                          │ │
+│                                                                            │ │
+│ Which wrapped placeholder choice fits?                                     █ │
+│   ○ Dummy choice 1 keeps a placeholder note long enough to wrap onto a     █ │
+│     second row of the narrow sample card                                   █ │
+│   ○ Dummy choice 2 keeps a placeholder note long enough to wrap onto a     █ │
+│     second row of the narrow sample card                                   │ │
+│ ❯ ○ Dummy choice 3 keeps a placeholder note long enough to wrap onto a     │ │
+│     second row of the narrow sample card                                   │ │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                                                                  done
+  19s  󰪣 Fake   …/sample   main ──9%──────────────󰕝─󰁨───128K─
+╰─                                                                              

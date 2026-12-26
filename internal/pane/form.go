@@ -74,7 +74,7 @@ func withForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 		return c
 	}
 	c.Form = form
-	if !native && c.Current == 0 {
+	if !native && c.Current == 0 && c.Question != "" {
 		c.Current = FormIndex(form, c.Question) + 1
 	}
 	if c.Inline != nil {

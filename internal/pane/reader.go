@@ -110,11 +110,28 @@ func (r *SnapshotRegistry) Card(ctx context.Context, ref Ref) (*agent.Card, erro
 		return nil, nil
 	}
 	form := ReadForm(ad, rd, p.AgentPID)
-	c := RawCard(BindForm(ad, form), rd.Lines)
+	bound := BindForm(ad, form)
+	c := RawCard(bound, rd.Lines)
+	if c == nil {
+		c = OffscreenCard(bound, rd.Lines)
+	}
 	if c == nil {
 		return nil, nil
 	}
 	return limitCard(withForm(*c, form, rd.Native)), nil
+}
+
+// OffscreenCard は画面が質問カードで、選択肢が画面の外にあって読めないときのカードを返す（agent.OffscreenReader。Issue #246）。そうでなければ nil。
+func OffscreenCard(ad agent.Adapter, lines []string) *agent.Card {
+	or, ok := ad.(agent.OffscreenReader)
+	if !ok {
+		return nil
+	}
+	c, ok := or.OffscreenCard(agent.NewScreen(lines))
+	if !ok {
+		return nil
+	}
+	return &c
 }
 
 // ReadCard は画面が質問カードなら上限で切ったカードを返す。そうでなければ nil。

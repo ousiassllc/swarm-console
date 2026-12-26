@@ -44,7 +44,7 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	}
 	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
 	ad = pane.BindForm(ad, form)
-	card, rd, err := o.readCardFresh(ctx, p.ID, ad)
+	card, rd, _, err := o.openCard(ctx, p.ID, ad) // 質問の順は answersOnScreen が 1 問目から確かめる
 	if err != nil {
 		return pane.PickResult{}, err
 	}
@@ -232,9 +232,11 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Adapter, question string) (agent.Card, error) {
 	sub, _ := ad.(agent.Submitter)
 	var next agent.Card
+	var last []string
 	ended := false
 	opened, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
 		st, rd := o.look(ctx, id, ad)
+		last = rd.Lines
 		if st != agent.StateAsking {
 			ended = st != agent.StateUnknown
 			return ended
@@ -252,6 +254,9 @@ func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Ad
 	})
 	if err != nil {
 		return agent.Card{}, err
+	}
+	if !opened && pane.OffscreenCard(ad, last) != nil {
+		return agent.Card{}, offscreenError()
 	}
 	if !opened || ended {
 		return agent.Card{}, apperr.New(apperr.CursorMismatch, "reason", "form_ended")

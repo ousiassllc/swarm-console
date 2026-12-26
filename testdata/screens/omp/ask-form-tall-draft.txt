@@ -1,0 +1,22 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 80×24 で立て、偽のモデルに匿名のダミー文面の html フォームを呼ばせて capture-pane -p -J で取った。作業フォルダ名はダミーにした。Issue #246）
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│   ○ Dummy choice 1 keeps a placeholder note long enough to wrap onto a     │ │
+│     second row of the narrow sample card                                   │ │
+│   ○ Dummy choice 2 keeps a placeholder note long enough to wrap onto a     │ │
+│     second row of the narrow sample card                                   │ │
+│   ○ Dummy choice 3 keeps a placeholder note long enough to wrap onto a     │ │
+│     second row of the narrow sample card                                   │ │
+│   ○ Dummy choice 4 keeps a placeholder note long enough to wrap onto a     │ │
+│     second row of the narrow sample card                                   │ │
+│   ○ Dummy choice 5 keeps a placeholder note long enough to wrap onto a     │ │
+│     second row of the narrow sample card                                   █ │
+│   ○ Dummy choice 6 keeps a placeholder note long enough to wrap onto a     █ │
+│     second row of the narrow sample card                                   █ │
+│   ○ Other: type your own                                                   │ │
+│  Sending your message skips these questions · 󰘶 󰌒 answers them              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                                                                  done
+  7s  󰪣 Fake   …/sample   main ──9%───────────────󰕝─󰁨───128K─
+╰─ draft                                                                        

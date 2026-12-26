@@ -119,7 +119,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
 | `custom_not_allowed` | `text` を受け付けないカード | `ask_pick` |
-| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）など。`answers` のときは `details.question`（質問の番号） | `ask_pick` |
+| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって読めない）など。`answers` のときは `details.question`（質問の番号） | `ask_pick` |
 | `confirm_required` | `confirm: true` がない | `send_escape` |
 | `forbidden_control_char` | 貼り付け本文に許可しない制御文字 | `send_text`・`dispatch` |
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
@@ -246,3 +246,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.60 | 2026-12-24 | endpoints-ask.md：`ask_card`・`ask_pick` が omp v19.8 の html フォームを読んで答える。`ask_card` にそのフォームだけの `multi`・`selected`・`questions[].answered` を足し、`cursor_mismatch` の `details.reason` に `unsupported_field`・`not_focused`・`custom_filled`・`clipped` を足した | Issue #242 |
 | 1.61 | 2026-12-24 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`bug-fix-wt` は `comment` に直す内容があれば `issues` を省略できる。重複の鍵はそのとき `comment` のハッシュ。機能要件は functional-report.md FR-DIS-11・15 と functional.md FR-STATE-15（functional.md は行数の上限のため改訂履歴に足さない） | Issue #240 |
 | 1.62 | 2026-12-24 | endpoints-report.md §5.7 `dispatch_task`：`model`・`thinking` を省略すると `omp` でも旗を付けない（固定の既定をやめ、`omp` 自身の既定に任せる）。endpoints-queue.md の P-130 の決定事項 (9) に置き換えを注記。機能要件は functional-report.md FR-DIS-12（functional.md は行数の上限のため改訂履歴に足さない） | Issue #244 |
+| 1.63 | 2026-12-27 | endpoints-ask.md：`ask_card` は、本文が長いカードで選択肢が画面の外にあっても `asking: true` を返し、`blocked: "offscreen"` を付ける。`ask_pick` はスクロールしたカードを `Home` で戻してから答え、戻せなければ `cursor_mismatch`（`details.reason: offscreen`） | Issue #246 |
