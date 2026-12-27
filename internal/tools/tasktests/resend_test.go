@@ -8,6 +8,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 )
 
@@ -40,14 +41,14 @@ func TestNotAcceptedClosesAndResendsOnce(t *testing.T) {
 	}
 }
 
-// 順番待ちの自動消化（queue.Runner）は dispatch_task と同じ sendTask で送る。メモは送信後に保存する。
+// 順番待ちの自動消化（autorun.Runner）は dispatch_task と同じ sendTask で送る。メモは送信後に保存する。
 func TestRunnerSendsWaitingThroughSendTask(t *testing.T) {
 	e := newEnv(t, allWorking)
 	m := e.must(t, "dispatch_task", e.task(sweepArgs))
 	if m["state"] != "waiting" {
 		t.Fatalf("待つはず: %v", m)
 	}
-	run := queue.NewRunner(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
+	run := autorun.New(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := run.Start(ctx)
 	t.Cleanup(func() { cancel(); wait() })

@@ -24,6 +24,9 @@ const (
 	// DefaultHoldLimit は webhook が置いた pane.idle_report を決めるのを待つ上限の既定（[ops] autoclose_hold_limit。Options.HoldLimit が 0 のとき）。過ぎたら閉じずに外し、wait_timeout で出す。
 	DefaultHoldLimit = 5 * time.Minute
 
+	// ErrorBackoff は自動クローズ・順番待ちの自動消化が、失敗したあと次の観測まで待つ間（失敗が続いて tmux を叩き続けないため）。
+	ErrorBackoff = 5 * time.Second
+
 	// jobScreenLines はバックグラウンドのジョブの表示を探す、画面の下からの行数。
 	jobScreenLines = 60
 )
@@ -138,7 +141,7 @@ func (c *Closer) loop(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-c.s.clk.After(errorBackoff):
+			case <-c.s.clk.After(ErrorBackoff):
 			}
 		}
 	}

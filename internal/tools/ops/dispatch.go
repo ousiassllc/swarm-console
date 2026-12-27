@@ -13,6 +13,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/render"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -126,7 +127,7 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	// 送信が行われたのは、指示文を実際に貼ったとき（Ops が事実で埋める）。
 	// shell で起動に失敗したときは何も送っていない（指示文もメモも残さない）。
 	if res.Sent {
-		out.Sent, out.NoteSaved = text, e.saveNote(ctx, ref.ID, startNote(a.Note, opts))
+		out.Sent, out.NoteSaved = text, e.saveNote(ctx, ref.ID, tasknote.WithStart(a.Note, opts))
 		e.setNotify(ctx, ref.ID, "") // 手で流した作業は依頼につながらない。前の依頼の通知先を残さず、完了通知はデフォルトの送り先へ（Issue #195）
 	}
 	if res.StartCommand != "" {

@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -28,6 +29,7 @@ func (s *Scheduler) Reconcile(ctx context.Context) error {
 		return apperr.Wrap(apperr.Internal, err)
 	}
 	var failed []Event
+	notes := map[string]map[string]json.RawMessage{} // ペイン ID → 受理済みと分かった依頼のメモ
 	s.mu.Lock()
 	for _, id := range s.restored {
 		e, _ := s.entryLocked(id)
@@ -40,6 +42,9 @@ func (s *Scheduler) Reconcile(ctx context.Context) error {
 			continue
 		}
 		if p, ok := snap.Find(e.Pane); ok && slices.Contains([]agent.State{agent.StateWorking, agent.StateAsking, agent.StateStalled}, p.State) {
+			if e.NoteGiven && e.ServerStart != "" && e.ServerStart == snap.ServerStart { // 別の tmux サーバーの同じ ID は別のペイン
+				notes[e.Pane] = cloneNote(e.Note)
+			}
 			s.acceptLocked(e, e.Pane, e.PanePos)
 			continue
 		}
@@ -50,9 +55,14 @@ func (s *Scheduler) Reconcile(ctx context.Context) error {
 	s.restored = nil
 	s.saveBestEffortLocked()
 	s.mu.Unlock()
+	for id, note := range notes { // 送ったあと、メモを保存する前に止まったかもしれない
+		if s.recovered != nil {
+			s.recovered(context.WithoutCancel(ctx), id, note) // 受理は保存済み。取り消されても書く
+		}
+	}
 	for _, ev := range failed {
 		s.events.Failed(ev)
 	}
-	s.kick()
+	s.Kick()
 	return nil
 }

@@ -1,4 +1,4 @@
-package taskexttests_test
+package taskskilltests_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/tools"
@@ -170,7 +171,7 @@ func TestResolveConflictsWaitsAndRunsWithMergeRule(t *testing.T) {
 	if g := e.get(t, m["queue_id"].(string)); m["state"] != "waiting" || g["task"] != resolveTask {
 		t.Fatalf("応答 = %v, queue_get = %v", m, g)
 	}
-	run := queue.NewRunner(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
+	run := autorun.New(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := run.Start(ctx)
 	t.Cleanup(func() { cancel(); wait() })
@@ -191,7 +192,7 @@ func TestImplWaitsRunsAndKeepsKeyAfterRestart(t *testing.T) {
 	if g := e.get(t, id); m["state"] != "waiting" || g["comment"] != comment || g["command"] != "/impl" || g["task"] != implTask {
 		t.Fatalf("応答 = %v, queue_get = %v", m, g)
 	}
-	run := queue.NewRunner(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
+	run := autorun.New(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := run.Start(ctx)
 	t.Cleanup(func() { cancel(); wait() })

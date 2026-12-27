@@ -2,6 +2,7 @@ package queue
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,8 @@ type Options struct {
 	// Exclude は自動クローズの対象から外すペインか（config の [autoclose]。セッション名とセッション内の位置）。nil なら外さない。
 	Exclude   func(session, local string) bool
 	HoldLimit time.Duration // 置いた pane.idle_report を決めるまで待つ上限（[ops] autoclose_hold_limit）。0 は DefaultHoldLimit
+	// Recovered は、再起動の整理で受理済みと分かった note つきの依頼のメモを、ロックの外で書く（tasknote.Recover）。nil なら書かない。
+	Recovered func(ctx context.Context, paneID string, note map[string]json.RawMessage)
 	// 以下はテスト用の差し込み。nil なら本番の既定（NewID・store.WriteFileAtomic）。
 	NewID func() (string, error)
 	Write func(path string, data []byte, perm os.FileMode) error
@@ -56,7 +59,8 @@ type Scheduler struct {
 	write  func(string, []byte, os.FileMode) error
 	// exclude は Options.Exclude。
 	exclude   func(session, local string) bool
-	holdLimit time.Duration // Options.HoldLimit
+	holdLimit time.Duration                                             // Options.HoldLimit
+	recovered func(context.Context, string, map[string]json.RawMessage) // Options.Recovered
 
 	mu         sync.Mutex
 	entries    []*Entry              // 作った順。waiting・starting・failed
@@ -92,7 +96,7 @@ func New(opts Options) (*Scheduler, error) {
 	}
 	s := &Scheduler{
 		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path, exclude: opts.Exclude, holdLimit: cmp.Or(opts.HoldLimit, DefaultHoldLimit),
-		newID: opts.NewID, write: opts.Write, reserved: map[string]string{}, wake: make(chan struct{}, 1),
+		newID: opts.NewID, write: opts.Write, recovered: opts.Recovered, reserved: map[string]string{}, wake: make(chan struct{}, 1),
 	}
 	if s.clk == nil {
 		s.clk = clock.Real{}
@@ -113,17 +117,6 @@ func New(opts Options) (*Scheduler, error) {
 		return nil, err
 	}
 	return s, nil
-}
-
-// Wake は、待ちを流せるかもしれない変化（待ちが入った・取り消された・ペインの予約が解けたなど）を知らせる。
-// 変化がまとまっても 1 回だけ届く。順番待ちの自動消化（Runner）が、スナップショットの観測と一緒に待つ。
-func (s *Scheduler) Wake() <-chan struct{} { return s.wake }
-
-func (s *Scheduler) kick() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
 }
 
 // Claimable は snap のうえで、順番待ちのどれかを今すぐ流せる（空きペインがある）か。ClaimNext の前の安い確認（Refresh しない）。

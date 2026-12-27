@@ -98,6 +98,7 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | ドキュメント | パス | 概要 |
 |------------|------|------|
 | 機能要件 | `docs/requirements/functional.md` | ユースケース、ペイン位置、セッションの許可と解決（FR-SESS）、状態遷移、機能一覧（29 ツール） |
+| 機能要件：webhook | `docs/requirements/functional-webhook.md` | レポートが書けた・質問で止まった・順番待ちの webhook（FR-STATE） |
 | 機能要件：レポート・質問カード・指示 | `docs/requirements/functional-report.md` | レポート、質問カードの操作、指示文の組み立て、受け入れ確認 |
 | 機能要件：メモ・安全・設定 | `docs/requirements/functional-note.md` | メモ、安全のための決まり、対話型の設定（`setup`） |
 | 機能要件：新しい版の確認と自己更新 | `docs/requirements/functional-update.md` | 新しい版の確認（`version --check`）と自己更新 |

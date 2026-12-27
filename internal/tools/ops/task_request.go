@@ -3,15 +3,14 @@ package ops
 import (
 	"encoding/json"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/config"
-	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskcmd"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
@@ -51,6 +50,8 @@ type taskArgs struct {
 	NotifyID *string `json:"notify_id"`
 	// AutoClose は完了したペインを自動で閉じるか（Issue #180 仕様 5）。省略・null は true。
 	AutoClose *bool `json:"autoclose"`
+	// Note は受理したペインのメモに載せる項目（note_set の set と同じ。Issue #253）。省略・null・{} は渡していない扱い。
+	Note map[string]json.RawMessage `json:"note"`
 }
 
 // buildTaskEntry は dispatch_task の引数を全部検証し、キューに入れる依頼を組み立てる（送れない依頼を乗せない）。
@@ -179,21 +180,9 @@ func (e *env) finishTaskEntry(a *taskArgs, en *queue.Entry) error {
 		return apperr.As(err)
 	}
 	en.Model, en.Thinking = opts.Model, opts.Thinking
-	items := make([]string, 0, len(en.Issues)+len(en.PRs)+1)
-	for _, n := range en.Issues {
-		items = append(items, "#"+strconv.Itoa(n))
+	if en.Note, err = tasknote.Task(en.Repo, en.Issues, en.PR, en.PRs, a.Note, e.Detect); err != nil {
+		return err
 	}
-	if en.PR != 0 {
-		items = append(items, "PR #"+strconv.Itoa(en.PR))
-	}
-	for _, n := range en.PRs {
-		items = append(items, "PR #"+strconv.Itoa(n))
-	}
-	repo, _ := json.Marshal(en.Repo) // string は失敗しない
-	itemsJSON, _ := json.Marshal(items)
-	en.Note = map[string]json.RawMessage{"repo": repo, "items": itemsJSON}
-	if err := notes.Check(en.Note, e.Detect); err != nil {
-		return apperr.As(err)
-	}
+	en.NoteGiven = len(a.Note) > 0
 	return nil
 }
