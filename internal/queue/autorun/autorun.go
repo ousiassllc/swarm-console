@@ -1,16 +1,14 @@
-package queue
+// Package autorun は順番待ち（internal/queue）の自動消化を持つ。
+package autorun
 
 import (
 	"context"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/queue"
 )
-
-// errorBackoff は 1 回分の処理が失敗したあと、次の観測まで待つ間（失敗が続いて tmux を叩き続けないため）。
-const errorBackoff = 5 * time.Second
 
 // Runner は順番待ちの自動消化（Issue #177 決定事項 9）。ペインが空いたら ClaimNext → Run で待ちを流す。
 //
@@ -22,10 +20,10 @@ const errorBackoff = 5 * time.Second
 // 同じペインに 2 つの依頼が走ることはない: 予約（ClaimNext）はロックの中で 1 つずつ確定し、ランナー・Submit・Guard で共通。
 // GitHub には問い合わせない。
 type Runner struct {
-	s     *Scheduler
+	s     *queue.Scheduler
 	panes pane.Registry
-	send  SendFunc
-	close CloseFunc
+	send  queue.SendFunc
+	close queue.CloseFunc
 	log   *slog.Logger
 
 	trigger chan struct{} // スナップショットを観測した印（容量 1）
@@ -34,9 +32,9 @@ type Runner struct {
 
 var _ pane.SnapshotObserver = (*Runner)(nil)
 
-// NewRunner は s の待ちを send で流すランナーを作る。closePane は accepted: false の再送の前にペインを閉じる（ClosePane）。
+// New は s の待ちを send で流すランナーを作る。closePane は accepted: false の再送の前にペインを閉じる（queue.ClosePane）。
 // Start で動かし、Observe を pane.Deps.Observer の 1 つにする（Registry を作る側で束ねる）。
-func NewRunner(s *Scheduler, panes pane.Registry, send SendFunc, closePane CloseFunc, logger *slog.Logger) *Runner {
+func New(s *queue.Scheduler, panes pane.Registry, send queue.SendFunc, closePane queue.CloseFunc, logger *slog.Logger) *Runner {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
@@ -77,7 +75,7 @@ func (r *Runner) loop(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-r.s.clk.After(errorBackoff):
+			case <-r.s.Clock().After(queue.ErrorBackoff):
 			}
 		}
 	}
@@ -109,10 +107,10 @@ func (r *Runner) pass(ctx context.Context) error {
 }
 
 // runOne は予約した 1 件を送る。終了（ctx の取り消し）では中断しない。終わったら、次の待ちを流せるよう Wake を出す。
-func (r *Runner) runOne(c Claim) {
+func (r *Runner) runOne(c queue.Claim) {
 	ctx := context.Background()
 	if _, err := r.s.Run(ctx, c, r.send, r.close); err != nil {
 		r.log.Warn("順番待ちの依頼を送れませんでした", "queue_id", c.Entry.ID, "pane", c.Ref.Pos, "err", err)
 	}
-	r.s.kick()
+	r.s.Kick()
 }

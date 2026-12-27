@@ -29,7 +29,7 @@ const (
 		"空きは shell と idle を区別せず、T1→T2→T3→T4→B1→B2→B3→B4 の順でいちばん若いものを選ぶ。空きが無ければ順番待ち（wait 既定 true。件数・期限の上限なし。ディスクに保存）に入れ、wait: false ならすぐ no_free_pane。" +
 		"応答はすぐ queue_id を返し、流れたときは pane と sent の全文も返す。同じ repo＋skill＋（merge-closeout・pr-flow は pr、pr-batch・merge-sweep は prs（順序なし）、issues の無い bug-fix-wt は comment（各行の前後の空白と空行を除いて比べる）、ほかは issues）が待ち中・starting・作業中・failed（7 日以内）にあれば duplicate_request で、既存の queue_id（作業中は pane も）を返す。" +
 		"skill は issue-sweep・refine-sweep→sweep、bug-fix-wt→fix、調査系 16 個→investigate、merge-closeout→merge、pr-batch→pr-batch（複数の PR 向けの条件）、merge-sweep→merge-sweep（複数の PR を 1 本の統合 PR にまとめる。ベースへのマージは許さない）、pr-flow→pr-flow（PR 1 本のレビュー・修正・コメント。pr が必須で、issues・prs・close・yes・base は invalid_args。comment の 1 行目が旗 --fix・--post-comments・--merge（--head <sha> も可）だけでできているときだけ、その旗が command に付き（旗のあとに文が続く 1 行目は旗として読まず、--merge も効かない）、--merge のときは head（40 桁の小文字 hex）が必須（無い・形違いは invalid_args で、送らない。--merge が無くても head があれば形を確かめて --head <sha> を付ける）。--merge があるときだけ profile が pr-flow-merge になって通常マージを許す。ないときはマージしない）。受け付ける skill の名前の全部は、inputSchema の skill の enum に並ぶ。cwd は必須で、許可されたフォルダの下の既存ディレクトリ（idle のペインは、いまの作業フォルダが cwd と同じときだけ空きとして使う）。" +
-		"受理したペインのメモの accepted_via は task。" +
+		"受理したペインのメモの accepted_via は task。note を渡すと受理したペインのメモに載り、queue_get・queue_list にも出る。" +
 		"issue-sweep・refine-sweep（スイープ系）は、同じ repo のスイープ系が starting・作業中のあいだ流さず順番待ちに残し（queue_list・queue_get の held_by に前の queue_id）、後ろのほかの依頼（スイープ系でない・別の repo）は先に流す。" +
 		"front: true で順番待ちの先頭（waiting の先頭。先頭へ入れた順）に入れる（走っている依頼・starting は追い越さない）。pr-batch・merge-sweep は prs で PR を渡し（profile は pr-batch・merge-sweep）、plugin_dir で Claude Code の plugin（claude のとき）を渡して起動できる。"
 	descNotifyAdd      = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。secret（任意）を渡すと、この送り先への通知に [webhook] の secret と同じ形の署名（X-Swarm-Console-Signature: sha256=<本文の HMAC-SHA256>）が付く。secret は書き込み専用で応答に出ない（has_secret の真偽だけ返す）。省略すると署名は付かない。トークンは付かない。"
@@ -45,6 +45,9 @@ const (
 	pluginDirPropDesc = "Claude Code の plugin のフォルダの絶対パス（.claude-plugin/plugin.json があること。agent が claude のときだけ。ほかは invalid_args）。" +
 		"config の plugin_dir_roots（既定 ~/.nefos-base/skills/）の下だけ。shell のペインから起動するとき claude に --plugin-dir を付け、command の 1 行目は /<plugin.json の name>:<skill> になる。" +
 		"idle のペインは、同じ plugin_dir で起動したものだけ空きとして使う（plugin_dir の無い依頼は plugin_dir で起動したペインを使わない）。重複判定には使わない"
+	notePropDesc = "受理したペインのメモに載せる項目（任意。note_set の set と同じキー・型・上限・秘密検査。例 from・started_by・items・next）。updated_at・log・accepted_via・notify_to・未知のキーは invalid_args。" +
+		"repo は常にこの依頼の repo、items は渡せばサーバーが issues・pr・prs から作る値より優先し（null・[] は消す）、model・thinking は shell のペインを起動するときに指定した引数が優先する。渡さない項目はペインのメモの値を残す。" +
+		"from は「誰が頼んだか」をメモに残すもので、サーバーはそこへ通知を届けない（通知の送り先は notify_id）。null・{} は渡していない扱い"
 	modelPropDesc    = "起動時のモデル。英数字と . _ : / @ - だけ・100 字まで（例 anthropic/claude-opus-5-5）。照合・実在確認はしない。省略すると旗を付けない"
 	thinkingPropDesc = "起動時の思考の強さ。off・minimal・low・medium・high・xhigh・max・auto のどれか（小文字）。" +
 		"omp は --thinking。claude は --effort で、low・medium・high・xhigh・max だけ（off・minimal・auto は invalid_thinking）。codex は指定できない（thinking_not_applicable）。省略すると旗を付けない"

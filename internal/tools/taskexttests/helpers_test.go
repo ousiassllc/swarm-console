@@ -69,16 +69,31 @@ type rec struct {
 	toolstest.Ops
 	reg *reg
 
-	mu    sync.Mutex
-	calls []pane.DispatchArgs
+	mu      sync.Mutex
+	calls   []pane.DispatchArgs
+	seq     []pane.DispatchResult // 先頭から 1 回ずつ返す（尽きたら受理）
+	onClose func()                // 閉じる直前に呼ぶ
 }
 
 func (r *rec) Dispatch(_ context.Context, ref pane.Ref, a pane.DispatchArgs) (pane.DispatchResult, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, a)
+	res := pane.DispatchResult{OK: true, State: agent.StateWorking, Accepted: true, Sent: true}
+	if len(r.seq) > 0 {
+		res, r.seq = r.seq[0], r.seq[1:]
+	}
 	r.mu.Unlock()
-	r.reg.setState(ref.ID, agent.StateWorking)
-	return pane.DispatchResult{OK: true, State: agent.StateWorking, Accepted: true, Sent: true}, nil
+	if res.Accepted {
+		r.reg.setState(ref.ID, agent.StateWorking)
+	}
+	return res, nil
+}
+
+func (r *rec) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
+	if r.onClose != nil {
+		r.onClose()
+	}
+	return r.Ops.Close(ctx, ref)
 }
 
 func (r *rec) total() int {

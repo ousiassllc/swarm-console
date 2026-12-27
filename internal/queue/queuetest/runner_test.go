@@ -10,6 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 )
 
@@ -88,13 +89,13 @@ func (c *closer) count() int {
 }
 
 // startRunner は rig の Scheduler にランナーをつけて動かす。終了は t.Cleanup でも行う。
-func startRunner(t *testing.T, r *rig, s *sender, c *closer) (run *queue.Runner, stop func()) {
+func startRunner(t *testing.T, r *rig, s *sender, c *closer) (run *autorun.Runner, stop func()) {
 	t.Helper()
 	var closeFn queue.CloseFunc
 	if c != nil {
 		closeFn = c.close
 	}
-	run = queue.NewRunner(r.Scheduler, r.Reg, s.send, closeFn, nil)
+	run = autorun.New(r.Scheduler, r.Reg, s.send, closeFn, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := run.Start(ctx)
 	var once sync.Once
@@ -104,7 +105,7 @@ func startRunner(t *testing.T, r *rig, s *sender, c *closer) (run *queue.Runner,
 }
 
 // free は pos のペインを states にして、新しいスナップショットとして観測させる（ペインが空いた・変わった）。
-func (r *rig) free(run *queue.Runner, states map[string]agent.State) {
+func (r *rig) free(run *autorun.Runner, states map[string]agent.State) {
 	r.Clk.Advance(time.Second)
 	r.Reg.set(r.Clk.Now(), states)
 	run.Observe(r.Reg.get())

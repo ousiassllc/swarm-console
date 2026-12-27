@@ -66,7 +66,7 @@ func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission,
 	if claim != nil {
 		s.events.Started(eventOf(&claim.Entry, claim.Ref, claim.Entry.QueuedAt))
 	} else {
-		s.kick() // 先に流せる別の待ちがあれば、それを流してもらう
+		s.Kick() // 先に流せる別の待ちがあれば、それを流してもらう
 	}
 	return sub, nil
 }
@@ -140,7 +140,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 	if e == nil || (only != "" && e.ID != only) {
 		return nil
 	}
-	e.State, e.Pane, e.PanePos, e.PaneLocal = StateStarting, p.ID, p.ReportPos(), p.LocalPos()
+	e.State, e.Pane, e.PanePos, e.PaneLocal, e.ServerStart = StateStarting, p.ID, p.ReportPos(), p.LocalPos(), snap.ServerStart
 	s.reserved[p.ID] = e.ID
 	return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 }
@@ -251,6 +251,6 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 		delete(s.reserved, ref.ID)
 		s.dispatched++
 		s.mu.Unlock()
-		s.kick() // 通常の dispatch が終わってペインの予約が解けた。待ちを流せるかもしれない
+		s.Kick() // 通常の dispatch が終わってペインの予約が解けた。待ちを流せるかもしれない
 	}), nil
 }

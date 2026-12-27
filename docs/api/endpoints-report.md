@@ -202,6 +202,7 @@
 | `close` | string | 任意（`merge-closeout`） | close する Issue 番号を `"#120 #121"` の形で。文字列だけ（配列・数値・形違いは `invalid_args`）。省略と空文字は 1 件も close しない |
 | `yes` | boolean | 任意（`merge-closeout`） | `true` で `command` に `--yes` を付ける |
 | `autoclose` | boolean | 任意 | 既定 `true`。`false` なら受理しても自動クローズの対象にしない（自動クローズの対象は `dispatch_task` が受理したペインだけ。手で流す `dispatch` は対象外で `autoclose` を取らない。Issue #180）。受理したらメモに `accepted_via: "task"` を書く |
+| `note` | object | 任意 | 受理したペインのメモに載せる項目（Issue #253。下の「`note`」） |
 
 組み立て（`dispatch` の「指示文の組み立て」と同じ形）：
 
@@ -210,7 +211,17 @@
 | `command` | `issue-sweep` など：`/<skill> #<issue>… <comment 先頭のフラグ>… [--base <base>]`（例 `/issue-sweep #172 #173 --single-pr --base main`。`refine-sweep` は `issues` を省略すると `/refine-sweep <comment 先頭のフラグ>… [--base <base>]`。`issues` の無い `bug-fix-wt` は `/bug-fix-wt <comment 先頭のフラグ>… [--base <base>]`）。`merge-closeout`：`/merge-closeout <pr> --head <sha> [--close "#N #M"] [--yes]`（スキルの呼び出し。自動の挿入ではない）。`pr-flow`：`/pr-flow #<pr> [--fix] [--post-comments] [--merge] [--head <sha>]`（旗は `comment` の 1 行目が旗だけでできているときだけ写す。`--head <sha>` は `head` があるとき最後に付く。`--merge` があれば `profile` は `pr-flow-merge`、無ければ `pr-flow`）。`merge-sweep`：`/merge-sweep #<pr>… [--base <base>]`（`comment` の旗は `command` に写さない。`--max-fix <N>`（CI 落ちの直しの上限。既定 3）は `comment` の追加条件として渡る）。`pr-batch`：`/pr-batch #<pr>… [--review fix\|ai] [--max-fix <N>] [--base <base>]`。`--review`・`--max-fix` は `comment` の先頭に並べた旗（`--review fix`・`--max-fix 3`。書いた順に 1 回ずつ。`--review` は `fix`・`ai`、`--max-fix` は 0〜999）から写し、無ければ付けない。値が不正（`--review x`・`--max-fix abc`・`--review=fix`・値なし）か同じ旗が 2 回あれば `invalid_args`（`field: "comment"`）。`comment` 全文はこれまでどおり末尾の追加条件にもなる。`plugin_dir` があるときは、どの skill も 1 行目の `/<skill>` が `/<plugin.json の name>:<skill>` になる（例 `/nefos-base:issue-sweep #135 #136 --single-pr --base main`。`skill` の検証と `profile` の対応は素の名前のまま）。`merge-closeout` 以外の `command` に `/merge-closeout` は付かない |
 | `task` | 固定の短い 1 文（`<repo> の #<n>… を <skill> で扱う（ベース <base>）。`、`<repo> の PR #<n> をマージする。`、`issues` の無い `bug-fix-wt` は `リポジトリ <repo> を bug-fix-wt で扱う（ベース <base>）。対象の Issue は無い。直す内容は、下の「条件」の末尾に書いてある。それをバグ報告として扱い、症状のヒアリングから始めない。`（`base` が無ければ括弧ごと無し。引数なしの `/bug-fix-wt` がユーザーへのヒアリングを始めないように書く）、`<repo> の PR #<n> を pr-flow で扱う（<旗>）。`、`<repo> の PR #<n>… を pr-batch でマージまで進める（ベース <base>）。`、`<repo> の PR #<n>… を merge-sweep で1本の PR にまとめる（ベース <base>）。`）。人の名前・経緯は足さない |
 | 条件 | 同じ `skill`＋`issues`（または `pr`）＋`comment`＋ペインなら `dispatch` と同じ順・同じ文面（共通 → profile → `comment` の各行）。`merge` は共通を付けない |
-| `note` | `repo` と `items`（`#172`・`PR #175`。`pr-batch`・`merge-sweep` は PR ごとに `PR #n`）。送信後に保存し（P-23）、`shell` から起動したときは指定した `model`・`thinking` も書く（省略した項目は書かない） |
+| `note` | `repo` と `items`（`#172`・`PR #175`。`pr-batch`・`merge-sweep` は PR ごとに `PR #n`）に、`note` 引数の項目を重ねる（下の「`note`」）。送信後に保存し（P-23）、`shell` から起動したときは指定した `model`・`thinking` も書く（省略した項目は書かない） |
+
+##### `note`（Issue #253）
+
+キー・型・上限・秘密検査は [`note_set`](endpoints.md) の `set` と同じ（例：`from`・`started_by`・`items`・`next`）。読み取り専用のキー（`updated_at`・`log`・`accepted_via`・`notify_to`）・未知のキー・型違い・上限超えは `invalid_args`、秘密に見える値は `secret_detected` で、何も積まず送らない。省略・`null`・`{}` は渡していない扱い。
+
+- サーバーの `repo`・`items` の上に `note` を重ねる。`items` は `note` が勝つ（`null`・`[]` は消す）。`repo` は常に `dispatch_task` の `repo`（`note.repo` は検証だけして使わない）。
+- `shell` から起動するときに指定した `model`・`thinking` 引数は、`note` の同じキーより優先してペインのメモに書く。指定しなければ `note` の値を書く。`accepted_via`・`notify_to` はサーバーだけが書く。
+- 渡さないキーは、ペインのメモの前の値を残す（`note_set` のマージと同じ）。
+- 重ねた結果は `queue.json` に保存し、順番待ち・再起動・再送のあとも残る。`note` を渡した依頼は [`queue_get`・`queue_list`](endpoints-queue.md#queue_listreportops) にも出る（`shell` から起動して受理した依頼は、ペインのメモと同じく起動時の `model`・`thinking` 引数を重ねた値）。再起動の整理で受理済みと分かった依頼も、ペインのメモに `note` と `accepted_via` を書く（このときは起動したかが分からないので、起動時の引数は重ねない。tmux サーバーが起動し直していれば、同じペイン ID は別のペインなので書かない）。`report_to`・`approval` は、検証した項目だけに書き直して保存する。
+- `note.from` は「誰が頼んだか」をペインのメモに残すもので、呼び出し元が自分の完了の中継で読む。サーバーはそこへ通知を届けない。webhook の送り先は `notify_id`（[§5.11](endpoints-notify.md#511-dispatch_task-の-notify_id)。Issue #195）。
 
 応答はすぐ返る。順番待ちに入れたとき：
 

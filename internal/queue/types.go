@@ -73,13 +73,17 @@ type Entry struct {
 	Task       string                     `json:"task"`
 	ExtraRules []string                   `json:"extra_rules,omitempty"`
 	Note       map[string]json.RawMessage `json:"note,omitempty"`
+	// NoteGiven は dispatch_task に空でない note を渡した依頼。これだけ queue_get・queue_list に note を出し、受理後も作業中の間は引ける。
+	NoteGiven bool `json:"note_given,omitempty"`
 
 	// Pane・PanePos は starting のとき予約中のペイン（tmux ID・位置）。failed には、送ろうとしたペインを残す。
-	Pane      string     `json:"pane,omitempty"`
-	PanePos   string     `json:"pane_pos,omitempty"`
-	PaneLocal string     `json:"pane_local,omitempty"` // セッション内の位置（webhook の pane）
-	FailedAt  *time.Time `json:"failed_at,omitempty"`
-	Reason    string     `json:"reason,omitempty"`
+	Pane      string `json:"pane,omitempty"`
+	PanePos   string `json:"pane_pos,omitempty"`
+	PaneLocal string `json:"pane_local,omitempty"` // セッション内の位置（webhook の pane）
+	// ServerStart は予約したときの tmux サーバーの起動時刻（ペイン ID は再起動で使い回される。Reconcile がメモを書く前に照合する）。
+	ServerStart string     `json:"server_start,omitempty"`
+	FailedAt    *time.Time `json:"failed_at,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
 
 	// SendingAt は送り始めた時刻（予約しただけなら nil）。送る直前に保存し、再起動のとき「送ったかもしれない」依頼を見分ける（Reconcile）。
 	SendingAt *time.Time `json:"sending_at,omitempty"`
@@ -115,16 +119,11 @@ func (e *Entry) clone() Entry {
 		t := *e.SendingAt
 		c.SendingAt = &t
 	}
-	if e.Note != nil {
-		c.Note = make(map[string]json.RawMessage, len(e.Note))
-		for k, v := range e.Note {
-			c.Note[k] = slices.Clone(v)
-		}
-	}
+	c.Note = cloneNote(e.Note)
 	return c
 }
 
-// active は受理された（ペインが作業中の）依頼の重複判定用の記録。一覧には出さない。
+// active は受理された（ペインが作業中の）依頼の重複判定用の記録。note を渡した依頼（Noted）だけは queue_get・queue_list の accepted に出す。
 // 受理したペインが idle・shell に戻るか消えるまで残す（working・asking・stalled など、それ以外の間は残す）。
 type active struct {
 	Key        string    `json:"key"`
@@ -134,7 +133,7 @@ type active struct {
 	PanePos    string    `json:"pane_pos"`
 	AcceptedAt time.Time `json:"accepted_at"`
 
-	// 以下は自動クローズの通知（pane.idle_report）に載せる、依頼の識別（Entry と同じ項目。comment・task・note は持たない）。
+	// 以下は自動クローズの通知（pane.idle_report）に載せる、依頼の識別（Entry と同じ項目。comment・task は持たない）。
 	Repo   string `json:"repo,omitempty"`
 	Skill  string `json:"skill,omitempty"`
 	Issues []int  `json:"issues,omitempty"`
@@ -148,6 +147,8 @@ type active struct {
 	// Cwd は sweep_status が .sweep/ を探す作業フォルダ（古い記録には無い）。PluginDir は受理した依頼の plugin_dir（idle に戻ったとき pluginpane.Records に覚える）。
 	Cwd       string `json:"cwd,omitempty"`
 	PluginDir string `json:"plugin_dir,omitempty"`
+	// Noted は note を渡した依頼だけ。作業中の間だけ持ち、closable には写さない。
+	Noted *noted `json:"noted,omitempty"`
 }
 
 // closable は自動クローズの対象（Issue #177 決定事項 7）：dispatch_task が受理して、ペインが idle に戻った（active から外れた）依頼。

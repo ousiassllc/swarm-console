@@ -10,6 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/tools"
@@ -90,7 +91,7 @@ func TestBugFixWithoutIssuesWaitsAndRuns(t *testing.T) {
 	if c := e.must(t, "queue_cancel", `{"queue_id":"`+canceled["queue_id"].(string)+`"}`); c["canceled"] != true {
 		t.Errorf("queue_cancel = %v", c)
 	}
-	run := queue.NewRunner(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
+	run := autorun.New(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := run.Start(ctx)
 	t.Cleanup(func() { cancel(); wait() })

@@ -48,6 +48,7 @@ func (s *Scheduler) addClosableLocked(snap *pane.Snapshot, a active, p *pane.Pan
 	if s.exclude != nil && s.exclude(p.Session, p.LocalPos()) {
 		return
 	}
+	a.Noted = nil // 作業は終わった。note は queue_get・queue_list に出さないので、持ち越さない
 	s.closable = append(s.closable, closable{active: a, ServerStart: snap.ServerStart, AgentPID: p.AgentPID})
 }
 

@@ -21,6 +21,10 @@ type Listed struct {
 func (s *Scheduler) List(visible func(session string) bool) []Listed {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listLocked(visible)
+}
+
+func (s *Scheduler) listLocked(visible func(session string) bool) []Listed {
 	s.expireLocked()
 	out := []Listed{}
 	pos := s.positionsLocked()
@@ -76,7 +80,7 @@ func (s *Scheduler) Cancel(ctx context.Context, id string, visible func(session 
 			s.entries = slices.Insert(s.entries, i, e)
 			return CancelResult{}, err
 		}
-		s.kick() // 取り消しで、ほかの待ちが先に流れるかもしれない
+		s.Kick() // 取り消しで、ほかの待ちが先に流れるかもしれない
 		return CancelResult{Canceled: true}, nil
 	}
 	for _, a := range s.active {
@@ -108,7 +112,7 @@ func (s *Scheduler) MoveFront(ctx context.Context, id string, visible func(sessi
 			s.entries, e.Front = prev, wasFront
 			return 0, err
 		}
-		s.kick() // 順番が変わった。先頭の待ちを先に流せるかもしれない
+		s.Kick() // 順番が変わった。先頭の待ちを先に流せるかもしれない
 		return s.positionLocked(id), nil
 	}
 	for _, a := range s.active {

@@ -81,7 +81,7 @@ func (s *Scheduler) BeginClose(t Target) (release func(), ok bool) {
 			}
 		}
 		s.mu.Unlock()
-		s.kick()
+		s.Kick()
 	}, true
 }
 
