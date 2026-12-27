@@ -77,7 +77,7 @@ swarm-console/
 │   ├── tools/                ツールの組み立て（`New`・`Registry`。resources 用の窓口）。Linterly のディレクトリ上限のため、ハンドラは下の 3 つに分ける
 │   │   ├── toolkit/          ハンドラの共有部品（`Tool`・`Result`・`Deps`・`Env`、引数の検証、JSON Schema の部品、エラー本文、監査用の `Audit`）
 │   │   ├── view/             読み取り系 15 ツールのハンドラと、resources が使う同じ本文の組み立て
-│   │   └── ops/              操作系 16 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`、`dispatch_task` は `ops/task*.go`（メモの組み立ては `ops/tasknote`）、`queue_cancel` は `ops/queue_cancel.go`、`queue_move_front` は `ops/queue_move_front.go`）
+│   │   └── ops/              操作系 16 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`、`dispatch_task` は `ops/task*.go`（メモの組み立ては `internal/tasknote`）、`queue_cancel` は `ops/queue_cancel.go`、`queue_move_front` は `ops/queue_move_front.go`）
 │   ├── pane/                 ペイン台帳、位置解決、スナップショット、サンプラー、ロック、操作の実行
 │   │   ├── layout/           位置の命名と段ごとの列数の計算（`pane.NamePositions`・`pane.NameLocalPositions`・`pane.ComputeLayout` の本体。Linterly のディレクトリ上限のため分離。`pane` を import しない）
 │   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）

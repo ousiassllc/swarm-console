@@ -12,7 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/session"
-	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasknote"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )

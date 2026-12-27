@@ -69,9 +69,10 @@ type rec struct {
 	toolstest.Ops
 	reg *reg
 
-	mu    sync.Mutex
-	calls []pane.DispatchArgs
-	seq   []pane.DispatchResult // 先頭から 1 回ずつ返す（尽きたら受理）
+	mu      sync.Mutex
+	calls   []pane.DispatchArgs
+	seq     []pane.DispatchResult // 先頭から 1 回ずつ返す（尽きたら受理）
+	onClose func()                // 閉じる直前に呼ぶ
 }
 
 func (r *rec) Dispatch(_ context.Context, ref pane.Ref, a pane.DispatchArgs) (pane.DispatchResult, error) {
@@ -86,6 +87,13 @@ func (r *rec) Dispatch(_ context.Context, ref pane.Ref, a pane.DispatchArgs) (pa
 		r.reg.setState(ref.ID, agent.StateWorking)
 	}
 	return res, nil
+}
+
+func (r *rec) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
+	if r.onClose != nil {
+		r.onClose()
+	}
+	return r.Ops.Close(ctx, ref)
 }
 
 func (r *rec) total() int {

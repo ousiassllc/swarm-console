@@ -220,7 +220,7 @@
 - サーバーの `repo`・`items` の上に `note` を重ねる。`items` は `note` が勝つ（`null`・`[]` は消す）。`repo` は常に `dispatch_task` の `repo`（`note.repo` は検証だけして使わない）。
 - `shell` から起動するときに指定した `model`・`thinking` 引数は、`note` の同じキーより優先してペインのメモに書く。指定しなければ `note` の値を書く。`accepted_via`・`notify_to` はサーバーだけが書く。
 - 渡さないキーは、ペインのメモの前の値を残す（`note_set` のマージと同じ）。
-- 重ねた結果は `queue.json` に保存し、順番待ち・再起動・再送のあとも残る。`note` を渡した依頼は [`queue_get`・`queue_list`](endpoints-queue.md#queue_listreportops) にも出る（起動時の `model`・`thinking` 引数で上書きする前の値）。
+- 重ねた結果は `queue.json` に保存し、順番待ち・再起動・再送のあとも残る。`note` を渡した依頼は [`queue_get`・`queue_list`](endpoints-queue.md#queue_listreportops) にも出る（`shell` から起動して受理した依頼は、ペインのメモと同じく起動時の `model`・`thinking` 引数を重ねた値）。再起動の整理で受理済みと分かった依頼も、ペインのメモに `note` と `accepted_via` を書く（このときは起動したかが分からないので、起動時の引数は重ねない）。
 - `note.from` は「誰が頼んだか」をペインのメモに残すもので、呼び出し元が自分の完了の中継で読む。サーバーはそこへ通知を届けない。webhook の送り先は `notify_id`（[§5.11](endpoints-notify.md#511-dispatch_task-の-notify_id)。Issue #195）。
 
 応答はすぐ返る。順番待ちに入れたとき：

@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 )
 
 // SendFunc は予約済みの 1 件を実際に送る処理（tmux の操作）。ロックの外で呼ばれる。
@@ -169,6 +170,9 @@ func (s *Scheduler) requeue(c Claim) {
 
 // markAccepted は c を一覧から外し、作業中として重複判定用に残す（accepted 後）。
 func (s *Scheduler) markAccepted(c Claim) {
+	if c.PaneState == agent.StateShell && c.Entry.NoteGiven { // 起動した。queue_get の note も、ペインのメモと同じく起動の引数が勝つ
+		c.Entry.Note = tasknote.WithStart(c.Entry.Note, agent.StartOptions{Model: c.Entry.Model, Thinking: c.Entry.Thinking})
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.acceptLocked(&c.Entry, c.Ref.ID, c.Ref.Pos)

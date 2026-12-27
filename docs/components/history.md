@@ -53,4 +53,4 @@
 | 2.36 | 2026-12-15 | `destination`：送り先ごとの `secret`（`SetSecret`・`HasSecret`。`Route` が署名の鍵を渡す）。`tools`：`notify_set_secret`（/ops のみ）。`cmd`：`notify secret`・`notify add --secret-file` | Issue #197 |
 | 2.37 | 2026-12-18 | パッケージ構成・§5.3：`pane_tool_calls`・`pane_tool_output`（`tools/view/toolcalls.go`）、`agent.ToolCallProbe`、`agent/omp/toolcalls`（記録の jsonl を後ろ向きに読む）、`toolkit.Deps.ToolProbes`、`safety.RedactSecrets`。ツール 30→32 | Issue #227 |
 | 2.38 | 2026-12-22 | パッケージ構成・§5.3：`queue/dedicatedpane`（専用のペインの記録。`queue.json` の `dedicated_panes`）、`Scheduler.SetDedicated`・`Dedicated`、`freePaneLocked`・`pruneClosableLocked` が専用のペインを外す。`queue/requestkey`（重複の鍵。`queue.Key` から移した）。`tools/ops/panereserve`（`pane_reserve`）。`pane.PaneState.Reserved`（`panes_status` が返す直前に足す）。ツール 32→33 | Issue #234 |
-| 2.39 | 2026-12-28 | パッケージ構成・§5.3：順番待ちの自動消化を `queue/autorun`、ペインのメモの組み立てを `tools/ops/tasknote` に分離。`queue` に `note` つきの受理済みの読み取り（`ListWithAccepted`・`GetAccepted`） | Issue #253 |
+| 2.39 | 2026-12-28 | パッケージ構成・§5.3：順番待ちの自動消化を `queue/autorun`、ペインのメモの組み立てを `tasknote` に分離。`queue` に `note` つきの受理済みの読み取り（`ListWithAccepted`・`GetAccepted`） | Issue #253 |

@@ -2,6 +2,9 @@ package taskexttests_test
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/tools"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
@@ -62,6 +66,15 @@ func TestTaskNoteOnFreePane(t *testing.T) {
 	if n["accepted_via"] != notes.AcceptedViaTask {
 		t.Errorf("accepted_via = %v", n["accepted_via"])
 	}
+	text, err := e.call(t, "report", `{"pane":"T1"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"nefos-base", "yuta", "nb-1", "レビューを依頼する"} {
+		if !strings.Contains(text, v) {
+			t.Errorf("report に %s がありません: %s", v, text)
+		}
+	}
 	id := m["queue_id"].(string)
 	g := e.get(t, id)
 	if g["state"] != "working" || g["pane"] != "T1" || g["session"] != "0" || g["title"] == "" || g["queued_at"] == "" {
@@ -85,14 +98,14 @@ func TestTaskNoteOnFreePane(t *testing.T) {
 	if a := e.accepted(t); a != nil {
 		t.Errorf("作業が終わったあとの accepted = %v", a)
 	}
-	_, err := e.call(t, "queue_get", `{"queue_id":"`+id+`"}`)
+	_, err = e.call(t, "queue_get", `{"queue_id":"`+id+`"}`)
 	wantErr(t, err, apperr.NotFound)
 }
 
 // reload は queue.json を読み直した Scheduler と Tools に差し替える（サーバーの再起動）。
 func (e *env) reload(t *testing.T) {
 	t.Helper()
-	q, err := queue.New(queue.Options{Path: e.QueuePath, Clock: e.Clock, Panes: e.reg})
+	q, err := queue.New(queue.Options{Path: e.QueuePath, Clock: e.Clock, Panes: e.reg, Recovered: tasknote.Recover(e.Notes, slog.New(slog.DiscardHandler))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,10 +145,47 @@ func TestTaskNoteSurvivesQueueAndReload(t *testing.T) {
 	wantCallerMemo(t, g["note"].(map[string]any))
 }
 
+// Issue #253: 送っている最中にサーバーが止まり、再起動で受理済みと分かった依頼は、note をペインのメモに書く。
+func TestTaskNoteWrittenByReconcile(t *testing.T) {
+	e := newEnv(t, allWorking)
+	id := e.must(t, "dispatch_task", e.task(sweepArgs+","+callerNote))["queue_id"].(string)
+	e.reg.setState("%2", agent.StateIdle)
+	claim, err := e.Queue.ClaimNext(context.Background())
+	if err != nil || claim == nil {
+		t.Fatalf("予約できません: %v", err)
+	}
+	var sending []byte // 送っている最中の queue.json
+	_, err = e.Queue.Run(context.Background(), *claim, func(context.Context, queue.Claim) (bool, error) {
+		var rerr error
+		sending, rerr = os.ReadFile(e.QueuePath)
+		return false, rerr
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.QueuePath, sending, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.reload(t)
+	e.reg.setState("%2", agent.StateWorking)
+	if err := e.Queue.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := e.memo(t, "T2")
+	wantCallerMemo(t, n)
+	if n["accepted_via"] != notes.AcceptedViaTask {
+		t.Errorf("accepted_via = %v", n["accepted_via"])
+	}
+	wantCallerMemo(t, e.get(t, id)["note"].(map[string]any))
+}
+
 // Issue #253: repo はサーバーの値、items は呼び出し側、起動時の model・thinking は引数が note より優先する。渡さない引数は note の値が残る。
 func TestTaskNoteOverrideRules(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateShell})
-	e.must(t, "dispatch_task", e.task(sweepArgs+`,"model":"anthropic/arg-model","note":{"repo":"other/repo","items":["x"],"model":"anthropic/note-model","thinking":"low"}`))
+	id := e.must(t, "dispatch_task", e.task(sweepArgs+`,"model":"anthropic/arg-model","note":{"repo":"other/repo","items":["x"],"model":"anthropic/note-model","thinking":"low"}`))["queue_id"].(string)
+	if g := e.get(t, id)["note"].(map[string]any); g["model"] != "anthropic/arg-model" || g["thinking"] != "low" {
+		t.Errorf("受理後の queue_get の note = %v", g)
+	}
 	n := e.memo(t, "T1")
 	if n["repo"] != "ousiassllc/swarm-console" || !reflect.DeepEqual(n["items"], []any{"x"}) || n["model"] != "anthropic/arg-model" || n["thinking"] != "low" {
 		t.Errorf("memo = %v", n)
@@ -143,7 +193,7 @@ func TestTaskNoteOverrideRules(t *testing.T) {
 
 	// items の null は、サーバーが作る items を入れずに消す。
 	e = newEnv(t, allWorking)
-	id := e.must(t, "dispatch_task", e.task(sweepArgs+`,"note":{"items":null}`))["queue_id"].(string)
+	id = e.must(t, "dispatch_task", e.task(sweepArgs+`,"note":{"items":null}`))["queue_id"].(string)
 	note := e.get(t, id)["note"].(map[string]any)
 	if v, ok := note["items"]; !ok || v != nil {
 		t.Errorf("note = %v", note)
@@ -208,7 +258,16 @@ func TestTaskNoteKeptOnResendAndFailure(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
 	e.ops.CloseRes = pane.CloseResult{OK: true, State: agent.StateShell}
 	e.ops.seq = []pane.DispatchResult{notAccepted, accepted}
-	id := e.must(t, "dispatch_task", e.task(sweepArgs+","+callerNote))["queue_id"].(string)
+	e.ops.onClose = func() { // 1 回目の送信で保存したメモを消す。残るのは再送で保存したものだけ
+		if _, err := e.Notes.Set(context.Background(), "%1", map[string]json.RawMessage{"from": []byte("null"), "started_by": []byte("null"), "items": []byte("null"), "next": []byte("null"), "repo": []byte("null")}); err != nil {
+			t.Error(err)
+		}
+	}
+	m := e.must(t, "dispatch_task", e.task(sweepArgs+","+callerNote))
+	if m["state"] != "working" || e.ops.total() != 2 {
+		t.Fatalf("再送 = %v, 送信 %d 回", m, e.ops.total())
+	}
+	id := m["queue_id"].(string)
 	wantCallerMemo(t, e.memo(t, "T1"))
 	wantCallerMemo(t, e.get(t, id)["note"].(map[string]any))
 

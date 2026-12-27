@@ -2,7 +2,9 @@
 package tasknote
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"strconv"
 
@@ -54,4 +56,17 @@ func WithStart(note map[string]json.RawMessage, opts agent.StartOptions) map[str
 		}
 	}
 	return out
+}
+
+// Recover は、再起動の整理で受理済みと分かった依頼のメモを書く queue.Options.Recovered を返す（送ったあと、メモを保存する前にサーバーが止まった分）。
+// 失敗しても依頼は受理済みなので、ログに残して続ける。
+func Recover(store notes.Store, logger *slog.Logger) func(context.Context, string, map[string]json.RawMessage) {
+	return func(ctx context.Context, paneID string, note map[string]json.RawMessage) {
+		if _, err := store.Set(ctx, paneID, note); err != nil {
+			logger.Warn("再起動後のメモの保存に失敗しました", "pane", paneID, "code", string(apperr.As(err).Code))
+		}
+		if err := store.MarkAccepted(ctx, paneID, notes.AcceptedViaTask); err != nil {
+			logger.Warn("受理の経路（accepted_via）をメモに書けませんでした", "pane", paneID, "code", string(apperr.As(err).Code))
+		}
+	}
 }

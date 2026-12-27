@@ -13,7 +13,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/render"
-	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasknote"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 

@@ -30,6 +30,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/safety"
 	"github.com/ousiassllc/swarm-console/internal/server"
 	"github.com/ousiassllc/swarm-console/internal/store"
+	"github.com/ousiassllc/swarm-console/internal/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tmux"
 	"github.com/ousiassllc/swarm-console/internal/tools"
 	"github.com/ousiassllc/swarm-console/internal/webhook"
@@ -169,7 +170,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		return nil, err
 	}
 	sched, err = queue.New(queue.Options{
-		Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh), Exclude: cfg.AutoClose.Excluded, HoldLimit: cfg.Ops.HoldLimit,
+		Path: cfg.QueuePath, Clock: clk, Panes: reg, Logger: logger, Events: queueSinks(logger, wh), Exclude: cfg.AutoClose.Excluded, HoldLimit: cfg.Ops.HoldLimit, Recovered: tasknote.Recover(store, logger),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("queue.json を開けません: %w", err)
