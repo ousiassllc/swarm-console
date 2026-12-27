@@ -3,6 +3,7 @@ package taskexttests_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -109,14 +110,23 @@ func TestImplAndResolveConflictsInvalidArgs(t *testing.T) {
 }
 
 func TestImplAndResolveConflictsPluginDirCommands(t *testing.T) {
-	e, dir := pluginEnv(t, allWorking)
-	for _, c := range []struct{ extra, want string }{
+	cases := []struct{ extra, want string }{
 		{implArgs("--no-pr 検索を足す"), "/nefos-base:impl --no-pr"},
 		{`"skill":"resolve-conflicts","pr":7,"comment":"--fix"`, "/nefos-base:resolve-conflicts #7"},
-	} {
+	}
+	e, dir := pluginEnv(t, allWorking)
+	for _, c := range cases {
 		m := e.must(t, "dispatch_task", e.claudeTask(dir, c.extra))
 		if got := e.firstLine(t, m["queue_id"].(string)); got != c.want {
 			t.Errorf("command = %q, want %q", got, c.want)
+		}
+	}
+	e, dir = pluginEnv(t, map[string]agent.State{"T1": agent.StateShell, "T2": agent.StateShell}) // plugin_dir の依頼は、plugin なしの idle は使わない
+	for _, c := range cases {
+		m := e.must(t, "dispatch_task", e.claudeTask(dir, c.extra))
+		sent, _ := m["sent"].(string)
+		if got, _, _ := strings.Cut(sent, "\n"); got != c.want {
+			t.Errorf("sent の 1 行目 = %q, want %q", got, c.want)
 		}
 	}
 }
