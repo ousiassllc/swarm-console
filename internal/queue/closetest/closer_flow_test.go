@@ -11,6 +11,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 )
 
@@ -31,7 +32,7 @@ func TestAutoCloseReservesPaneThenQueueFlows(t *testing.T) {
 		}
 	}
 	snd := newSender(g.rig)
-	run := queue.NewRunner(g.Scheduler, g.Reg, snd.send, g.cl.close, nil)
+	run := autorun.New(g.Scheduler, g.Reg, snd.send, g.cl.close, nil)
 	g.idleFor(t, queue.IdleConfirm)
 
 	if g.cl.count() != 1 {

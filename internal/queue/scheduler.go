@@ -115,17 +115,6 @@ func New(opts Options) (*Scheduler, error) {
 	return s, nil
 }
 
-// Wake は、待ちを流せるかもしれない変化（待ちが入った・取り消された・ペインの予約が解けたなど）を知らせる。
-// 変化がまとまっても 1 回だけ届く。順番待ちの自動消化（Runner）が、スナップショットの観測と一緒に待つ。
-func (s *Scheduler) Wake() <-chan struct{} { return s.wake }
-
-func (s *Scheduler) kick() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
-
 // Claimable は snap のうえで、順番待ちのどれかを今すぐ流せる（空きペインがある）か。ClaimNext の前の安い確認（Refresh しない）。
 // 受理済みの記録のうちペインが空いたものは、ここで外れる（ペインが空いたことを、まず知るための入口）。
 func (s *Scheduler) Claimable(snap *pane.Snapshot) bool {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/clock"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
 
@@ -180,6 +181,9 @@ func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title, NoAutoClose: e.NoAutoClose, NotifyID: e.NotifyID,
 		Cwd: e.Cwd, PluginDir: e.PluginDir,
 	}
+	if e.NoteGiven {
+		a.Noted = &noted{QueuedAt: e.QueuedAt, PRs: slices.Clone(e.PRs), Head: e.Head, Note: cloneNote(e.Note)}
+	}
 	if _, i := s.entryLocked(e.ID); i >= 0 {
 		s.removeLocked(i)
 	}
@@ -208,7 +212,7 @@ func (s *Scheduler) Fail(c Claim, reason string) {
 	if ok {
 		s.events.Failed(ev)
 	}
-	s.kick()
+	s.Kick()
 }
 
 // failLocked は id を failed にして予約を解く。entry が無ければ ok は false。
@@ -225,3 +229,18 @@ func (s *Scheduler) failLocked(id string, ref pane.Ref, reason string) (Event, b
 	ev.Reason = reason
 	return ev, true
 }
+
+// Wake は、待ちを流せるかもしれない変化（待ちが入った・取り消された・ペインの予約が解けたなど）を知らせる。
+// 変化がまとまっても 1 回だけ届く。順番待ちの自動消化（autorun.Runner）が、スナップショットの観測と一緒に待つ。
+func (s *Scheduler) Wake() <-chan struct{} { return s.wake }
+
+// Kick は Wake の合図を出す（順番待ちの自動消化も、送り終えたあとに使う）。
+func (s *Scheduler) Kick() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Clock は Options.Clock（順番待ちの自動消化の待ちに使う）。
+func (s *Scheduler) Clock() clock.Clock { return s.clk }

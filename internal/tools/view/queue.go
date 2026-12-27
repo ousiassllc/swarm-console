@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
@@ -25,17 +26,53 @@ type queueItemJSON struct {
 	State    string `json:"state"`
 	// HeldBy は waiting のスイープ系の依頼を止めている、同じ repo の先のスイープ系の依頼の queue_id（止められていなければ付かない）。
 	HeldBy string `json:"held_by,omitempty"`
+	// Note は dispatch_task に note を渡した依頼だけ（受理したペインのメモに書く項目）。
+	Note map[string]json.RawMessage `json:"note,omitempty"`
 }
 
-func itemOf(l *queue.Listed) queueItemJSON {
-	return queueItemJSON{
-		QueueID: l.ID, Position: l.Position, QueuedAt: l.QueuedAt.Format(time.RFC3339), Repo: l.Repo, Skill: l.Skill,
-		Issues: l.Issues, PR: l.PR, PRs: l.PRs, Head: l.Head, Title: l.Title, State: string(l.State), HeldBy: l.HeldBy,
+// acceptedItemJSON は note を渡して受理され、作業中の 1 件（queue_list の accepted）。受理後の記録にある項目だけを持つ。
+type acceptedItemJSON struct {
+	QueueID  string                     `json:"queue_id"`
+	QueuedAt string                     `json:"queued_at"`
+	Repo     string                     `json:"repo"`
+	Skill    string                     `json:"skill"`
+	Issues   []int                      `json:"issues,omitempty"`
+	PR       int                        `json:"pr,omitempty"`
+	PRs      []int                      `json:"prs,omitempty"`
+	Head     string                     `json:"head,omitempty"`
+	Title    string                     `json:"title"`
+	State    string                     `json:"state"`
+	Pane     string                     `json:"pane"`
+	Note     map[string]json.RawMessage `json:"note"`
+}
+
+// acceptedGetJSON は queue_get の受理済みの 1 件。
+type acceptedGetJSON struct {
+	acceptedItemJSON
+	Session string `json:"session"`
+}
+
+func acceptedOf(a *queue.Accepted) acceptedItemJSON {
+	return acceptedItemJSON{
+		QueueID: a.QueueID, QueuedAt: a.QueuedAt.Format(time.RFC3339), Repo: a.Repo, Skill: a.Skill,
+		Issues: a.Issues, PR: a.PR, PRs: a.PRs, Head: a.Head, Title: a.Title, State: string(agent.StateWorking), Pane: a.Pane, Note: a.Note,
 	}
 }
 
+func itemOf(l *queue.Listed) queueItemJSON {
+	out := queueItemJSON{
+		QueueID: l.ID, Position: l.Position, QueuedAt: l.QueuedAt.Format(time.RFC3339), Repo: l.Repo, Skill: l.Skill,
+		Issues: l.Issues, PR: l.PR, PRs: l.PRs, Head: l.Head, Title: l.Title, State: string(l.State), HeldBy: l.HeldBy,
+	}
+	if l.NoteGiven {
+		out.Note = l.Note
+	}
+	return out
+}
+
 type queueListJSON struct {
-	Queue []queueItemJSON `json:"queue"`
+	Queue    []queueItemJSON    `json:"queue"`
+	Accepted []acceptedItemJSON `json:"accepted,omitempty"`
 }
 
 func (e *env) queueListTool() toolkit.Tool {
@@ -53,8 +90,12 @@ func (e *env) queueList(_ context.Context, c auth.Client, raw json.RawMessage) (
 		return toolkit.Result{}, err
 	}
 	out := queueListJSON{Queue: []queueItemJSON{}}
-	for _, l := range e.Queue.List(e.SessionVisible(c)) {
+	listed, accepted := e.Queue.ListWithAccepted(e.SessionVisible(c))
+	for _, l := range listed {
 		out.Queue = append(out.Queue, itemOf(&l))
+	}
+	for _, a := range accepted {
+		out.Accepted = append(out.Accepted, acceptedOf(&a))
 	}
 	return toolkit.MarshalResult(out)
 }
@@ -103,8 +144,12 @@ func (e *env) queueGet(_ context.Context, c auth.Client, raw json.RawMessage) (t
 	if !queue.ValidID(id) {
 		return toolkit.Result{}, toolkit.InvalidArg("queue_id")
 	}
+	// 依頼は entries → 受理済みの順にしか移らないので、この順で引けば取りこぼさない
 	l, err := e.Queue.Get(id, e.SessionVisible(c))
 	if err != nil {
+		if a, ok := e.Queue.GetAccepted(id, e.SessionVisible(c)); ok {
+			return toolkit.MarshalResult(acceptedGetJSON{acceptedItemJSON: acceptedOf(&a), Session: a.Session})
+		}
 		return toolkit.Result{}, err
 	}
 	out := queueGetJSON{

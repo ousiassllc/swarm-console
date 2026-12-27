@@ -31,3 +31,4 @@
 - **依頼につながらない通知**（手で流した `dispatch` の作業の `pane.idle_report`・`pane.asking`）は、`notify_id` があるペインでも、デフォルトの送り先に届く。
 - **ペインを使い回しても、前の依頼の通知先は残らない**。指示文を送ったペインのメモ（サーバーだけが書く `notify_to`。`note_set` では書けない）に、その依頼の `notify_id` を入れる（なければ消す）。`dispatch`（手で流す）が指示文を送ったときも消す。受理を確かめられなかった（`accepted: false`）送信でも、送ったなら入れ替わる。
 - `queue_list`・`queue_get`・本文（payload）には `notify_id` を載せない。順番待ちの依頼は `queue.json` に ID を保存し、再起動後も同じ送り先に届く。
+- `dispatch_task` の `note.from`（誰が頼んだか。ペインのメモと `queue_get`・`queue_list` に残る。Issue #253）は通知の送り先ではない。サーバーはそこへ何も届けず、呼び出し元が自分の完了の中継で読む。

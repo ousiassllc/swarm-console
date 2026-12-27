@@ -12,6 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/session"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
@@ -62,6 +63,7 @@ func (e *env) dispatchTaskTool() toolkit.Tool {
 			"yes":        toolkit.BoolProp("true なら command に --yes を付ける（merge-closeout のとき任意）"),
 			"autoclose":  toolkit.BoolProp(autoclosePropDesc),
 			"notify_id":  toolkit.StrProp("完了通知の送り先（notify_add の id）。指すと、この依頼の通知（queue.started・queue.failed・pane.idle_report）はその送り先だけに届き、デフォルトの [webhook] には送らない。省略すると [webhook]。マスターに無い id は not_found"),
+			"note":       toolkit.ObjectProp(notePropDesc),
 		}),
 		Handler: e.dispatchTask,
 	}
@@ -132,7 +134,7 @@ func (e *env) renderEntry(en *queue.Entry, pos string) (string, error) {
 	return text, nil
 }
 
-// TaskSender は順番待ちの自動消化（queue.Runner）が使う、予約済みの 1 件を送る処理。dispatch_task の直接の送信と同じ sendTask を使う。
+// TaskSender は順番待ちの自動消化（autorun.Runner）が使う、予約済みの 1 件を送る処理。dispatch_task の直接の送信と同じ sendTask を使う。
 func TaskSender(e *toolkit.Env) queue.SendFunc {
 	h := &env{e}
 	return func(ctx context.Context, cl queue.Claim) (bool, error) {
@@ -175,7 +177,7 @@ func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
 		return out, apperr.As(err)
 	}
 	if out.res.Sent {
-		out.noteSaved = e.saveNote(ctx, cl.Ref.ID, startNote(en.Note, args.Start))
+		out.noteSaved = e.saveNote(ctx, cl.Ref.ID, tasknote.WithStart(en.Note, args.Start))
 		e.setNotify(ctx, cl.Ref.ID, en.NotifyID)
 	}
 	if out.res.Accepted {

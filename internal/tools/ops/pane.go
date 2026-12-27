@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasknote"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -83,30 +84,11 @@ func (e *env) paneStart(ctx context.Context, c auth.Client, raw json.RawMessage)
 	if res.StartCommand != "" {
 		out.Model, out.Thinking, out.StartCommand = opts.Model, opts.Thinking, res.StartCommand
 		if res.OK {
-			saved := e.saveNote(ctx, ref.ID, startNote(nil, opts))
+			saved := e.saveNote(ctx, ref.ID, tasknote.WithStart(nil, opts))
 			out.NoteSaved = &saved
 		}
 	}
 	return toolkit.MarshalResult(out)
-}
-
-// startNote は note に、起動時に指定した model・thinking（指定があった項目だけ）を重ねたメモの項目を返す。
-// 重なる項目は起動時の指定が勝つ（実際に使った値を書く）。note も指定も無ければ nil。note は書き換えない。
-func startNote(note map[string]json.RawMessage, opts agent.StartOptions) map[string]json.RawMessage {
-	if opts.IsZero() {
-		return note
-	}
-	out := make(map[string]json.RawMessage, len(note)+2)
-	for k, v := range note {
-		out[k] = v
-	}
-	for k, v := range map[string]string{"model": opts.Model, "thinking": opts.Thinking} {
-		if v != "" {
-			b, _ := json.Marshal(v) // string は失敗しない
-			out[k] = b
-		}
-	}
-	return out
 }
 
 // checkAgent は agent 引数を検証する。起動できるのは omp・claude・codex だけ（FR-SAFE-3）。

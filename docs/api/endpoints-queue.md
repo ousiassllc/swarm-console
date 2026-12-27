@@ -25,9 +25,11 @@
 
 引数なし。許可セッションの依頼を順番待ちの並び（作った順。`front: true`・`queue_move_front` で先頭へ入れた依頼は `waiting` の先頭側）で `{"queue": [...]}` に入れて返す。1 件は `queue_id`・`position`（`starting` を先に、そのあとに `waiting` を流れる順に数えた順番。1 から。`failed` は付かない。先頭へ入れた依頼も `starting` は追い越さない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（Issue 番号のある依頼だけ。`merge-closeout`・`pr-batch`・`merge-sweep`・`pr-flow` と、`issues` を省略した `bug-fix-wt`・`refine-sweep`・調査系のような Issue 番号の無い依頼ではキーが無い）または `pr`＋`head`（`merge-closeout`）または `prs`（`pr-batch`）・`title`・`state`・`held_by`（止められている `waiting` のスイープ系の依頼だけ。前の依頼の `queue_id`。無ければ出さない）。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
 
+`note` を渡した依頼（Issue #253）は、各項目に `note`（[`dispatch_task` の `note`](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) を重ねた項目）が付く。受理されて作業中の間は、`queue` とは別の配列 `accepted`（受理した順。無ければ配列ごと省く）に `queue_id`・`queued_at`・`repo`・`skill`・`issues` または `pr`・`head`・`prs`・`title`・`state: "working"`・`pane`・`note` を出す。記録を持つのは、受理したペインが `idle`・`shell` に戻る・消えるまで。`note` の無い依頼の出力は変わらない。
+
 #### `queue_get`（`/report`・`/ops`）
 
-`queue_id`（必須。`q_` ＋ 32 桁の小文字 hex。形違いは `invalid_args`）の依頼を 1 件返す。`queue_list` の項目（`prs`・`held_by` を含む）に、`session`・`base`・`comment` 全文・`agent`・`cwd`・`model`・`thinking`・`profile`・`command`・`task`・`pane`（`starting`・`failed` のとき）・`failed_at`・`reason`（`failed` のとき）を足す。無い・許可外のセッションの依頼・受理されて一覧から外れたものは `not_found`。
+`queue_id`（必須。`q_` ＋ 32 桁の小文字 hex。形違いは `invalid_args`）の依頼を 1 件返す。`queue_list` の項目（`prs`・`held_by` を含む）に、`session`・`base`・`comment` 全文・`agent`・`cwd`・`model`・`thinking`・`profile`・`command`・`task`・`pane`（`starting`・`failed` のとき）・`failed_at`・`reason`（`failed` のとき）を足す。無い・許可外のセッションの依頼・受理されて一覧から外れたものは `not_found`。ただし `note` を渡した依頼は、`note` が付き、受理されて作業中の間も引ける（`queue_list` の `accepted` の 1 件に `session` を足した項目だけ。`task`・`agent` などは持たない）。
 
 #### `queue_move_front`（`/ops` のみ。Issue #201）
 

@@ -156,7 +156,8 @@ erDiagram
         string command "組み立て済みの 1 行目"
         string task "組み立て済みの本文"
         array extra_rules "comment の各行"
-        object note "repo・items"
+        object note "repo・items と dispatch_task の note を重ねた項目（Issue #253）"
+        bool note_given "空でない note を渡した依頼。省略は false"
         string pane "starting のとき予約中のペイン ID。failed は送ろうとしたペイン"
         string pane_pos "同じペインの位置（接頭辞つき）"
         string pane_local "同じペインのセッション内の位置（webhook の pane）"
@@ -176,7 +177,7 @@ erDiagram
         string pane_pos
         string accepted_at "RFC 3339"
         string notify_id "受理した依頼の notify_id（自動クローズの pane.idle_report の送り先）。省略は無し"
-        string repo "自動クローズの pane.idle_report に載せる依頼の識別。省略可（comment・task・note は持たない）"
+        string repo "自動クローズの pane.idle_report に載せる依頼の識別。省略可（comment・task は持たない）"
         string skill
         int[] issues
         bool no_autoclose "dispatch_task に autoclose: false を付けて受理した。省略は false（自動クローズの対象にする）。dispatch の受理は active に入れない（P-132）"
@@ -184,6 +185,7 @@ erDiagram
         string title
         string cwd "受理した依頼の作業フォルダ（sweep_status が .sweep/ を探す。Issue #200）。古い記録には無い"
         string plugin_dir "受理した依頼の plugin_dir（Issue #203）。省略は無し"
+        object noted "note を渡した依頼だけ：queued_at・prs・head・note（queue_get・queue_list の accepted に使う。closable には写さない。Issue #253）"
     }
     PLUGIN_PANE {
         string pane "ペイン ID"
@@ -258,7 +260,7 @@ erDiagram
 | 再送 | `accepted: false` のとき `resends` を 1 にして書いてからペインを閉じ、`shell` から再送する。`resends` が 1 のときは閉じも再送もせず `failed`（`not_accepted`）。`sending_at` は送り始めるたびに書き直す（書けなければ送らず `waiting` に戻す） |
 | 書き込み方式 | `notes.json` と同じ（一時ファイル → `fsync` → `rename`。権限 600）。ロックの中で書く。空き・予約・受理の反映と同じロックの下で行い、tmux の送信はロックの外 |
 | 壊れたファイル | 読み込めない・`version` が違う・`queue_id` が空か重複・未知の `state`・`starting` に `pane` が無い・`failed` に `failed_at` が無いときは、`queue.json.corrupt-<時刻>` に退避し、空で開始して警告ログ（NFR-AVL-3） |
-| 秘密 | 保存するのは検証済みの値だけ（`comment` と `note` は `dispatch` と同じ秘密の検査を通ったもの）。トークン・`url`・`secret` は入らない |
+| 秘密 | 保存するのは検証済みの値だけ（`comment` と `note`（`dispatch_task` の `note` を含む）は `dispatch` と同じ秘密の検査を通ったもの）。トークン・`url`・`secret` は入らない |
 
 ## 11. 通知先のマスター（swarm-console.db。Issue #195）
 

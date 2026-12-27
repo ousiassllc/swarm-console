@@ -23,7 +23,7 @@ func (s *Scheduler) SetDedicated(p *pane.PaneState, on bool) error {
 	if on && s.reserved[p.ID] != closeOwner && s.dropClosableLocked(p.ID) {
 		s.saveBestEffortLocked() // 専用にしたペインは、いまの対象から外す（Closer が取った古い対象は BeginClose が断る）。閉じている最中は止めない
 	}
-	s.kick()
+	s.Kick()
 	return nil
 }
 

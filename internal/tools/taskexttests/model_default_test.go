@@ -6,6 +6,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 )
 
@@ -27,7 +28,7 @@ func TestQueuedTaskKeepsOnlyGivenModelAndThinking(t *testing.T) {
 					t.Errorf("queue_get の %s = %v（有無 %v）, want %q", key, v, ok, want)
 				}
 			}
-			run := queue.NewRunner(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
+			run := autorun.New(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
 			ctx, cancel := context.WithCancel(context.Background())
 			wait := run.Start(ctx)
 			t.Cleanup(func() { cancel(); wait() })

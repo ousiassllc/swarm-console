@@ -24,6 +24,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/reportvalues"
 	"github.com/ousiassllc/swarm-console/internal/safety"
@@ -78,7 +79,7 @@ type App struct {
 	values   *reportvalues.Collector
 	webhook  *webhook.Notifier
 	dests    *destination.Store // 完了通知の送り先のマスター（SQLite。Issue #195）。Run が終わるときに閉じる
-	runner   *queue.Runner      // 順番待ちの自動消化（Issue #177）
+	runner   *autorun.Runner    // 順番待ちの自動消化（Issue #177）
 	closer   *queue.Closer      // 完了したペインの自動クローズ（Issue #177 決定事項 7）
 }
 
@@ -182,7 +183,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 		return nil, err
 	}
 	closePane := queue.ClosePane(paneOps)
-	runner := queue.NewRunner(sched, reg, registry.TaskSender(), closePane, logger)
+	runner := autorun.New(sched, reg, registry.TaskSender(), closePane, logger)
 	closer := queue.NewCloser(queue.CloserOptions{
 		Scheduler: sched, Panes: reg, Adapters: adapters, ReportDir: cfg.ReportDir, Notes: store, Close: closePane, Logger: logger,
 	})

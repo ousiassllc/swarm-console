@@ -53,6 +53,6 @@ func (s *Scheduler) Reconcile(ctx context.Context) error {
 	for _, ev := range failed {
 		s.events.Failed(ev)
 	}
-	s.kick()
+	s.Kick()
 	return nil
 }

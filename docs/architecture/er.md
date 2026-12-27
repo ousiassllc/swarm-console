@@ -173,6 +173,8 @@ erDiagram
 | `updated_at` | string | サーバー | — | RFC 3339。`note_set`・`note_log` の書き込みで更新。クライアントは書けない |
 | `log` | NOTE_LOG[] | サーバー | 50 行 | `note_log` と `send_escape` の自動記録 |
 
+`dispatch_task` は `repo`・`items`（と起動時の `model`・`thinking`）のほか、`note` 引数で渡されたキーを受理したペインのメモに書く（`repo` はサーバーの値が勝つ。Issue #253）。
+
 - キーの値が `null`／未設定は「空」。`note_set` で `null` を渡すと、その項目を消す（JSON から落とす）。
 - `from`・`origin`・`started_by`・`repo`・`items`・`next`・`model`・`thinking`・`accepted_via`（値があるときだけ）が `panes_status`・`report` に要約として出る（`model`・`thinking` は `panes[]` のトップレベルにも同じ値で出る）。
 
@@ -290,3 +292,4 @@ erDiagram
 | 1.43 | 2026-12-17 | §6 `profiles.toml`（er-config.md）：組み込みの `pr-flow`（マージ禁止のまま）・`pr-flow-merge`（共通のマージ禁止の 1 行だけ `omit_common` で外し、通常マージだけを許す）。§10（er-runtime.md）：重複の鍵に `pr-flow` の `pr` | Issue #224 |
 | 1.44 | 2026-12-24 | §10 `queue.json`（er-runtime.md）：`issues` の無い `bug-fix-wt` の重複の鍵は `comment:<sha256 hex>` | Issue #240 |
 | 1.45 | 2026-12-24 | §10 `queue.json`（er-runtime.md）の例：`model`・`thinking` を外した（省略した依頼には保存しない） | Issue #244 |
+| 1.46 | 2026-12-28 | §2.2：`dispatch_task` の `note` がメモのキーを書く。§10 `queue.json`（er-runtime.md）：`entries[]` に `note_given`、`active[]` に `noted` | Issue #253 |
