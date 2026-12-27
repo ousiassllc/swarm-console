@@ -206,6 +206,10 @@ func rejectSinglePR(a Args, en *queue.Entry) error {
 	return nil
 }
 
+// resolveConflictsRule は resolve-conflicts の task に必ず足す指示。スキルは解消の方式をユーザーに聞き、rebase と force push を勧めるので、
+// 無人のペインが止まらず、共通の条件にも反しないようにする。
+const resolveConflictsRule = "コンフリクトは git merge --signoff で解消し、rebase と force push はしない。解消方法はユーザーに聞かない。"
+
 // buildResolveConflicts は skill=resolve-conflicts の command・task を組む（Issue #254）。対象は pr（PR 番号 1 つ）だけ。
 // head・base は付けられない（ベースはスキルが PR から取る）。command は /resolve-conflicts（plugin_dir があれば /<name>:resolve-conflicts）#<pr> で、comment の旗は写さない。
 func buildResolveConflicts(a Args, en *queue.Entry, slash string) error {
@@ -220,7 +224,7 @@ func buildResolveConflicts(a Args, en *queue.Entry, slash string) error {
 	}
 	en.PR = *a.PR
 	en.Command = slash + " #" + strconv.Itoa(en.PR)
-	en.Task = fmt.Sprintf("%s の PR #%d のコンフリクトを resolve-conflicts で解消する。", en.Repo, en.PR)
+	en.Task = fmt.Sprintf("%s の PR #%d のコンフリクトを resolve-conflicts で解消する。", en.Repo, en.PR) + resolveConflictsRule
 	return nil
 }
 

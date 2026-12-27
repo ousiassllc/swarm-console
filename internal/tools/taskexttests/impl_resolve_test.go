@@ -18,6 +18,9 @@ import (
 
 const implTask = "リポジトリ ousiassllc/swarm-console を impl で扱う。対象の Issue は無い。実装する内容は、下の「条件」の末尾に書いてある。それを要件として扱い、要件のヒアリングから始めない。"
 
+// resolveTask は resolve-conflicts の task。comment に何を書いても、解消の方式の指示が必ず入る。
+const resolveTask = "ousiassllc/swarm-console の PR #7 のコンフリクトを resolve-conflicts で解消する。コンフリクトは git merge --signoff で解消し、rebase と force push はしない。解消方法はユーザーに聞かない。"
+
 func implArgs(comment string) string {
 	return `"skill":"impl","comment":` + strconv.Quote(comment)
 }
@@ -53,11 +56,10 @@ func TestImplIsSentFromComment(t *testing.T) {
 }
 
 func TestResolveConflictsIsSentWithPR(t *testing.T) {
-	const task = "ousiassllc/swarm-console の PR #7 のコンフリクトを resolve-conflicts で解消する。"
-	for comment, rules := range map[string][]string{"": nil, "--fix を付けて main 側を優先": {"--fix を付けて main 側を優先"}} {
+	for comment, rules := range map[string][]string{"": nil, "--fix を付けて main 側を優先": {"--fix を付けて main 側を優先"}, "rebase して、迷ったら聞く": {"rebase して、迷ったら聞く"}} {
 		e := newEnv(t, allFree())
 		m := e.must(t, "dispatch_task", e.task(`"skill":"resolve-conflicts","pr":7,"comment":`+strconv.Quote(comment)))
-		if want := e.wantSent(t, "/resolve-conflicts #7", task, "T1", rules...); m["accepted"] != true || m["sent"] != want {
+		if want := e.wantSent(t, "/resolve-conflicts #7", resolveTask, "T1", rules...); m["accepted"] != true || m["sent"] != want {
 			t.Fatalf("comment=%q:\nsent =\n%q\nwant\n%q", comment, m["sent"], want)
 		}
 		if n, ok := e.Notes.Get("%1"); !ok || len(n.Items) != 1 || n.Items[0] != "PR #7" {
@@ -128,6 +130,9 @@ func TestImplAndResolveConflictsPluginDirCommands(t *testing.T) {
 		if got, _, _ := strings.Cut(sent, "\n"); got != c.want {
 			t.Errorf("sent の 1 行目 = %q, want %q", got, c.want)
 		}
+		if strings.HasPrefix(c.want, "/nefos-base:resolve-conflicts") && !strings.Contains(sent, "\n## やること\n"+resolveTask+"\n") {
+			t.Errorf("sent に解消の方式の指示が無い:\n%s", sent)
+		}
 	}
 }
 
@@ -149,6 +154,25 @@ func TestImplAndResolveConflictsDuplicateKey(t *testing.T) {
 		dup(`"skill":"resolve-conflicts","pr":7,"comment":"別の条件"`, rc["queue_id"])
 		e.must(t, "dispatch_task", e.task(`"skill":"resolve-conflicts","pr":8`))
 		e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":7`))
+	}
+}
+
+// 順番待ちに入った resolve-conflicts を Runner が流すときも、解消の方式の指示が入る。
+func TestResolveConflictsWaitsAndRunsWithMergeRule(t *testing.T) {
+	e := newEnv(t, allWorking)
+	m := e.must(t, "dispatch_task", e.task(`"skill":"resolve-conflicts","pr":7`))
+	if g := e.get(t, m["queue_id"].(string)); m["state"] != "waiting" || g["task"] != resolveTask {
+		t.Fatalf("応答 = %v, queue_get = %v", m, g)
+	}
+	run := queue.NewRunner(e.Queue, e.reg, e.Tools.TaskSender(), queue.ClosePane(e.ops), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	wait := run.Start(ctx)
+	t.Cleanup(func() { cancel(); wait() })
+	e.reg.setState("%2", agent.StateIdle)
+	run.Observe(e.reg.get())
+	testutil.Eventually(t, "一覧から外れる", func() bool { return len(e.list(t)) == 0 })
+	if want := e.wantSent(t, "/resolve-conflicts #7", resolveTask, "T2"); e.ops.total() != 1 || e.ops.last().Text != want {
+		t.Errorf("送信 %d 回\n%q\nwant\n%q", e.ops.total(), e.ops.last().Text, want)
 	}
 }
 
