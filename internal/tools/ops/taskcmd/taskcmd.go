@@ -206,9 +206,10 @@ func rejectSinglePR(a Args, en *queue.Entry) error {
 	return nil
 }
 
-// resolveConflictsRule は resolve-conflicts の task に必ず足す指示。スキルは解消の方式をユーザーに聞き、rebase と force push を勧めるので、
-// 無人のペインが止まらず、共通の条件にも反しないようにする。
-const resolveConflictsRule = "コンフリクトは git merge --signoff で解消し、rebase と force push はしない。解消方法はユーザーに聞かない。"
+// resolveConflictsRule は resolve-conflicts の task に必ず足す指示。スキルは解消の方式をユーザーに聞いて rebase と force push を勧め、
+// worktree を git reset --hard で合わせ、push の前に確認を取るので、無人のペインが止まらず、共通の条件にも反しないようにする。
+const resolveConflictsRule = "コンフリクトは git merge --signoff で解消し、rebase と force push はしない。解消方法はユーザーに聞かない。" +
+	"git reset --hard は使わず origin/<head> から worktree を作る。push の前の確認はせず、通常の push をする。"
 
 // buildResolveConflicts は skill=resolve-conflicts の command・task を組む（Issue #254）。対象は pr（PR 番号 1 つ）だけ。
 // head・base は付けられない（ベースはスキルが PR から取る）。command は /resolve-conflicts（plugin_dir があれば /<name>:resolve-conflicts）#<pr> で、comment の旗は写さない。

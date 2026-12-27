@@ -18,8 +18,9 @@ import (
 
 const implTask = "リポジトリ ousiassllc/swarm-console を impl で扱う。対象の Issue は無い。実装する内容は、下の「条件」の末尾に書いてある。それを要件として扱い、要件のヒアリングから始めない。"
 
-// resolveTask は resolve-conflicts の task。comment に何を書いても、解消の方式の指示が必ず入る。
-const resolveTask = "ousiassllc/swarm-console の PR #7 のコンフリクトを resolve-conflicts で解消する。コンフリクトは git merge --signoff で解消し、rebase と force push はしない。解消方法はユーザーに聞かない。"
+// resolveTask は resolve-conflicts の task。comment に何を書いても、解消の方式・worktree の作り方・push の指示が必ず入る。
+const resolveTask = "ousiassllc/swarm-console の PR #7 のコンフリクトを resolve-conflicts で解消する。コンフリクトは git merge --signoff で解消し、rebase と force push はしない。解消方法はユーザーに聞かない。" +
+	"git reset --hard は使わず origin/<head> から worktree を作る。push の前の確認はせず、通常の push をする。"
 
 func implArgs(comment string) string {
 	return `"skill":"impl","comment":` + strconv.Quote(comment)
@@ -56,7 +57,12 @@ func TestImplIsSentFromComment(t *testing.T) {
 }
 
 func TestResolveConflictsIsSentWithPR(t *testing.T) {
-	for comment, rules := range map[string][]string{"": nil, "--fix を付けて main 側を優先": {"--fix を付けて main 側を優先"}, "rebase して、迷ったら聞く": {"rebase して、迷ったら聞く"}} {
+	for comment, rules := range map[string][]string{
+		"":                          nil,
+		"--fix を付けて main 側を優先":      {"--fix を付けて main 側を優先"},
+		"rebase して、迷ったら聞く":          {"rebase して、迷ったら聞く"},
+		"reset --hard して push 前に聞く": {"reset --hard して push 前に聞く"},
+	} {
 		e := newEnv(t, allFree())
 		m := e.must(t, "dispatch_task", e.task(`"skill":"resolve-conflicts","pr":7,"comment":`+strconv.Quote(comment)))
 		if want := e.wantSent(t, "/resolve-conflicts #7", resolveTask, "T1", rules...); m["accepted"] != true || m["sent"] != want {
