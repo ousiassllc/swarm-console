@@ -19,6 +19,18 @@ type InlineCard struct {
 	Partial bool
 	// Folded は閉じている質問の行（画面に映っている分だけ）。
 	Folded []FoldedQuestion
+	// Scrolled はカードの中身が枠に収まらずスクロールしていること。カーソルの行が画面の外にあるかもしれない（Issue #246）。
+	Scrolled bool
+	// Offscreen は開いている質問の選択肢が画面の外にあって読めないこと（OffscreenReader の返すカードだけ）。
+	Offscreen bool
+}
+
+// OffscreenReader は、質問カードの中身がスクロールして ParseCard が読めない画面を見分けるアダプタが、Adapter に加えて実装する（omp。Issue #246）。
+type OffscreenReader interface {
+	// OffscreenCard は、質問カードが出ているのに開いている質問の選択肢が画面の外にあって読めないときだけ ok=true。
+	// 返すカードは Cursor=0・Inline.Offscreen=true。開いている質問が会話の記録だけで決まる（1 問のフォーム）ときは、
+	// 質問文と選択肢を記録から入れる。決まらなければ Question は空で Options は無い。
+	OffscreenCard(s Screen) (Card, bool)
 }
 
 // FoldedQuestion は閉じている質問の行。Text は見出しの行と字下げの続き行をつないだもので、後ろに入力欄の行が混ざることがある。

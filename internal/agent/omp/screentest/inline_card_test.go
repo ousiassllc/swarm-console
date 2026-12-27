@@ -55,6 +55,19 @@ func inlineRows() []agenttest.Row {
 		// スクロールで選択肢が隠れた画面は、会話の記録と突き合わせないと番号が決まらないので読まない。
 		asking("ask-form-clipped.txt", nil),
 		asking("ask-form-multi-clipped.txt", nil),
+		// Issue #246: 本文が長いカード。開いている欄の選択肢が全部映っていれば記録なしで読める。
+		asking("ask-form-tall.txt", nil),
+		asking("ask-form-tall-down2.txt", nil),
+		asking("ask-form-tall-draft.txt", nil),
+		asking("ask-form-tall-huge.txt", nil),
+		asking("ask-form-tall-offscreen.txt", nil),
+		asking("ask-form-tall-multi-offscreen.txt", nil),
+		asking("ask-form-tall-multi-1.txt", card("Pick the sample size", 1, options(0, "Small sample", "Large sample"))),
+		asking("ask-form-tall-multi-1-down.txt", card("Pick the sample size", 2, options(0, "Small sample", "Large sample"))),
+		asking("ask-form-tall-multi-2.txt", card("Pick the sample color", 1, options(0, "Red sample", "Blue sample", "Green sample"))),
+		asking("ask-form-tall-multi-2-down2.txt", card("Pick the sample color", 3, options(0, "Red sample", "Blue sample", "Green sample"))),
+		asking("ask-form-tall-multi-3.txt", card("Pick the sample speed", 1, options(0, "Slow sample", "Fast sample"))),
+		asking("ask-form-tall-multi-submit.txt", nil),
 	}
 }
 

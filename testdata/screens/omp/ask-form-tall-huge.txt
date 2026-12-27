@@ -1,0 +1,22 @@
+# 実画面（omp v19.8.14 を隔離した tmux に 80×24 で立て、偽のモデルに匿名のダミー文面の html フォームを呼ばせて capture-pane -p -J で取った。作業フォルダ名はダミーにした。Issue #246）
+
+╭─ Ask ────────────────────────────────────────────────────────────────────────╮
+│     views rearranges the placeholder blocks so that every dummy panel stays│ │
+│     readable in narrow views rearranges the placeholder blocks so that     │ │
+│     every dummy panel stays readable in narrow views rearranges the        │ │
+│     placeholder blocks so that every dummy panel stays readable in narrow  █ │
+│     views rearranges the placeholder blocks so that every dummy panel stays█ │
+│     readable in narrow views rearranges the placeholder blocks so that     │ │
+│     every dummy panel stays readable in narrow views rearranges the        │ │
+│     placeholder blocks so that every dummy panel stays readable in narrow  │ │
+│     views rearranges the placeholder blocks so that every dummy panel stays│ │
+│     readable in narrow views rearranges the placeholder blocks so that     │ │
+│     every dummy panel stays readable in narrow views rearranges the        │ │
+│     placeholder blocks so that every dummy panel stays readable in narrow  │ │
+│     views rearranges the placeholder blocks so that every dummy panel stays│ │
+│     readable in narrow views end of A                                      │ │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+  󱊷 Asking                                                                  done
+  23s  󰪣 Fake   …/sample   main ──9%──────────────󰕝─󰁨───128K─
+╰─                                                                              
