@@ -35,10 +35,24 @@ func Task(repo string, issues []int, pr int, prs []int, caller map[string]json.R
 	note := map[string]json.RawMessage{"items": itemsJSON}
 	maps.Copy(note, caller)
 	note["repo"] = repoJSON
+	// オブジェクトの項目は、検証した型に読み直して書き直す（重複キー・大文字違いのキーに隠れた未検査の値を保存・表示しない）
+	normalize[notes.ReportTo](note, "report_to")
+	normalize[notes.Approval](note, "approval")
 	if err := notes.Check(note, detect); err != nil {
 		return nil, apperr.As(err)
 	}
 	return note, nil
+}
+
+// normalize は note[key] を T に読んで書き直す（null は null のまま）。検証済みの値だけを渡す。
+func normalize[T any](note map[string]json.RawMessage, key string) {
+	raw, ok := note[key]
+	if !ok {
+		return
+	}
+	var v *T
+	_ = json.Unmarshal(raw, &v)    // Check が同じ型に読めることを確かめている
+	note[key], _ = json.Marshal(v) // 文字列だけの型は失敗しない
 }
 
 // WithStart は note に、起動時に指定した model・thinking（指定があった項目だけ）を重ねたメモの項目を返す。

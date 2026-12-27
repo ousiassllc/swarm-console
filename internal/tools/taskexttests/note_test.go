@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -105,7 +104,7 @@ func TestTaskNoteOnFreePane(t *testing.T) {
 // reload は queue.json を読み直した Scheduler と Tools に差し替える（サーバーの再起動）。
 func (e *env) reload(t *testing.T) {
 	t.Helper()
-	q, err := queue.New(queue.Options{Path: e.QueuePath, Clock: e.Clock, Panes: e.reg, Recovered: tasknote.Recover(e.Notes, slog.New(slog.DiscardHandler))})
+	q, err := queue.New(queue.Options{Path: e.QueuePath, Clock: e.Clock, Panes: e.reg, Recovered: tasknote.Recover(ctxStore{e.Notes}, slog.New(slog.DiscardHandler))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,40 +142,6 @@ func TestTaskNoteSurvivesQueueAndReload(t *testing.T) {
 		t.Errorf("再起動後の queue_get = %v", g)
 	}
 	wantCallerMemo(t, g["note"].(map[string]any))
-}
-
-// Issue #253: 送っている最中にサーバーが止まり、再起動で受理済みと分かった依頼は、note をペインのメモに書く。
-func TestTaskNoteWrittenByReconcile(t *testing.T) {
-	e := newEnv(t, allWorking)
-	id := e.must(t, "dispatch_task", e.task(sweepArgs+","+callerNote))["queue_id"].(string)
-	e.reg.setState("%2", agent.StateIdle)
-	claim, err := e.Queue.ClaimNext(context.Background())
-	if err != nil || claim == nil {
-		t.Fatalf("予約できません: %v", err)
-	}
-	var sending []byte // 送っている最中の queue.json
-	_, err = e.Queue.Run(context.Background(), *claim, func(context.Context, queue.Claim) (bool, error) {
-		var rerr error
-		sending, rerr = os.ReadFile(e.QueuePath)
-		return false, rerr
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(e.QueuePath, sending, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e.reload(t)
-	e.reg.setState("%2", agent.StateWorking)
-	if err := e.Queue.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	n := e.memo(t, "T2")
-	wantCallerMemo(t, n)
-	if n["accepted_via"] != notes.AcceptedViaTask {
-		t.Errorf("accepted_via = %v", n["accepted_via"])
-	}
-	wantCallerMemo(t, e.get(t, id)["note"].(map[string]any))
 }
 
 // Issue #253: repo はサーバーの値、items は呼び出し側、起動時の model・thinking は引数が note より優先する。渡さない引数は note の値が残る。

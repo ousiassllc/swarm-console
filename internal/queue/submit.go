@@ -140,7 +140,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 	if e == nil || (only != "" && e.ID != only) {
 		return nil
 	}
-	e.State, e.Pane, e.PanePos, e.PaneLocal = StateStarting, p.ID, p.ReportPos(), p.LocalPos()
+	e.State, e.Pane, e.PanePos, e.PaneLocal, e.ServerStart = StateStarting, p.ID, p.ReportPos(), p.LocalPos(), snap.ServerStart
 	s.reserved[p.ID] = e.ID
 	return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 }

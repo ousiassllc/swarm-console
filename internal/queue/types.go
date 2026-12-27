@@ -77,11 +77,13 @@ type Entry struct {
 	NoteGiven bool `json:"note_given,omitempty"`
 
 	// Pane・PanePos は starting のとき予約中のペイン（tmux ID・位置）。failed には、送ろうとしたペインを残す。
-	Pane      string     `json:"pane,omitempty"`
-	PanePos   string     `json:"pane_pos,omitempty"`
-	PaneLocal string     `json:"pane_local,omitempty"` // セッション内の位置（webhook の pane）
-	FailedAt  *time.Time `json:"failed_at,omitempty"`
-	Reason    string     `json:"reason,omitempty"`
+	Pane      string `json:"pane,omitempty"`
+	PanePos   string `json:"pane_pos,omitempty"`
+	PaneLocal string `json:"pane_local,omitempty"` // セッション内の位置（webhook の pane）
+	// ServerStart は予約したときの tmux サーバーの起動時刻（ペイン ID は再起動で使い回される。Reconcile がメモを書く前に照合する）。
+	ServerStart string     `json:"server_start,omitempty"`
+	FailedAt    *time.Time `json:"failed_at,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
 
 	// SendingAt は送り始めた時刻（予約しただけなら nil）。送る直前に保存し、再起動のとき「送ったかもしれない」依頼を見分ける（Reconcile）。
 	SendingAt *time.Time `json:"sending_at,omitempty"`

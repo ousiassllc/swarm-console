@@ -161,6 +161,7 @@ erDiagram
         string pane "starting のとき予約中のペイン ID。failed は送ろうとしたペイン"
         string pane_pos "同じペインの位置（接頭辞つき）"
         string pane_local "同じペインのセッション内の位置（webhook の pane）"
+        string server_start "予約したときの tmux サーバーの起動時刻。再起動の整理がメモを書く前に照合する（Issue #253）"
         string sending_at "送り始める直前に書く。予約しただけなら無い（再起動の starting の整理に使う）"
         int resends "accepted: false のあとの再送の回数（0〜1）。再起動で戻らない"
         string failed_at "failed のとき"
