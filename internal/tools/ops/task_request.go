@@ -12,6 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskcmd"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskflag"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/taskskill"
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/tasktitle"
@@ -19,12 +20,9 @@ import (
 )
 
 var (
-	repoRE  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$`)
-	baseRE  = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$`)
-	closeRE = regexp.MustCompile(`^#[0-9]+(?: +#[0-9]+)*$`)
+	repoRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$`)
+	baseRE = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$`)
 )
-
-const maxTaskIssues = 20
 
 type taskArgs struct {
 	Session  *string `json:"session"`
@@ -92,23 +90,21 @@ func (e *env) buildTaskEntry(a *taskArgs, session string) (queue.Entry, error) {
 	if err != nil {
 		return en, err
 	}
-	switch en.Skill {
-	case taskskill.MergeCloseout:
-		err = e.buildMerge(a, &en, slash)
-	case taskskill.PRBatch, taskskill.MergeSweep:
-		err = e.buildPRs(a, &en, slash)
-	case taskskill.PRFlow:
-		err = e.buildPRFlow(a, &en, slash)
-	default:
-		err = e.buildIssues(a, &en, slash)
-	}
-	if err != nil {
+	in := taskcmd.Args{Issues: a.Issues, Comment: a.Comment, PR: a.PR, Head: a.Head, Close: a.Close, Yes: a.Yes, PRs: a.PRs}
+	if err := taskcmd.Build(in, &en, slash, e.Profiles); err != nil {
 		return en, err
 	}
 	if err := e.checkTaskText(a, &en); err != nil {
 		return en, err
 	}
 	return en, e.finishTaskEntry(a, &en)
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 func optionalBase(p *string) (string, error) {
