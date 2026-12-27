@@ -303,3 +303,4 @@ flowchart TD
 | 1.62 | 2026-12-22 | §1 の図：ツール層 32→33 ツール（`pane_reserve` を追加）。decisions.md に P-148（専用のペイン。流し先から外し、自動クローズもしない。`queue.json` の `dedicated_panes`） | Issue #234 |
 | 1.63 | 2026-12-24 | decisions.md に P-149（`issues` の無い `bug-fix-wt` を `comment` から受ける。重複の鍵は `comment` のハッシュ） | Issue #240 |
 | 1.64 | 2026-12-24 | decisions.md に P-150（`dispatch_task` の `model`・`thinking` を省略したら旗を付けない。P-130 (d) を置き換え） | Issue #244 |
+| 1.65 | 2026-12-28 | decisions.md に P-152（`dispatch_task` の `skill` に `impl`・`resolve-conflicts`。どちらも profile `fix`） | Issue #254 |

@@ -27,11 +27,13 @@ func dispatchTaskSkillEnum(t *testing.T, e *env) []string {
 	return names
 }
 
-// skillArgs は skill を 1 件頼む引数（PR を渡す skill だけ形が違う）。n で重複の鍵（番号）を変える。
+// skillArgs は skill を 1 件頼む引数（PR を渡す skill と impl は形が違う）。n で重複の鍵（番号）を変える。
 func skillArgs(skill string, n int) string {
 	switch skill {
-	case "pr-flow":
-		return `"skill":"pr-flow","pr":` + strconv.Itoa(n)
+	case "pr-flow", "resolve-conflicts":
+		return `"skill":"` + skill + `","pr":` + strconv.Itoa(n)
+	case "impl":
+		return `"skill":"impl","comment":"実装 ` + strconv.Itoa(n) + `"`
 	case "merge-closeout":
 		return `"skill":"merge-closeout","pr":` + strconv.Itoa(n) + `,"head":"` + strings.Repeat("a", 40) + `"`
 	case "pr-batch", "merge-sweep":
@@ -44,15 +46,15 @@ func skillArgs(skill string, n int) string {
 // enum の全部を受け付け、enum に無い名前（前回はじかれた 10 個を含め、載せるべきものを載せ忘れていない）は受け付けない。
 func TestToolsListSkillEnumMatchesAcceptedSkills(t *testing.T) {
 	enum := dispatchTaskSkillEnum(t, newEnv(t, allWorking))
-	// 受け付けるはずの 23 個（README・API 仕様の一覧）。enum が過不足なく同じ。
+	// 受け付けるはずの 25 個（README・API 仕様の一覧）。enum が過不足なく同じ。
 	want := []string{
-		"issue-sweep", "refine-sweep", "bug-fix-wt", "merge-closeout", "pr-batch", "merge-sweep", "pr-flow",
+		"issue-sweep", "refine-sweep", "bug-fix-wt", "impl", "resolve-conflicts", "merge-closeout", "pr-batch", "merge-sweep", "pr-flow",
 		"code-review", "code-review-en", "code-review-git", "code-review-git-en",
 		"doc-drift", "doc-drift-en", "doc-drift-git", "doc-drift-git-en",
 		"spec-audit", "spec-audit-en", "spec-audit-git",
 		"atomic-review", "halt-review", "halt-review-en", "design-review", "design-review-en",
 	}
-	if len(want) != 23 || !slices.Equal(slices.Sorted(slices.Values(enum)), slices.Sorted(slices.Values(want))) {
+	if len(want) != 25 || !slices.Equal(slices.Sorted(slices.Values(enum)), slices.Sorted(slices.Values(want))) {
 		t.Errorf("enum = %v\\nwant %v", enum, want)
 	}
 	// 前回 Nefos Base が見落とした 10 個。

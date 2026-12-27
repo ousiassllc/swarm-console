@@ -36,7 +36,7 @@ type Payload struct {
 	Repo    string `json:"repo"`
 	Skill   string `json:"skill"`
 	Issues  []int  `json:"issues"` // issues の無い依頼（merge-closeout・comment だけの bug-fix-wt など）は []
-	PR      int    `json:"pr"`     // merge-closeout 以外は 0
+	PR      int    `json:"pr"`     // merge-closeout・pr-flow・resolve-conflicts 以外は 0
 	Title   string `json:"title"`
 	// Reason は queue.failed の固定の理由コード（not_accepted・close_failed・interrupted、送信のエラーコード）。queue.started は ""。
 	Reason string `json:"reason"`

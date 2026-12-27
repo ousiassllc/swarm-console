@@ -14,6 +14,8 @@ const MaxLeading = 8
 
 var (
 	flagRE = regexp.MustCompile(`^\s*(--[a-z][a-z0-9-]*)`)
+	// flagWordRE は語の全体が値なしの旗 1 つ。
+	flagWordRE = regexp.MustCompile(`^--[a-z][a-z0-9-]*$`)
 	// baseFlagRE は単語として現れる --base / --base=（前後が英数字・_・- でない。--baseline や --base-dir には当たらない）。
 	baseFlagRE = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])--base(?:$|[^A-Za-z0-9_-])`)
 	// valueFlagRE は pr-batch の値つきの旗（--review fix|ai・--max-fix <数>）1 つ。直後は空白か末尾だけ。
@@ -44,6 +46,16 @@ func Leading(comment string) []string {
 		rest = rest[end:]
 	}
 	return flags
+}
+
+// HasText は comment に、値なしの旗でない語があるか（空白・全角空白・改行だけ、旗だけは false）。
+func HasText(comment string) bool {
+	for word := range strings.FieldsSeq(comment) {
+		if !flagWordRE.MatchString(word) {
+			return true
+		}
+	}
+	return false
 }
 
 // PR フローの旗。この順で command に並べる。
