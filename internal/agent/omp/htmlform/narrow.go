@@ -10,13 +10,13 @@ import (
 // hit は画面の選択肢の並びが合った質問 form[idx] と、その並びが始まる選択肢 offset（0 始まり）。
 type hit struct{ idx, offset int }
 
-// narrow は同じ並びを持つ質問が複数あるときに、選択肢の上の質問文・下の次の質問か Submit・上の閉じた質問の行で絞る。
+// narrow は並びが合った質問を、選択肢の上の質問文・下の次の質問か Submit・上の閉じた質問の行で絞る。
 // 画面から読めない・form のどの質問とも合わない手がかりは使わない。
 func narrow(q inlineQuestion, form []agent.FormQuestion, hits []hit) []hit {
 	keep := func(ok func(idx int) bool) {
 		hits = slices.DeleteFunc(hits, func(h hit) bool { return !ok(h.idx) })
 	}
-	if open := openByHead(q.head, q.card.Inline.HeadCut, form, hits); len(open) > 0 {
+	if open := openByHead(shownHead(q), q.card.Inline.HeadCut, form, hits); len(open) > 0 {
 		keep(func(i int) bool { return slices.Contains(open, i) })
 	}
 	if next := foldedAs(q.next, q.nextCut, form); len(next) > 0 {
@@ -30,18 +30,22 @@ func narrow(q inlineQuestion, form []agent.FormQuestion, hits []hit) []hit {
 	return hits
 }
 
+// shownHead は選択肢の並びより上の行のうち、質問文として読める分（空白を除く）。前の選択肢の続きの行（q.above）は数えない。
+func shownHead(q inlineQuestion) string { return strings.TrimSuffix(squash(q.head), squash(q.above)) }
+
 // contradicts は、画面の質問文が form[idx] ではなく別の質問の文に読めるか。選択肢が記録と違う画面（disabled の選択肢が
-// 出ないなど）では、開いていない質問だけの並びが合うことがある。選択肢の続きの行（q.above）は質問文に数えない。
+// 出ないなど）では、開いていない質問だけの並びが合うことがある。
 func contradicts(q inlineQuestion, form []agent.FormQuestion, idx int) bool {
-	shown := strings.TrimSuffix(squash(q.head), squash(q.above))
+	shown := shownHead(q)
 	if shown == "" {
 		return false
 	}
 	own := squash(form[idx].Question)
-	if own != "" && strings.Contains(shown, own) { // own を含むもっと長い質問文が映っていれば、開いているのはそちら
+	if own != "" && strings.Contains(shown, own) { // own を含むもっと長い質問文（の終わり）が映っていれば、開いているのはそちら
 		return slices.ContainsFunc(form, func(f agent.FormQuestion) bool {
 			want := squash(f.Question)
-			return len(want) > len(own) && strings.Contains(want, own) && strings.Contains(shown, want)
+			return len(want) > len(own) && (strings.Contains(want, own) && strings.Contains(shown, want) ||
+				len(shown) > len(own) && strings.HasSuffix(want, shown))
 		})
 	}
 	if strings.HasSuffix(own, shown) {
@@ -53,11 +57,10 @@ func contradicts(q inlineQuestion, form []agent.FormQuestion, idx int) bool {
 	})
 }
 
-// openByHead は hits のうち、選択肢の上の行 head に質問文の全文がある質問（複数あれば長いもの）を返す。
-// 無ければ、質問文の途中から映っているとみて、head で終わる質問を返す。
-// head の上が隠れているかもしれない（cut）ときは、短い質問文が長い質問文の終わりと同じことがあるので、両方を返す。
-func openByHead(head string, cut bool, form []agent.FormQuestion, hits []hit) []int {
-	shown := squash(head)
+// openByHead は hits のうち、選択肢の上の質問文 shown（shownHead）に質問文の全文がある質問（複数あれば長いもの）を返す。
+// 無ければ、質問文の途中から映っているとみて、shown で終わる質問を返す。
+// shown の上が隠れているかもしれない（cut）ときは、短い質問文が長い質問文の終わりと同じことがあるので、両方を返す。
+func openByHead(shown string, cut bool, form []agent.FormQuestion, hits []hit) []int {
 	if shown == "" {
 		return nil
 	}

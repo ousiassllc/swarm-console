@@ -67,9 +67,7 @@ func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bo
 			}
 		}
 	}
-	if len(hits) > 1 {
-		hits = narrow(q, form, hits)
-	}
+	hits = narrow(q, form, hits) // 候補が 1 つでも、下の次の質問や Submit と食い違えば結び付けない
 	if len(hits) != 1 || contradicts(q, form, hits[0].idx) {
 		return 0, 0, false
 	}
@@ -88,9 +86,7 @@ func locateOther(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, 
 			hits = append(hits, hit{i, len(f.Options)})
 		}
 	}
-	if len(hits) > 1 {
-		hits = narrow(q, form, hits)
-	}
+	hits = narrow(q, form, hits)
 	if len(hits) > 1 {
 		i, _, found := endingWith(form, q.above, func(i, n int) bool {
 			return n == len(form[i].Options)-1 && slices.Contains(hits, hit{i, n + 1})
