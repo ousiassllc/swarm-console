@@ -51,8 +51,7 @@ func ClosePane(o pane.Ops) CloseFunc {
 	}
 }
 
-// Run は c を send で送り、結果をロックの中で反映する。送る前に「送り始めた」ことを保存する（再起動のとき、送ったか分からない依頼を二重に送らないため）。
-// 受理された → 一覧から外し、重複判定用の記録（作業中）を持つ。
+// Run は c を send で送り、結果をロックの中で反映する。送る前に「送り始めた」ことを保存する（再起動のとき、送ったか分からない依頼を二重に送らないため）。受理された → 一覧から外し、重複判定用の記録（作業中）を持つ。
 // 受理されなかった（accepted: false）→ ペインを closePane で閉じて 1 回だけ再送する（回数は保存し、再起動でも戻らない）。
 // 再送も受理されない・閉じられない・送れない → failed（予約を解除し、次の待ちを流せるようにする）。
 // 返す err は send のエラーそのもの（受理されなかっただけなら nil、accepted は false）。closePane が nil なら再送しない。
@@ -198,8 +197,7 @@ func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
 	s.saveBestEffortLocked()
 }
 
-// AcceptDispatch は通常の dispatch（ペイン指定。人が手で流す作業）が受理されたことを記録する。手で流した作業は自動クローズの対象にしない
-// （Issue #180 追加の決定 A。対象は dispatch_task の受理だけ）。そのペインの前の依頼の自動クローズの対象は外す（同じペインで新しい作業が始まった）。
+// AcceptDispatch は通常の dispatch（ペイン指定。人が手で流す作業）が受理されたことを記録する。手で流した作業は自動クローズの対象にしない（Issue #180 追加の決定 A。対象は dispatch_task の受理だけ）。そのペインの前の依頼の自動クローズの対象は外す（同じペインで新しい作業が始まった）。
 func (s *Scheduler) AcceptDispatch(ref pane.Ref) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,8 +206,7 @@ func (s *Scheduler) AcceptDispatch(ref pane.Ref) {
 	}
 }
 
-// Fail は予約中（starting）の c を failed にしてペインの予約を解除する。failed は 7 日、一覧と重複判定に残る。
-// 予約が解けるので、次の待ちを流せるよう Wake も出す。
+// Fail は予約中（starting）の c を failed にしてペインの予約を解除する。failed は 7 日、一覧と重複判定に残る。予約が解けるので、次の待ちを流せるよう Wake も出す。
 func (s *Scheduler) Fail(c Claim, reason string) {
 	s.mu.Lock()
 	ev, ok := s.failLocked(c.Entry.ID, c.Ref, reason)

@@ -52,8 +52,7 @@ func (s *Scheduler) addClosableLocked(snap *pane.Snapshot, a active, p *pane.Pan
 	s.closable = append(s.closable, closable{active: a, ServerStart: snap.ServerStart, AgentPID: p.AgentPID})
 }
 
-// HoldsIdleReport は p のペインの pane.idle_report を、自動クローズが閉じるかどうかを決めるまで出さずにおくか（Issue #180 仕様 4）。
-// snap のうえで自動クローズの対象（idle に戻った受理済みの依頼で、同じエージェント）なら true。そのペインの通知は、自動クローズが
+// HoldsIdleReport は p のペインの pane.idle_report を、自動クローズが閉じるかどうかを決めるまで出さずにおくか（Issue #180 仕様 4）。snap のうえで自動クローズの対象（idle に戻った受理済みの依頼で、同じエージェント）なら true。そのペインの通知は、自動クローズが
 // 決めたあとに 1 回だけ（closed・理由つきで）出す（決める前に外れたら、対象に残した h で FlushHeldReports が出す）。webhook が呼ぶ。
 func (s *Scheduler) HoldsIdleReport(snap *pane.Snapshot, p *pane.PaneState, h HeldReport) bool {
 	s.mu.Lock()
@@ -88,9 +87,7 @@ func (s *Scheduler) FlushHeldReports() {
 	}
 }
 
-// supersedeHeldLocked は paneID に次の作業を入れる前に、通知を置いている対象を外して、通知を出す待ちに移す（Issue #261）。
-// wait_timeout を出したあとの対象も外す（送っている間に自動クローズが決めて、前の作業の通知を重ねないように）。
-// ほかの対象は、受理されるまで残す（送れなかったら自動クローズの対象のまま）。変わったら true。
+// supersedeHeldLocked は paneID に次の作業を入れる前に、通知を置いている対象を外して、通知を出す待ちに移す（Issue #261）。wait_timeout を出したあとの対象も外す（送っている間に自動クローズが決めて、前の作業の通知を重ねないように）。ほかの対象は、受理されるまで残す（送れなかったら自動クローズの対象のまま）。変わったら true。
 func (s *Scheduler) supersedeHeldLocked(paneID string) bool {
 	return s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return c.Pane == paneID && (c.Held != nil || c.TimedOut) })
 }
@@ -115,8 +112,7 @@ func (s *Scheduler) releaseClosableLocked(reason string, drop func(closable) boo
 	return len(s.closable) != n
 }
 
-// pruneClosableLocked は staleTarget を外し（置いた通知は superseded で出す待ちに移す）、置いた通知の動き出し・戻りを印し、
-// 置いてから holdLimit たっても決まらない通知を wait_timeout で出す待ちに移す（対象には残す）。閉じている最中は触らない。変わったら true。
+// pruneClosableLocked は staleTarget を外し（置いた通知は superseded で出す待ちに移す）、置いた通知の動き出し・戻りを印し、置いてから holdLimit たっても決まらない通知を wait_timeout で出す待ちに移す（対象には残す）。閉じている最中は触らない。変わったら true。
 func (s *Scheduler) pruneClosableLocked(snap *pane.Snapshot) bool {
 	now := s.clk.Now()
 	open := func(c closable) bool { return s.reserved[c.Pane] != closeOwner }

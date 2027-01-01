@@ -12,8 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
-// hold は webhook が T1 の pane.idle_report を置く（いまのスナップショットで HoldsIdleReport を呼ぶ）。置けなければ失敗。
-// 返すのは置いたときの対象（queue_id を比べるため）。
+// hold は webhook が T1 の pane.idle_report を置く（いまのスナップショットで HoldsIdleReport を呼ぶ）。置けなければ失敗。返すのは置いたときの対象（queue_id を比べるため）。
 func (g *closeRig) hold(t *testing.T) queue.Target {
 	t.Helper()
 	snap := g.Reg.get()
@@ -29,8 +28,7 @@ func (g *closeRig) hold(t *testing.T) queue.Target {
 	return ts[0]
 }
 
-// wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる。
-// wait_timeout は中身が置いたときのまま。superseded は状態を superseded にして完了と読めないようにし、置いたときの要点は HeldSummary に分ける。
+// wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる。wait_timeout は中身が置いたときのまま。superseded は状態を superseded にして完了と読めないようにし、置いたときの要点は HeldSummary に分ける。
 func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string) {
 	t.Helper()
 	rs := g.Sink.idleReports()
@@ -60,8 +58,7 @@ func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string
 	}
 }
 
-// 指摘 1: webhook が通知を置いたあと、自動クローズが決める前に対象から外れても（順番待ちの次の依頼・作業中になった・手の dispatch）、
-// 置いていた通知を closed: false・superseded で 1 回だけ出す（出ないまま消えない）。ペインが動き出しただけ（再開）では外れない（別のテスト）。
+// 指摘 1: webhook が通知を置いたあと、自動クローズが決める前に対象から外れても（順番待ちの次の依頼・作業中になった・手の dispatch）、置いていた通知を closed: false・superseded で 1 回だけ出す（出ないまま消えない）。ペインが動き出しただけ（再開）では外れない（別のテスト）。
 func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -117,8 +114,7 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 	}
 }
 
-// 指摘 1: 通知を置いてから HoldLimit たっても決まらない（ジョブ行が残る・idle が続かない）ときは、閉じずに対象から外し、
-// 置いていた通知を wait_timeout で出す（HoldLimit に届かない間は出さない）。対象からは外さず、閉じてよくなったら閉じて、その通知（closed: true）を続けて出す。
+// 指摘 1: 通知を置いてから HoldLimit たっても決まらない（ジョブ行が残る・idle が続かない）ときは、閉じずに対象から外し、置いていた通知を wait_timeout で出す（HoldLimit に届かない間は出さない）。対象からは外さず、閉じてよくなったら閉じて、その通知（closed: true）を続けて出す。
 func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -168,8 +164,7 @@ func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 	}
 }
 
-// Targets の写しを取ったあと、決める前に別の観測（webhook の snapshotFan など）が保留の上限を過ぎて TimedOut にしても、
-// 決めた通知は今の TimedOut で出す（写しの false のままだと、wait_timeout と同じ event_id で AfterTimeout=false の通知が出る）。
+// Targets の写しを取ったあと、決める前に別の観測（webhook の snapshotFan など）が保留の上限を過ぎて TimedOut にしても、決めた通知は今の TimedOut で出す（写しの false のままだと、wait_timeout と同じ event_id で AfterTimeout=false の通知が出る）。
 func TestSettleReportUsesCurrentTimedOut(t *testing.T) {
 	g := newCloseRig(t)
 	armed := false
