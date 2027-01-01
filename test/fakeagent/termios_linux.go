@@ -8,7 +8,7 @@ import (
 
 // makeRaw は fd を生モード（ECHO と canonical を切り、CR を LF に変えない）にして、元に戻す関数を返す。
 // tmux の send-keys は pty へ書くので、これで 1 キーずつ・そのままのバイトで読める。
-// ISIG は残す（Ctrl+C で止められる）。fd が端末でなければ何もしない（単体テスト用）。
+// ISIG も切る（本物のエージェントと同じく、Ctrl+C はシグナルにならず入力欄を空にするキー）。fd が端末でなければ何もしない（単体テスト用）。
 func makeRaw(fd int) (restore func(), err error) {
 	var orig syscall.Termios
 	if err := ioctl(fd, syscall.TCGETS, &orig); err != nil {
@@ -19,7 +19,7 @@ func makeRaw(fd int) (restore func(), err error) {
 	}
 	raw := orig
 	raw.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP | syscall.INLCR | syscall.IGNCR | syscall.ICRNL | syscall.IXON
-	raw.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.IEXTEN
+	raw.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.IEXTEN | syscall.ISIG
 	raw.Cc[syscall.VMIN], raw.Cc[syscall.VTIME] = 1, 0
 	if err := ioctl(fd, syscall.TCSETS, &raw); err != nil {
 		return nil, err

@@ -23,7 +23,23 @@ const (
 // cd ~ 以降を送らず exit_timeout を返す（エージェントへ cd ~ を入力しない。FR-O5）。
 // 最後の画面の確認も closeWindow まで待つ（高負荷で遅れても、閉じたなら ok: true で返す。Issue #187）。
 // 確かめられたときだけメモを履歴へ、最終報告を archive/ へ移す。
+// 失敗したときのエラーには details.note_archived（メモを履歴へ移したか）を付ける。false ならメモは移していない（Issue #259）。
 func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
+	res, err := o.closePane(ctx, ref)
+	if err == nil {
+		return res, nil
+	}
+	ae := apperr.As(err)
+	if ae.Details == nil {
+		ae.Details = map[string]any{}
+	}
+	start := o.serverStart(ctx)
+	ae.Details["note_archived"] = start != "" && o.closed.archived(ref.ID, start)
+	return res, ae
+}
+
+// closePane は Close の本体。
+func (o *Operator) closePane(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
 	unlock, p, err := o.begin(ctx, ref, true)
 	if err != nil {
 		return pane.CloseResult{}, err
@@ -37,6 +53,9 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 		o.closed.forget(p.ID) // エージェントが動いている。前に閉じたときの印は、このエージェントのメモのものではない
 		ad, err := o.adapterFor(p)
 		if err != nil {
+			return res, err
+		}
+		if err := o.discardDraft(ctx, p.ID, ad); err != nil {
 			return res, err
 		}
 		exit := ad.ExitCommand()
@@ -120,6 +139,26 @@ const closeAttempts = 2
 // 続けて送る cd ~ と clear がそれにくっついて cd ~clear になる（Issue #193）。送ったあと 1 秒待つ。
 func (o *Operator) clearInput(ctx context.Context, id string) error {
 	if err := o.sendKeys(ctx, id, "C-c", "C-u"); err != nil {
+		return err
+	}
+	return o.sleep(ctx, fixedWait)
+}
+
+// discardDraft はエージェントの入力欄に残った文字を、送らずに捨てる（C-c 1 回。omp・claude・codex とも入力欄を空にする）。
+// 残したまま終了コマンドを打つと、残った指示に /exit が付いて送信され、作業が動き出す（Issue #259）。
+// 貼り付けの確認メニューが開いていれば、C-c はメニューに効くので、先に閉じる。
+func (o *Operator) discardDraft(ctx context.Context, id string, ad agent.Adapter) error {
+	if pm, ok := ad.(agent.PasteMenu); ok {
+		if _, rd := o.look(ctx, id, ad); pm.PasteMenuOpen(agent.NewScreen(rd.Lines)) {
+			if err := o.sendKeys(ctx, id, pm.PasteMenuClose().Name); err != nil {
+				return err
+			}
+			if err := o.sleep(ctx, fixedWait); err != nil {
+				return err
+			}
+		}
+	}
+	if err := o.sendKeys(ctx, id, "C-c"); err != nil {
 		return err
 	}
 	return o.sleep(ctx, fixedWait)

@@ -127,6 +127,8 @@ func (m *machine) key(b []byte) int {
 	switch c := b[0]; {
 	case c == 0x1b:
 		return m.escape(b)
+	case c == 0x03: // Ctrl+C は入力欄を空にする（omp の app.clear）
+		m.line, m.pasted = nil, false
 	case c == '\r' || c == '\n':
 		m.enter()
 	case c == 0x7f || c == 0x08:
