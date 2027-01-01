@@ -1,4 +1,4 @@
-package ops
+package queuetool
 
 import (
 	"context"
@@ -8,6 +8,11 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
+
+const descQueueCancel = "dispatch_task の順番待ち（waiting）と failed を取り消す（ok: true・canceled: true。failed は消すとすぐ重複判定から外れる）。starting と、ペインが作業中（working・asking・stalled）の依頼は消さず ok: false と state（あれば pane）を返し、動いている omp には何も送らない（Esc も送らない）。"
+
+// Cancel はツール queue_cancel。
+func Cancel(e *toolkit.Env) toolkit.Tool { return (&env{e}).queueCancelTool() }
 
 type queueCancelArgs struct {
 	QueueID *string `json:"queue_id"`

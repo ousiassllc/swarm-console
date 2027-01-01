@@ -3,6 +3,7 @@ package ops
 
 import (
 	"github.com/ousiassllc/swarm-console/internal/tools/ops/panereserve"
+	"github.com/ousiassllc/swarm-console/internal/tools/ops/queuetool"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
 
@@ -23,8 +24,8 @@ func Tools(e *toolkit.Env) []toolkit.Tool {
 		panereserve.Tool(e),
 		h.dispatchTool(),
 		h.dispatchTaskTool(),
-		h.queueCancelTool(),
-		h.queueMoveFrontTool(),
+		queuetool.Cancel(e),
+		queuetool.MoveFront(e),
 		h.notifyAddTool(),
 		h.notifyListTool(),
 		h.notifyRemoveTool(),
