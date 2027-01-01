@@ -44,7 +44,7 @@ Enter が効かないことがある（Issue #101。起動直後の omp は入�
 | `ok: false`・`accepted: null` | Enter は送ったが、上限までに受理を確かめられなかった（不明）。失敗ではない。実際は受理して作業していることがあるので、送り直さず `pane_tail` で確かめる（入力欄に本文が残っていれば、`pane_close` はそれを送らずに捨てる） |
 | `ok: false`・`accepted: false` | Enter を送らなかった（確認メニューが閉じない・画面が読めない）。指示は送られていない（本文は入力欄に残ることがある） |
 
-順番待ち（`dispatch_task`）だけは、`accepted: null` のうち送れていない根拠があるものを受理されなかったものとして扱う（[§5.7](endpoints-report.md)）。
+順番待ち（`dispatch_task`）だけは、`accepted: null` のうち送れていない根拠があるものを受理されなかったものとして扱う（[§5.7](endpoints-task.md)）。
 
 **残る制限**：会話の記録を読めないエージェント（claude・codex）と、起動直後で記録がまだ無い omp、空白を除いて 16 字未満の短い本文は、画面だけで確かめる。画面が遅れ続ければ `accepted: null` になる。
 

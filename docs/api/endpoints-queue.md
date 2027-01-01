@@ -1,6 +1,6 @@
 # API 仕様：順番待ちのツール・スイープの待ち・plugin_dir
 
-[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task` と順番待ちのうち、スイープの待ち（Issue #199）・`plugin_dir`（Issue #203）・`queue_list`・`queue_get`・`queue_move_front`（Issue #201）・`pane_reserve`（Issue #234）・`sweep_status`（Issue #200）・`queue_cancel`・順番待ちの自動消化・イベント・保存を定める。`dispatch_task` 本体は [API 仕様：レポート・指示](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にある。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
+[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task` と順番待ちのうち、スイープの待ち（Issue #199）・`plugin_dir`（Issue #203）・`queue_list`・`queue_get`・`queue_move_front`（Issue #201）・`pane_reserve`（Issue #234）・`sweep_status`（Issue #200）・`queue_cancel`・順番待ちの自動消化・イベント・保存を定める。`dispatch_task` 本体は [API 仕様：レポート・指示](endpoints-task.md#57-dispatch_task-と順番待ちissue-177) にある。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
 ## 5. ツール（続き）
 
@@ -25,7 +25,7 @@
 
 引数なし。許可セッションの依頼を順番待ちの並び（作った順。`front: true`・`queue_move_front` で先頭へ入れた依頼は `waiting` の先頭側）で `{"queue": [...]}` に入れて返す。1 件は `queue_id`・`position`（`starting` を先に、そのあとに `waiting` を流れる順に数えた順番。1 から。`failed` は付かない。先頭へ入れた依頼も `starting` は追い越さない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（Issue 番号のある依頼だけ。`merge-closeout`・`pr-batch`・`merge-sweep`・`pr-flow`・`resolve-conflicts` と、`impl`、`issues` を省略した `bug-fix-wt`・`refine-sweep`・調査系のような Issue 番号の無い依頼ではキーが無い）または `pr`（`pr-flow`・`resolve-conflicts`）または `pr`＋`head`（`merge-closeout`）または `prs`（`pr-batch`）・`title`・`state`・`held_by`（止められている `waiting` のスイープ系の依頼だけ。前の依頼の `queue_id`。無ければ出さない）。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
 
-`note` を渡した依頼（Issue #253）は、各項目に `note`（[`dispatch_task` の `note`](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) を重ねた項目）が付く。受理されて作業中の間は、`queue` とは別の配列 `accepted`（受理した順。無ければ配列ごと省く）に `queue_id`・`queued_at`・`repo`・`skill`・`issues` または `pr`・`head`・`prs`・`title`・`state: "working"`・`pane`・`note` を出す。記録を持つのは、受理したペインが `idle`・`shell` に戻る・消えるまで。`note` の無い依頼の出力は変わらない。
+`note` を渡した依頼（Issue #253）は、各項目に `note`（[`dispatch_task` の `note`](endpoints-task.md#57-dispatch_task-と順番待ちissue-177) を重ねた項目）が付く。受理されて作業中の間は、`queue` とは別の配列 `accepted`（受理した順。無ければ配列ごと省く）に `queue_id`・`queued_at`・`repo`・`skill`・`issues` または `pr`・`head`・`prs`・`title`・`state: "working"`・`pane`・`note` を出す。記録を持つのは、受理したペインが `idle`・`shell` に戻る・消えるまで。`note` の無い依頼の出力は変わらない。
 
 #### `queue_get`（`/report`・`/ops`）
 
@@ -111,7 +111,7 @@
 
 - 空きペインが無いときの `waiting` は、ペインが空いたら（スナップショットを作るたびの観測、または待ちの変化で）自動で流れる。同じセッション・同じエージェントの待ちは作った順で、1 つのペインに流れる依頼は 1 件だけ。サーバーの起動時にも 1 回流す。GitHub には問い合わせない（FR-DIS-16）。
 - `accepted: false` は、そのペインを閉じて 1 回だけ再送する。再送の回数（`resends`）は `queue.json` に保存し、再起動で戻らない。再送も失敗したら `failed` にしてペインを空きに戻し、次の待ちを流す。同じ依頼を並べ直さない。閉じようとしたらペインがもう作業中（`working`・`asking`・`stalled`）なら、重ねて送らず受理として扱う（FR-DIS-17）。
-- 受理を確かめきれないとき（`accepted: null`）は失敗と扱わず、再送も `failed` もせず作業中にする。ただし受理待ちの終わりに `idle` で会話の記録にも無ければ（送れていない根拠）、`accepted: false` と同じく閉じて再送し、駄目なら `failed`（`not_accepted`。指示は入力欄から捨てる）。詳しくは [`dispatch_task`](endpoints-report.md#57-dispatch_task-と順番待ちissue-177)（Issue #258）。
+- 受理を確かめきれないとき（`accepted: null`）は失敗と扱わず、再送も `failed` もせず作業中にする。ただし受理待ちの終わりに `idle` で会話の記録にも無ければ（送れていない根拠）、`accepted: false` と同じく閉じて再送し、駄目なら `failed`（`not_accepted`。指示は入力欄から捨てる）。詳しくは [`dispatch_task`](endpoints-task.md#57-dispatch_task-と順番待ちissue-177)（Issue #258）。
 - 再起動のとき `starting` だった依頼：送り始めていなければ `waiting` に戻し、送り始めていてペインが作業中なら受理済み、それ以外（`idle`・`shell`・`unknown`・ペインなし）は送ったか確かめられないので再送せず `failed`（`reason: interrupted`）にする（FR-DIS-18）。
 
 #### イベント（`queue.started`・`queue.failed`）

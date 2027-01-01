@@ -10,7 +10,8 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 - [API 仕様：ツール呼び出し](endpoints-toolcalls.md)：§5.1 のうち `pane_tool_calls`・`pane_tool_output`（Issue #227）
 - [API 仕様：ペインへテキストを送る](endpoints-send.md)：§5 ツール：§5.2 操作する のうち `send_text`
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
-- [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task`、§6 prompts と resources、§7 上限一覧
+- [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§6 prompts と resources、§7 上限一覧
+- [API 仕様：dispatch_task](endpoints-task.md)：§5 ツール：§5.7 `dispatch_task`
 - [API 仕様：順番待ちのツール](endpoints-queue.md)：§5.7 のうち、スイープの待ち・`plugin_dir`・`queue_list`・`queue_get`・`queue_move_front`・`sweep_status`・`queue_cancel`・順番待ちの自動消化・イベント・保存
 - [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズ・§5.9 閉じたあとの `pane.idle_report`
 - [API 仕様：通知先](endpoints-notify.md)：§5 ツール：§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`、§5.11 `dispatch_task` の `notify_id`
@@ -253,3 +254,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.67 | 2027-01-01 | endpoints-autoclose.md §5.9：次の依頼・手の `dispatch` で外れる置いた `pane.idle_report` は、指示文を送る前に出す（本文の形は変えない） | Issue #261 |
 | 1.68 | 2027-01-01 | endpoints-ask.md：画面に収まらない html フォームも `ask_card` が質問文と全選択肢を返し、`ask_pick` が番号・文章・複数選択で答える。`Submit` の段からの回答、途中で断ったときの印の戻し（`details.restored`・`left`）、`cursor_mismatch` の `at_submit` を追加 | Issue #257 |
 | 1.69 | 2027-01-01 | `send_text`・`dispatch`・`dispatch_task`：受理を確かめきれないときは `accepted: null`（失敗ではない。順番待ちは再送も `failed` もしない。ただし `idle` で会話の記録にも無いものは再送し、駄目なら `failed(not_accepted)`）。受理は会話の記録でも確かめ、高負荷では待ちを `start_timeout` まで延ばし、貼り付けの改行は LF で送る。`pane_close`：入力欄に残った文字を送らずに捨て、エラーに `details.note_archived` を付ける（decisions.md P-153・P-154） | Issue #258・#259 |
+| 1.70 | 2027-01-01 | 300 行の上限のため、endpoints-report.md の §5.7 を endpoints-task.md へ移動。内容の変更なし | Issue #257 |
