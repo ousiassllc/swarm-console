@@ -11,6 +11,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
 
 const sweepState = `{"phase":"iterating","mode":"parallel","parallel":2,"queue_total":3,"processed_count":1,"started_at":"2026-12-12T10:00:00Z"}`
@@ -18,7 +19,7 @@ const sweepState = `{"phase":"iterating","mode":"parallel","parallel":2,"queue_t
 // sweepStatus は ep の sweep_status を c として呼ぶ。
 func (e *env) sweepStatus(t *testing.T, c auth.Client, ep, id string) (map[string]any, error) {
 	t.Helper()
-	text, err := e.callAs(t, c, ep, "sweep_status", `{"queue_id":"`+id+`"}`)
+	text, err := e.CallAs(t, c, ep, "sweep_status", `{"queue_id":"`+id+`"}`)
 	if err != nil {
 		return nil, err
 	}
@@ -35,14 +36,14 @@ func initSweepRepo(t *testing.T, e *env, files map[string]string) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
-	if out, err := exec.CommandContext(t.Context(), "git", "-C", e.cwd, "init", "-q").CombinedOutput(); err != nil { //nolint:gosec // テストの一時フォルダに対する固定の git コマンド
+	if out, err := exec.CommandContext(t.Context(), "git", "-C", e.Cwd, "init", "-q").CombinedOutput(); err != nil { //nolint:gosec // テストの一時フォルダに対する固定の git コマンド
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
-	if err := os.MkdirAll(filepath.Join(e.cwd, ".sweep"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(e.Cwd, ".sweep"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(e.cwd, ".sweep", name), []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(e.Cwd, ".sweep", name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,9 +57,9 @@ func TestSweepStatusReadsCwd(t *testing.T) {
 		"queue.txt":     "142\n137,138\n",
 		"metrics.jsonl": `{"ts":"2026-12-12T10:05:00Z","issues":[135,136],"status":"integrated"}` + "\n",
 	})
-	id := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[135,136,137,138,142]`))["queue_id"].(string)
+	id := e.Must(t, "dispatch_task", e.Task(`"skill":"issue-sweep","issues":[135,136,137,138,142]`))["queue_id"].(string)
 	for _, ep := range []string{toolkit.EndpointReport, toolkit.EndpointOps} {
-		m, err := e.sweepStatus(t, opsClient, ep, id)
+		m, err := e.sweepStatus(t, taskenv.OpsClient, ep, id)
 		if err != nil {
 			t.Fatalf("%s: %v", ep, err)
 		}
@@ -76,17 +77,17 @@ func TestSweepStatusReadsCwd(t *testing.T) {
 		}
 	}
 	// 作業を終えた（idle に戻った）あとも、終えたスイープとして引ける。
-	if err := os.Remove(filepath.Join(e.cwd, ".sweep", "queue.txt")); err != nil {
+	if err := os.Remove(filepath.Join(e.Cwd, ".sweep", "queue.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.cwd, ".sweep", "state.json"), []byte(`{"phase":"terminal","started_at":"2026-12-12T10:00:00Z"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(e.Cwd, ".sweep", "state.json"), []byte(`{"phase":"terminal","started_at":"2026-12-12T10:00:00Z"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e.settle("%1", agent.StateIdle, 4242, "")
 	if c, err := e.Queue.ClaimNext(t.Context()); err != nil || c != nil {
 		t.Fatalf("ClaimNext = %+v, %v", c, err)
 	}
-	m, err := e.sweepStatus(t, opsClient, toolkit.EndpointReport, id)
+	m, err := e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointReport, id)
 	if err != nil || m["found"] != true || m["phase"] != "terminal" {
 		t.Errorf("終えたあと = %v, %v", m, err)
 	}
@@ -97,21 +98,21 @@ func TestSweepStatusReadsCwd(t *testing.T) {
 
 // まだ流れていない（waiting）スイープは found:false。.sweep/ が無くても found:false（ok: true）。
 func TestSweepStatusNotFoundCases(t *testing.T) {
-	e := newEnv(t, allWorking)
+	e := newEnv(t, taskenv.AllWorking)
 	initSweepRepo(t, e, map[string]string{"state.json": sweepState})
-	waiting := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1]`))["queue_id"].(string)
-	m, err := e.sweepStatus(t, opsClient, toolkit.EndpointReport, waiting)
+	waiting := e.Must(t, "dispatch_task", e.Task(`"skill":"issue-sweep","issues":[1]`))["queue_id"].(string)
+	m, err := e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointReport, waiting)
 	if err != nil || len(m) != 2 || m["ok"] != true || m["found"] != false {
 		t.Errorf("waiting = %v, %v", m, err)
 	}
 	// 流れたが .sweep/ が無い（まだ作っていない）。
 	e = newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
 	initSweepRepo(t, e, nil)
-	if err := os.Remove(filepath.Join(e.cwd, ".sweep")); err != nil {
+	if err := os.Remove(filepath.Join(e.Cwd, ".sweep")); err != nil {
 		t.Fatal(err)
 	}
-	id := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[1]`))["queue_id"].(string)
-	m, err = e.sweepStatus(t, opsClient, toolkit.EndpointOps, id)
+	id := e.Must(t, "dispatch_task", e.Task(`"skill":"issue-sweep","issues":[1]`))["queue_id"].(string)
+	m, err = e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointOps, id)
 	if err != nil || len(m) != 2 || m["found"] != false {
 		t.Errorf(".sweep 無し = %v, %v", m, err)
 	}
@@ -119,28 +120,28 @@ func TestSweepStatusNotFoundCases(t *testing.T) {
 
 // スイープ系でない依頼は invalid_args（field=queue_id）。存在しない・見えない session は not_found、形不正・省略は invalid_args。
 func TestSweepStatusArgumentErrors(t *testing.T) {
-	e := newEnv(t, allWorking)
-	fix := e.must(t, "dispatch_task", e.task(`"skill":"bug-fix-wt","issues":[1]`))["queue_id"].(string)
-	sweep := e.must(t, "dispatch_task", e.task(`"skill":"issue-sweep","issues":[2]`))["queue_id"].(string)
-	_, err := e.sweepStatus(t, opsClient, toolkit.EndpointReport, fix)
-	if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "queue_id" {
+	e := newEnv(t, taskenv.AllWorking)
+	fix := e.Must(t, "dispatch_task", e.Task(`"skill":"bug-fix-wt","issues":[1]`))["queue_id"].(string)
+	sweep := e.Must(t, "dispatch_task", e.Task(`"skill":"issue-sweep","issues":[2]`))["queue_id"].(string)
+	_, err := e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointReport, fix)
+	if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != "queue_id" {
 		t.Errorf("スイープ系でない: details = %v", d)
 	}
-	_, err = e.sweepStatus(t, opsClient, toolkit.EndpointReport, "q_00000000000000000000000000000000")
-	wantErr(t, err, apperr.NotFound)
+	_, err = e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointReport, "q_00000000000000000000000000000000")
+	taskenv.WantErr(t, err, apperr.NotFound)
 	for _, id := range []string{"nope", "q_ABC", ""} {
-		_, err = e.sweepStatus(t, opsClient, toolkit.EndpointReport, id)
-		wantErr(t, err, apperr.InvalidArgs)
+		_, err = e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointReport, id)
+		taskenv.WantErr(t, err, apperr.InvalidArgs)
 	}
-	_, err = e.callAs(t, opsClient, toolkit.EndpointReport, "sweep_status", `{}`)
-	wantErr(t, err, apperr.InvalidArgs)
+	_, err = e.CallAs(t, taskenv.OpsClient, toolkit.EndpointReport, "sweep_status", `{}`)
+	taskenv.WantErr(t, err, apperr.InvalidArgs)
 	stranger := auth.Client{Name: "x", Scope: auth.ScopeOps, AllowedSessions: []string{"1"}}
 	for _, ep := range []string{toolkit.EndpointReport, toolkit.EndpointOps} {
 		_, err = e.sweepStatus(t, stranger, ep, sweep)
-		wantErr(t, err, apperr.NotFound)
+		taskenv.WantErr(t, err, apperr.NotFound)
 	}
 	// 取り消した依頼は引けない。
-	e.must(t, "queue_cancel", `{"queue_id":"`+sweep+`"}`)
-	_, err = e.sweepStatus(t, opsClient, toolkit.EndpointReport, sweep)
-	wantErr(t, err, apperr.NotFound)
+	e.Must(t, "queue_cancel", `{"queue_id":"`+sweep+`"}`)
+	_, err = e.sweepStatus(t, taskenv.OpsClient, toolkit.EndpointReport, sweep)
+	taskenv.WantErr(t, err, apperr.NotFound)
 }

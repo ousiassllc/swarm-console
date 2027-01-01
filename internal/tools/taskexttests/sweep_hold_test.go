@@ -7,17 +7,18 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
 
 // settle は id のペインを、作業を終えて st（idle・shell）に戻った状態にする。スナップショットの時刻は進め（受理より前のスナップショットは信じない）、
 // pid・tmux サーバーの起動時刻も付ける。agentName が空でなければペインのエージェントも差し替える。
 func (e *env) settle(id string, st agent.State, pid int, agentName string) {
 	e.Clock.Advance(time.Minute)
-	e.reg.mu.Lock()
-	defer e.reg.mu.Unlock()
-	next := *e.reg.snap
+	e.Reg.Mu.Lock()
+	defer e.Reg.Mu.Unlock()
+	next := *e.Reg.Snap
 	next.At, next.ServerStart = e.Clock.Now(), "srv"
-	next.Panes = append([]pane.PaneState(nil), e.reg.snap.Panes...)
+	next.Panes = append([]pane.PaneState(nil), e.Reg.Snap.Panes...)
 	for i := range next.Panes {
 		if next.Panes[i].ID == id {
 			next.Panes[i].State, next.Panes[i].AgentPID = st, pid
@@ -26,7 +27,7 @@ func (e *env) settle(id string, st agent.State, pid int, agentName string) {
 			}
 		}
 	}
-	e.reg.snap = &next
+	e.Reg.Snap = &next
 }
 
 // sweepOf は repo・skill・issues の依頼を出して、応答を返す。
@@ -43,7 +44,7 @@ func (e *env) sweepOf(t *testing.T, repo, skill string, issues ...int) map[strin
 		}
 		args += `]`
 	}
-	return e.must(t, "dispatch_task", e.task(args))
+	return e.Must(t, "dispatch_task", e.Task(args))
 }
 
 func heldBy(it map[string]any) any { return it["held_by"] }
@@ -64,12 +65,12 @@ func TestSweepsRunOnePerRepo(t *testing.T) {
 	other := e.sweepOf(t, "ousiassllc/other", "issue-sweep", 1)["queue_id"].(string)
 
 	for _, id := range []string{second, refine} {
-		g := e.get(t, id)
+		g := e.Get(t, id)
 		if g["state"] != "waiting" || heldBy(g) != firstID {
 			t.Errorf("%s の queue_get = %v", id, g)
 		}
 	}
-	for _, it := range e.list(t) {
+	for _, it := range e.List(t) {
 		switch it["queue_id"] {
 		case second, refine:
 			if heldBy(it) != firstID {
@@ -84,7 +85,7 @@ func TestSweepsRunOnePerRepo(t *testing.T) {
 	// 空きが出ても、止められた 2 本は飛ばし、後ろの bug-fix-wt・別 repo のスイープが先に流れる。
 	var got []string
 	for _, p := range []string{"%2", "%3", "%4"} {
-		e.reg.setState(p, agent.StateIdle)
+		e.Reg.SetState(p, agent.StateIdle)
 		c, err := e.Queue.ClaimNext(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -102,10 +103,10 @@ func TestSweepsRunOnePerRepo(t *testing.T) {
 	if err != nil || c == nil || c.Entry.ID != second {
 		t.Fatalf("ClaimNext = %+v, %v; want %s", c, err, second)
 	}
-	if g := e.get(t, second); g["state"] != "starting" || heldBy(g) != nil {
+	if g := e.Get(t, second); g["state"] != "starting" || heldBy(g) != nil {
 		t.Errorf("流れた 2 本目 = %v", g)
 	}
-	if g := e.get(t, refine); heldBy(g) != second {
+	if g := e.Get(t, refine); heldBy(g) != second {
 		t.Errorf("refine-sweep の held_by = %v, want %s", heldBy(g), second)
 	}
 }
@@ -115,10 +116,10 @@ func TestSweepHoldIsCaseInsensitiveAndReleasedByShell(t *testing.T) {
 	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
 	firstID := e.sweepOf(t, "ousiassllc/swarm-console", "issue-sweep", 1)["queue_id"].(string)
 	second := e.sweepOf(t, "OusiassLLC/Swarm-Console", "issue-sweep", 2)["queue_id"].(string)
-	if g := e.get(t, second); heldBy(g) != firstID {
+	if g := e.Get(t, second); heldBy(g) != firstID {
 		t.Fatalf("大文字小文字違いの held_by = %v", heldBy(g))
 	}
-	e.reg.setState("%2", agent.StateIdle) // 空きがあっても流れない
+	e.Reg.SetState("%2", agent.StateIdle) // 空きがあっても流れない
 	if c, err := e.Queue.ClaimNext(t.Context()); err != nil || c != nil {
 		t.Fatalf("止められているのに流れた: %+v %v", c, err)
 	}
@@ -131,11 +132,11 @@ func TestSweepHoldIsCaseInsensitiveAndReleasedByShell(t *testing.T) {
 
 // 先に作業中のスイープが無ければ、同じ repo でもそのまま流れる。waiting どうしでは held_by は付かない（先のスイープが動いていないので）。
 func TestSweepHeldByAbsentWithoutRunningSweep(t *testing.T) {
-	e := newEnv(t, allWorking)
+	e := newEnv(t, taskenv.AllWorking)
 	a := e.sweepOf(t, "ousiassllc/swarm-console", "issue-sweep", 1)["queue_id"].(string)
 	b := e.sweepOf(t, "ousiassllc/swarm-console", "refine-sweep")["queue_id"].(string)
 	for _, id := range []string{a, b} {
-		if _, ok := e.get(t, id)["held_by"]; ok {
+		if _, ok := e.Get(t, id)["held_by"]; ok {
 			t.Errorf("%s: 作業中のスイープが無いのに held_by が出ています", id)
 		}
 	}

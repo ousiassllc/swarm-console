@@ -1,4 +1,4 @@
-package filegetintegration
+package toolintegration
 
 import (
 	"crypto/sha256"

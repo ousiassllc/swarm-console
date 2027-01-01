@@ -8,6 +8,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/webhook"
+	"github.com/ousiassllc/swarm-console/internal/webhook/webhooktests/hookrig"
 )
 
 // Issue #115: pane.idle_report を送ったあとも omp が作業を続け、最終報告を書き直してもう一度 idle になったら、
@@ -17,23 +18,23 @@ import (
 // 最終報告はもう書き直されたあと）、その回の idle で「書けた」と読み、2 件目が 1 回だけ飛ぶ。
 func TestRewrittenReportAfterFirstPostPostsSecondOnce(t *testing.T) {
 	g, r := idleRig(t)
-	g.see("0", agent.StateWorking)
-	g.report("0", "one\n")
-	g.see("0", agent.StateIdle) // 1 件目
+	g.See("0", agent.StateWorking)
+	g.Report("0", "one\n")
+	g.See("0", agent.StateIdle) // 1 件目
 
-	g.report("0", "one, rewritten and longer\n") // idle のまま作業が続き、working と読む前に書き直した
-	g.see("0", agent.StateWorking)
-	g.see("0", agent.StateWorking)
-	g.see("0", agent.StateIdle) // 2 件目
+	g.Report("0", "one, rewritten and longer\n") // idle のまま作業が続き、working と読む前に書き直した
+	g.See("0", agent.StateWorking)
+	g.See("0", agent.StateWorking)
+	g.See("0", agent.StateIdle) // 2 件目
 	for range 3 {
-		g.see("0", agent.StateIdle)
+		g.See("0", agent.StateIdle)
 	}
 
-	hits := r.received()
+	hits := r.Received()
 	if len(hits) != 2 {
-		t.Fatalf("POST = %d 回, want 2\n%s", len(hits), g.logText())
+		t.Fatalf("POST = %d 回, want 2\n%s", len(hits), g.LogText())
 	}
-	if a, b := payloadOf(t, hits[0]).EventID, payloadOf(t, hits[1]).EventID; a == b {
+	if a, b := hookrig.PayloadOf(t, hits[0]).EventID, hookrig.PayloadOf(t, hits[1]).EventID; a == b {
 		t.Errorf("回が違うのに event_id が同じ: %s", a)
 	}
 }
@@ -41,33 +42,33 @@ func TestRewrittenReportAfterFirstPostPostsSecondOnce(t *testing.T) {
 // working に戻ってから書き直す普通の順でも 2 件目は 1 回（#93 からの動き）。
 func TestReportRewrittenWhileWorkingAgainPostsSecondOnce(t *testing.T) {
 	g, r := idleRig(t)
-	g.see("0", agent.StateWorking)
-	g.report("0", "one\n")
-	g.see("0", agent.StateIdle)
+	g.See("0", agent.StateWorking)
+	g.Report("0", "one\n")
+	g.See("0", agent.StateIdle)
 
-	g.see("0", agent.StateWorking)
-	g.report("0", "one, rewritten and longer\n")
-	g.see("0", agent.StateWorking)
-	g.see("0", agent.StateIdle)
-	g.see("0", agent.StateIdle)
+	g.See("0", agent.StateWorking)
+	g.Report("0", "one, rewritten and longer\n")
+	g.See("0", agent.StateWorking)
+	g.See("0", agent.StateIdle)
+	g.See("0", agent.StateIdle)
 
-	if got := len(r.received()); got != 2 {
-		t.Fatalf("POST = %d 回, want 2\n%s", got, g.logText())
+	if got := len(r.Received()); got != 2 {
+		t.Fatalf("POST = %d 回, want 2\n%s", got, g.LogText())
 	}
 }
 
 // 最終報告を書き直さずに working と idle を行き来するだけなら、2 件目は送らない（1 件目のあと・何度行き来しても）。
 func TestWorkingIdleFlipsWithoutRewritePostNoSecond(t *testing.T) {
 	g, r := idleRig(t)
-	g.see("0", agent.StateWorking)
-	g.report("0", "one\n")
-	g.see("0", agent.StateIdle) // 1 件目
+	g.See("0", agent.StateWorking)
+	g.Report("0", "one\n")
+	g.See("0", agent.StateIdle) // 1 件目
 	for range 4 {
-		g.see("0", agent.StateWorking)
-		g.see("0", agent.StateIdle)
-		g.see("0", agent.StateIdle)
+		g.See("0", agent.StateWorking)
+		g.See("0", agent.StateIdle)
+		g.See("0", agent.StateIdle)
 	}
-	if got := len(r.received()); got != 1 {
+	if got := len(r.Received()); got != 1 {
 		t.Fatalf("書き直していないのに送りました: POST = %d 回, want 1", got)
 	}
 }
@@ -76,24 +77,24 @@ func TestWorkingIdleFlipsWithoutRewritePostNoSecond(t *testing.T) {
 // 再起動をはさんでも、書き直した最終報告で 2 件目が 1 回だけ飛び、書き直していなければ飛ばない。
 func TestSecondPostSurvivesRestart(t *testing.T) {
 	g, r := idleRig(t)
-	g.see("0", agent.StateWorking)
-	g.report("0", "one\n")
-	g.see("0", agent.StateIdle) // 1 件目
-	g.report("0", "one, rewritten and longer\n")
+	g.See("0", agent.StateWorking)
+	g.Report("0", "one\n")
+	g.See("0", agent.StateIdle) // 1 件目
+	g.Report("0", "one, rewritten and longer\n")
 
-	g.drain()
-	g.build(r.target(3))
-	g.see("0", agent.StateWorking)
-	g.see("0", agent.StateIdle)
-	if got := len(r.received()); got != 2 {
-		t.Fatalf("再起動後: POST = %d 回, want 2\n%s", got, g.logText())
+	g.Drain()
+	g.Build(r.Target(3))
+	g.See("0", agent.StateWorking)
+	g.See("0", agent.StateIdle)
+	if got := len(r.Received()); got != 2 {
+		t.Fatalf("再起動後: POST = %d 回, want 2\n%s", got, g.LogText())
 	}
 
-	g.drain()
-	g.build(r.target(3))
-	g.see("0", agent.StateWorking)
-	g.see("0", agent.StateIdle) // 書き直していない
-	if got := len(r.received()); got != 2 {
+	g.Drain()
+	g.Build(r.Target(3))
+	g.See("0", agent.StateWorking)
+	g.See("0", agent.StateIdle) // 書き直していない
+	if got := len(r.Received()); got != 2 {
 		t.Fatalf("再起動後に書き直さず送りました: POST = %d 回, want 2", got)
 	}
 }
@@ -101,7 +102,7 @@ func TestSecondPostSurvivesRestart(t *testing.T) {
 // 画面が変わらないまま作業が続くケース（#113 の起動画面のまま止まった omp）。1 件目（ログの作業の跡が 2 分途切れて idle）のあと、
 // ログに作業の跡が戻れば working と読み、最終報告を書き直して作業の跡が途切れたら、2 件目が 1 回だけ飛ぶ。
 func TestFrozenScreenWorkContinuesAfterFirstPostPostsSecondOnce(t *testing.T) {
-	r := newReceiver(t, "KEY-F-0001", "TOK-F-0001")
+	r := hookrig.NewReceiver(t, "KEY-F-0001", "TOK-F-0001")
 	f := newFrozenScreen(t, r)
 
 	f.see(time.Second)
@@ -117,9 +118,9 @@ func TestFrozenScreenWorkContinuesAfterFirstPostPostsSecondOnce(t *testing.T) {
 		t.Fatalf("作業の跡が途切れたのに %s", got)
 	}
 	f.see(5 * time.Second)
-	f.settle()
-	if n := len(r.received()); n != 1 {
-		t.Fatalf("1 件目: POST = %d 回, want 1\n%s", n, f.logText())
+	f.Settle()
+	if n := len(r.Received()); n != 1 {
+		t.Fatalf("1 件目: POST = %d 回, want 1\n%s", n, f.LogText())
 	}
 
 	// 作業が続く。最終報告は、ログの作業の跡が戻って working と読む前に書き直される。
@@ -137,13 +138,13 @@ func TestFrozenScreenWorkContinuesAfterFirstPostPostsSecondOnce(t *testing.T) {
 	for range 5 {
 		f.see(5 * time.Second)
 	}
-	f.drain()
+	f.Drain()
 
-	hits := r.received()
+	hits := r.Received()
 	if len(hits) != 2 {
-		t.Fatalf("POST = %d 回, want 2\n%s", len(hits), f.logText())
+		t.Fatalf("POST = %d 回, want 2\n%s", len(hits), f.LogText())
 	}
-	a, b := payloadOf(t, hits[0]), payloadOf(t, hits[1])
+	a, b := hookrig.PayloadOf(t, hits[0]), hookrig.PayloadOf(t, hits[1])
 	if b.Event != webhook.EventPaneIdleReport || a.EventID == b.EventID {
 		t.Errorf("2 件目 = %+v（1 件目の event_id %s）", b, a.EventID)
 	}
@@ -151,7 +152,7 @@ func TestFrozenScreenWorkContinuesAfterFirstPostPostsSecondOnce(t *testing.T) {
 
 // 画面が変わらないまま作業の跡が戻っても、最終報告を書き直していなければ 2 件目は送らない。
 func TestFrozenScreenWorkWithoutRewritePostsNoSecond(t *testing.T) {
-	r := newReceiver(t, "KEY-F-0002", "TOK-F-0002")
+	r := hookrig.NewReceiver(t, "KEY-F-0002", "TOK-F-0002")
 	f := newFrozenScreen(t, r)
 
 	f.see(time.Second)
@@ -161,7 +162,7 @@ func TestFrozenScreenWorkWithoutRewritePostsNoSecond(t *testing.T) {
 	f.writeReportBody("first\n")
 	f.see(3 * time.Minute) // idle。1 件目
 	f.see(5 * time.Second)
-	f.settle()
+	f.Settle()
 
 	for range 3 { // 作業の跡が戻っては途切れる。最終報告はそのまま
 		f.see(2 * time.Minute)
@@ -172,9 +173,9 @@ func TestFrozenScreenWorkWithoutRewritePostsNoSecond(t *testing.T) {
 		}
 		f.see(3 * time.Minute)
 	}
-	f.drain()
-	if n := len(r.received()); n != 1 {
-		t.Fatalf("書き直していないのに送りました: POST = %d 回, want 1\n%s", n, f.logText())
+	f.Drain()
+	if n := len(r.Received()); n != 1 {
+		t.Fatalf("書き直していないのに送りました: POST = %d 回, want 1\n%s", n, f.LogText())
 	}
 }
 
@@ -190,28 +191,28 @@ func TestDoneLedgerWithoutUsableSentBaselinesAtNextWorking(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newReceiver(t, "KEY-N-0000", "TOK-N-0000")
-			g := bareRig(t)
-			path := filepath.Join(g.dir, "reports", "0_T2.md")
+			r := hookrig.NewReceiver(t, "KEY-N-0000", "TOK-N-0000")
+			g := hookrig.BareRig(t)
+			path := filepath.Join(g.Dir, "reports", "0_T2.md")
 			led := `{"version":2,"server_start":"100","panes":{"%3":` + ledgerPane(path) + `},"outbox":{}}`
-			if err := os.WriteFile(g.state, []byte(led), 0o600); err != nil {
+			if err := os.WriteFile(g.State, []byte(led), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			g.build(r.target(3))
-			g.report("0", "rewritten after the old round\n")
+			g.Build(r.Target(3))
+			g.Report("0", "rewritten after the old round\n")
 
-			g.see("0", agent.StateWorking)
-			g.see("0", agent.StateIdle)
-			g.see("0", agent.StateIdle)
-			if got := len(r.received()); got != 0 {
+			g.See("0", agent.StateWorking)
+			g.See("0", agent.StateIdle)
+			g.See("0", agent.StateIdle)
+			if got := len(r.Received()); got != 0 {
 				t.Fatalf("新しい作業が無いのに送りました: POST = %d 回", got)
 			}
 
-			g.see("0", agent.StateWorking) // 新しい作業で最終報告を書き直す
-			g.report("0", "rewritten after the old round, and once more\n")
-			g.see("0", agent.StateIdle)
-			if got := len(r.received()); got != 1 {
-				t.Fatalf("書き直したのに送りません: POST = %d 回, want 1\n%s", got, g.logText())
+			g.See("0", agent.StateWorking) // 新しい作業で最終報告を書き直す
+			g.Report("0", "rewritten after the old round, and once more\n")
+			g.See("0", agent.StateIdle)
+			if got := len(r.Received()); got != 1 {
+				t.Fatalf("書き直したのに送りません: POST = %d 回, want 1\n%s", got, g.LogText())
 			}
 		})
 	}
@@ -220,15 +221,15 @@ func TestDoneLedgerWithoutUsableSentBaselinesAtNextWorking(t *testing.T) {
 // shell に戻って回を捨てたペインは、前の回の Sent を引き継がない。書き直された最終報告が残っていても、次の回で誤って送らない。
 func TestShellDropsSentBaseline(t *testing.T) {
 	g, r := idleRig(t)
-	g.see("0", agent.StateWorking)
-	g.report("0", "one\n")
-	g.see("0", agent.StateIdle) // 1 件目
-	g.report("0", "one, rewritten and longer\n")
-	g.see("0", agent.StateShell)
-	g.see("0", agent.StateWorking) // 新しい回。基準はいまの最終報告
-	g.see("0", agent.StateIdle)
-	g.see("0", agent.StateIdle)
-	if got := len(r.received()); got != 1 {
-		t.Fatalf("shell で回を捨てたのに送りました: POST = %d 回, want 1\n%s", got, g.logText())
+	g.See("0", agent.StateWorking)
+	g.Report("0", "one\n")
+	g.See("0", agent.StateIdle) // 1 件目
+	g.Report("0", "one, rewritten and longer\n")
+	g.See("0", agent.StateShell)
+	g.See("0", agent.StateWorking) // 新しい回。基準はいまの最終報告
+	g.See("0", agent.StateIdle)
+	g.See("0", agent.StateIdle)
+	if got := len(r.Received()); got != 1 {
+		t.Fatalf("shell で回を捨てたのに送りました: POST = %d 回, want 1\n%s", got, g.LogText())
 	}
 }

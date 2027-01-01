@@ -8,10 +8,11 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
 
 // dispatchTaskSkillEnum は tools/list に出る dispatch_task の inputSchema の skill の enum。
-func dispatchTaskSkillEnum(t *testing.T, e *env) []string {
+func dispatchTaskSkillEnum(t *testing.T, e *taskenv.Env) []string {
 	t.Helper()
 	tool, ok := e.Tools.Lookup(toolkit.EndpointOps, "dispatch_task")
 	if !ok {
@@ -45,7 +46,7 @@ func skillArgs(skill string, n int) string {
 // Issue #212: tools/list の skill の enum と、dispatch_task が実際に受け付ける skill が一致する（片方だけ足して食い違わない）。
 // enum の全部を受け付け、enum に無い名前（前回はじかれた 10 個を含め、載せるべきものを載せ忘れていない）は受け付けない。
 func TestToolsListSkillEnumMatchesAcceptedSkills(t *testing.T) {
-	enum := dispatchTaskSkillEnum(t, newEnv(t, allWorking))
+	enum := dispatchTaskSkillEnum(t, taskenv.NewEnv(t, taskenv.AllWorking))
 	// 受け付けるはずの 25 個（README・API 仕様の一覧）。enum が過不足なく同じ。
 	want := []string{
 		"issue-sweep", "refine-sweep", "bug-fix-wt", "impl", "resolve-conflicts", "merge-closeout", "pr-batch", "merge-sweep", "pr-flow",
@@ -64,11 +65,11 @@ func TestToolsListSkillEnumMatchesAcceptedSkills(t *testing.T) {
 		}
 	}
 
-	e := newEnv(t, allWorking) // 空きが無いので、受け付けた依頼は順番待ちに入る（ペインへは何も送らない）
+	e := taskenv.NewEnv(t, taskenv.AllWorking) // 空きが無いので、受け付けた依頼は順番待ちに入る（ペインへは何も送らない）
 	accepted := map[string]bool{}
 	probe := append(slices.Clone(enum), "pr-merge", "merge-chain", "unknown-skill", "Issue-Sweep", "code-review-x", "atomic-review-en", "spec-audit-git-en", "")
 	for i, skill := range probe {
-		_, err := e.call(t, "dispatch_task", e.task(skillArgs(skill, i+1)))
+		_, err := e.Call(t, "dispatch_task", e.Task(skillArgs(skill, i+1)))
 		if err == nil {
 			accepted[skill] = true
 			continue

@@ -7,23 +7,24 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 	"github.com/ousiassllc/swarm-console/internal/webhook/queuehook"
+	"github.com/ousiassllc/swarm-console/internal/webhook/webhooktests/hookrig"
 )
 
 // N1: 決める前に対象から外れた（superseded）通知は、状態（status・summary.status）を superseded にして完了と読めないようにし、
 // 置いたときの要点は held_summary に分ける。ほかの通知には held_summary を付けない。
 func TestAutoCloseSupersededIdleReportDoesNotReadAsDone(t *testing.T) {
-	r := newReceiver(t, "KEY-QS-0000", "TOK-QS-0000")
-	g := newRig(t, r.target(3))
-	sink := queuehook.New(g.n, nil)
+	r := hookrig.NewReceiver(t, "KEY-QS-0000", "TOK-QS-0000")
+	g := hookrig.NewRig(t, r.Target(3))
+	sink := queuehook.New(g.N, nil)
 	rep := queueReport(queueID("5"))
 	held := rep.Summary
 	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive = false, queue.CloseSuperseded, "", ""
 	rep.Summary, rep.HeldSummary = reportsummary.Summary{OK: true, Status: queue.CloseSuperseded}, &held
 	sink.IdleReport(rep)
 	hits := waitHits(t, r, 1)
-	g.drain()
+	g.Drain()
 	var m map[string]any
-	if err := json.Unmarshal(hits[0].body, &m); err != nil {
+	if err := json.Unmarshal(hits[0].Body, &m); err != nil {
 		t.Fatal(err)
 	}
 	sum, _ := m["summary"].(map[string]any)
@@ -38,9 +39,9 @@ func TestAutoCloseSupersededIdleReportDoesNotReadAsDone(t *testing.T) {
 
 // N2: wait_timeout の通知を出したあと、自動クローズが決めた通知は、受け手が捨てないよう別の event_id で届く（どちらも 1 回ずつ。再度入れても増えない）。
 func TestAutoCloseReportAfterWaitTimeoutHasOwnEventID(t *testing.T) {
-	r := newReceiver(t, "KEY-QW-0000", "TOK-QW-0000")
-	g := newRig(t, r.target(3))
-	sink := queuehook.New(g.n, nil)
+	r := hookrig.NewReceiver(t, "KEY-QW-0000", "TOK-QW-0000")
+	g := hookrig.NewRig(t, r.Target(3))
+	sink := queuehook.New(g.N, nil)
 	timeout := queueReport(queueID("6"))
 	timeout.Closed, timeout.CloseReason, timeout.ReportArchive, timeout.NoteArchive = false, queue.CloseWaitTimeout, "", ""
 	closed := queueReport(queueID("6"))
@@ -50,14 +51,14 @@ func TestAutoCloseReportAfterWaitTimeoutHasOwnEventID(t *testing.T) {
 	sink.IdleReport(timeout)
 	sink.IdleReport(closed)
 	hits := waitHits(t, r, 2)
-	g.drain()
-	if got := len(r.received()); got != 2 {
+	g.Drain()
+	if got := len(r.Received()); got != 2 {
 		t.Fatalf("POST = %d, want 2", got)
 	}
 	ids := map[string]string{}
 	for _, h := range hits {
 		var m map[string]any
-		if err := json.Unmarshal(h.body, &m); err != nil {
+		if err := json.Unmarshal(h.Body, &m); err != nil {
 			t.Fatal(err)
 		}
 		ids[m["close_reason"].(string)] = m["event_id"].(string)
@@ -73,13 +74,13 @@ func TestAutoCloseReportAfterWaitTimeoutHasOwnEventID(t *testing.T) {
 
 func queuehookEventID(t *testing.T, r queue.Report) string {
 	t.Helper()
-	rr := newReceiver(t, "KEY-QE-0000", "TOK-QE-0000")
-	g := newRig(t, rr.target(3))
-	queuehook.New(g.n, nil).IdleReport(r)
+	rr := hookrig.NewReceiver(t, "KEY-QE-0000", "TOK-QE-0000")
+	g := hookrig.NewRig(t, rr.Target(3))
+	queuehook.New(g.N, nil).IdleReport(r)
 	hits := waitHits(t, rr, 1)
-	g.drain()
+	g.Drain()
 	var m map[string]any
-	if err := json.Unmarshal(hits[0].body, &m); err != nil {
+	if err := json.Unmarshal(hits[0].Body, &m); err != nil {
 		t.Fatal(err)
 	}
 	return m["event_id"].(string)

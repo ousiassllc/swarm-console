@@ -1,8 +1,9 @@
-package integration
+package toolintegration
 
 import (
 	"testing"
 
+	"github.com/ousiassllc/swarm-console/test/fakeagent/fakeagenttest"
 	"github.com/ousiassllc/swarm-console/test/integration/harness"
 )
 
@@ -30,7 +31,7 @@ func TestAskPick(t *testing.T) {
 				picked["n"] != float64(tt.n) || picked["label"] != tt.label {
 				t.Errorf("ask_pick = %v", res)
 			}
-			ev := h.WaitEvents(id, "PICK が記録される", func(ev []fakeEvent) bool { return len(ev) > 0 })
+			ev := h.WaitEvents(id, "PICK が記録される", func(ev []fakeagenttest.Event) bool { return len(ev) > 0 })
 			if len(ev) != 1 || ev[0].Kind != "PICK" || ev[0].N != tt.n {
 				t.Errorf("--log = %+v, want PICK %d だけ", ev, tt.n)
 			}
@@ -49,7 +50,7 @@ func TestAskPickCustomText(t *testing.T) {
 	if res["ok"] != true || res["state"] != "working" || res["card_closed"] != true || res["picked"] != nil {
 		t.Errorf("ask_pick = %v", res)
 	}
-	ev := h.WaitEvents(id, "CUSTOM が記録される", func(ev []fakeEvent) bool {
+	ev := h.WaitEvents(id, "CUSTOM が記録される", func(ev []fakeagenttest.Event) bool {
 		return len(ev) > 0 && ev[len(ev)-1].Kind == "CUSTOM"
 	})
 	if last := ev[len(ev)-1]; last.Text != text {
@@ -72,7 +73,7 @@ func TestAskPickCodexArrows(t *testing.T) {
 		if res["ok"] != true || res["state"] != "working" {
 			t.Errorf("n=%d: %v", n, res)
 		}
-		ev := h.WaitEvents(id, "PICK", func(ev []fakeEvent) bool { return len(ev) > 0 })
+		ev := h.WaitEvents(id, "PICK", func(ev []fakeagenttest.Event) bool { return len(ev) > 0 })
 		if len(ev) != 1 || ev[0].Kind != "PICK" || ev[0].N != n {
 			t.Errorf("n=%d: --log = %+v", n, ev)
 		}
@@ -89,7 +90,7 @@ func TestAskPickClaudeCustomText(t *testing.T) {
 	if res["ok"] != true || res["state"] != "working" {
 		t.Errorf("ask_pick = %v", res)
 	}
-	ev := h.WaitEvents(id, "CUSTOM", func(ev []fakeEvent) bool { return len(ev) > 0 && ev[len(ev)-1].Kind == "CUSTOM" })
+	ev := h.WaitEvents(id, "CUSTOM", func(ev []fakeagenttest.Event) bool { return len(ev) > 0 && ev[len(ev)-1].Kind == "CUSTOM" })
 	if ev[len(ev)-1].Text != "自由入力" {
 		t.Errorf("--log = %+v", ev)
 	}
