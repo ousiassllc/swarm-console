@@ -71,7 +71,23 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 	if err != nil {
 		return res, err
 	}
-	res.Accepted, res.OK, res.Unknown = d.accepted, d.accepted, d.unknown
+	res.Accepted, res.OK, res.Unknown, res.NotDelivered = d.accepted, d.accepted, d.unknown, d.notDelivered
+	// Enter を送っていない（確認メニューが閉じないなど）か、送れていない根拠があるときだけ捨てる。確かめきれないだけなら残す。
+	if a.DiscardUndelivered && d.sent && !d.accepted && (d.notDelivered || !d.unknown) {
+		o.discardUndelivered(context.WithoutCancel(ctx), p.ID, ad)
+	}
 	res.State = o.stateOf(ctx, p.ID)
 	return res, nil
+}
+
+// discardUndelivered は、送れなかった指示を入力欄に残さない（pane_close と同じ C-c）。idle と読めなければ何も送らない。
+// 失敗は結果を変えずログに残す。
+func (o *Operator) discardUndelivered(ctx context.Context, id string, ad agent.Adapter) {
+	if st := o.stateOf(ctx, id); st != agent.StateIdle {
+		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てませんでした（idle ではありません）", "pane", id, "state", st)
+		return
+	}
+	if err := o.discardDraft(ctx, id, ad); err != nil {
+		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てられませんでした", "pane", id, "err", err)
+	}
 }

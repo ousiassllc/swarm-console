@@ -1,9 +1,10 @@
-// Package screencheck は pane の操作が、送ったあとの画面（行の並び）を確かめる判定を持つ。状態は持たない。
+// Package screencheck は pane の操作が使う、送る本文と送ったあとの画面（行の並び）の判定を持つ。状態は持たない。
 package screencheck
 
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -119,4 +120,30 @@ func OnScreen(lines []string, text string) bool {
 		}
 	}
 	return false
+}
+
+// recordMinRunes は、会話の記録を受理の根拠にする本文の最小の長さ（空白を除いた文字数）。
+// 記録との照合は部分一致なので、短い本文（"y" など）は別の指示にも含まれる。短い本文は画面だけで確かめる。
+const recordMinRunes = 16
+
+// Distinctive は text が、部分一致の照合で別の指示と取り違えにくい長さか。
+func Distinctive(text string) bool {
+	n := 0
+	for _, r := range text {
+		if !unicode.IsSpace(r) {
+			if n++; n >= recordMinRunes {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SplitSlashCommand は text が /スキル名 で始まり、2 行目以降に本文があるとき、1 行目と、改行から後ろ（改行を含む）に分ける。
+func SplitSlashCommand(text string) (first, rest string, ok bool) {
+	first, body, found := strings.Cut(text, "\n")
+	if !found || len(first) < 2 || first[0] != '/' || strings.TrimSpace(body) == "" {
+		return "", "", false
+	}
+	return first, "\n" + body, true
 }

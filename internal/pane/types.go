@@ -213,6 +213,9 @@ type DispatchArgs struct {
 	Text  string // 組み立て後の全文（8000 字以内・制御文字検証済み）
 	// Start は shell のペインを起動するときの model・thinking（検証済み。idle のペインに指定すると start_options_not_applicable）。
 	Start agent.StartOptions
+	// DiscardUndelivered は、送れなかった（受理していない根拠がある）ときに、idle を確かめて入力欄の指示を捨てる。
+	// 順番待ちの再送のあと（もう送り直さない回）で使う（Issue #258）。
+	DiscardUndelivered bool
 }
 
 // DispatchResult は dispatch の結果。メモの保存は呼び出し側（tools）が行う。
@@ -222,7 +225,10 @@ type DispatchResult struct {
 	Accepted bool
 	// Unknown は Enter を送ったが受理を確かめきれなかったこと（Accepted は false。失敗とは扱わない。Issue #258）。
 	Unknown bool
-	Started bool
+	// NotDelivered は Unknown のうち、待ちの終わりに画面が idle と読め、会話の記録（使えるとき）にも指示が無いこと
+	// （送れていない根拠がある。順番待ちは受理されなかったものとして扱う）。
+	NotDelivered bool
+	Started      bool
 	// Sent は指示文を実際に貼り付けて Enter を送ったか。呼び出し側はこれでメモの保存と sent を決める
 	// （スナップショットが古くて shell と見た idle のペインでも、貼ったなら true）。
 	Sent bool

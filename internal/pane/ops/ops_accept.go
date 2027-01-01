@@ -2,9 +2,7 @@ package ops
 
 import (
 	"context"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
@@ -16,6 +14,8 @@ type delivery struct {
 	sent     bool // 貼り付けに成功した
 	accepted bool // 受理を確かめた（画面か、会話の記録）
 	unknown  bool // Enter は送ったが、受理したかどうかを確かめきれなかった（失敗ではない。Issue #258）
+	// notDelivered は unknown のうち、待ちの終わりに idle で、会話の記録（使えるとき）にも無い。
+	notDelivered bool
 }
 
 // pasteAndAccept は Paste → 1 秒 → （貼り付けの確認メニューが開いていれば閉じる）→ Enter → 受理待ち。prior は送る前の状態、pid はエージェントの pid（0 は未確認）。
@@ -91,6 +91,8 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 	} else {
 		d.unknown = true
 		o.deps.Unaccepted.Mark(id, firstEnter)
+		// 覚えたあとに状態を読むので、画面が止まっていてもログに作業の跡があれば idle にならない。
+		d.notDelivered = err == nil && retryErr == nil && o.stateOf(ctx, id) == agent.StateIdle
 	}
 	if resends > 0 {
 		o.logResendOutcome(id, resends, o.deps.Clock.Now().Sub(firstEnter), d.accepted, retryErr != nil || err != nil)
@@ -105,7 +107,7 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 // 画面の描き直しが遅れる・止まる高負荷でも、受理したことを読める。pid が 0（shell から起動した直後）はスナップショットを取り直して探す。
 func (o *Operator) recorded(ctx context.Context, id string, ad agent.Adapter, pid int, text string, since time.Time) bool {
 	rp, ok := ad.(agent.ReactionProbe)
-	if !ok || !distinctive(text) {
+	if !ok || !screencheck.Distinctive(text) {
 		return false
 	}
 	if pid == 0 {
@@ -122,29 +124,13 @@ func (o *Operator) recorded(ctx context.Context, id string, ad agent.Adapter, pi
 	return basis == agent.BasisUserMessage || basis == agent.BasisUserMessageNoAns
 }
 
-// recordMinRunes は、会話の記録を受理の根拠にする本文の最小の長さ（空白を除いた文字数）。
-// 記録との照合は部分一致なので、短い本文（"y" など）は別の指示にも含まれる。短い本文は画面だけで確かめる。
-const recordMinRunes = 16
-
-func distinctive(text string) bool {
-	n := 0
-	for _, r := range text {
-		if !unicode.IsSpace(r) {
-			if n++; n >= recordMinRunes {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // input は text を入力欄へ載せる（Enter は送らない）。sent は 1 文字でも入力欄へ送ったか。
 // 通常は 1 回の bracketed paste。slash のとき（pasteAndAccept）は、claude が長い貼り付けを塊にまとめて先頭の /スキル名 を展開しないので、
 // 1 行目（/スキル名 引数…）を send-keys -l で打ち、そのあとに続く本文（改行から後ろ）を貼る。1 行目しか無い短い指示は、これまでどおり貼る。
 // 打ったあとの貼り付けが失敗したときは、1 行目が入力欄に残る（sent は true）。
 func (o *Operator) input(ctx context.Context, id string, ad agent.Adapter, text string, slash bool) (sent bool, err error) {
 	if _, ok := ad.(agent.SlashTyper); ok && slash {
-		if first, rest, ok := splitSlashCommand(text); ok {
+		if first, rest, ok := screencheck.SplitSlashCommand(text); ok {
 			if err := o.deps.Tmux.SendLiteral(ctx, id, first+" "); err != nil {
 				return false, err
 			}
@@ -152,15 +138,6 @@ func (o *Operator) input(ctx context.Context, id string, ad agent.Adapter, text 
 		}
 	}
 	return false, o.deps.Tmux.Paste(ctx, id, text)
-}
-
-// splitSlashCommand は text が /スキル名 で始まり、2 行目以降に本文があるとき、1 行目と、改行から後ろ（改行を含む）に分ける。
-func splitSlashCommand(text string) (first, rest string, ok bool) {
-	first, body, found := strings.Cut(text, "\n")
-	if !found || len(first) < 2 || first[0] != '/' || strings.TrimSpace(body) == "" {
-		return "", "", false
-	}
-	return first, "\n" + body, true
 }
 
 // logResendOutcome は Enter を送り直した操作の結末を 1 行残す。受理されたなら Info、されなかったなら Warn。

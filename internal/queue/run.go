@@ -99,6 +99,7 @@ func (s *Scheduler) resend(ctx context.Context, c Claim, send SendFunc, closePan
 		return false, nil
 	}
 	c.PaneState = agent.StateShell // 閉じたあとの shell から起動して送る（model・thinking もここで効く）
+	c.Entry.Resends = MaxResends   // 送る側に、もう送り直さない回だと伝える
 	accepted, err := send(ctx, c)
 	switch {
 	case err != nil:
