@@ -39,9 +39,9 @@ const (
 		"受理したペインのメモの accepted_via は task。note を渡すと受理したペインのメモに載り、queue_get・queue_list にも出る。" +
 		"issue-sweep・refine-sweep（スイープ系）は、同じ repo のスイープ系が starting・作業中のあいだ流さず順番待ちに残し（queue_list・queue_get の held_by に前の queue_id）、後ろのほかの依頼（スイープ系でない・別の repo）は先に流す。" +
 		"front: true で順番待ちの先頭（waiting の先頭。先頭へ入れた順）に入れる（走っている依頼・starting は追い越さない）。pr-batch・merge-sweep は prs で PR を渡し（profile は pr-batch・merge-sweep）、plugin_dir で Claude Code の plugin（claude のとき）を渡して起動できる。"
-	descNotifyAdd    = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。secret（任意）を渡すと、この送り先への通知に [webhook] の secret と同じ形の署名（X-Swarm-Console-Signature: sha256=<本文の HMAC-SHA256>）が付く。secret は書き込み専用で応答に出ない（has_secret の真偽だけ返す）。省略すると署名は付かない。トークンは付かない。"
-	descNotifyList   = "登録した完了通知の送り先を、登録順に返す（id・name・origin・has_secret・created_at。URL・secret の値は返さない）。"
-	descNotifySetKey = "完了通知の送り先の署名の鍵（secret）を id で登録・更新する。空文字で消す（署名を付けない送り先に戻る）。secret は書き込み専用で、どの応答・ログにも値は出ない（応答は ok・id・has_secret だけ）。サーバーを止めずに次の送信から効く。無い id は not_found。"
+	descNotifyAdd    = "完了通知（webhook）の送り先を、SQLite のマスターに登録する（id・name・origin を返す。URL は返さない）。dispatch_task の notify_id にこの id を渡すと、その依頼の通知はこの送り先だけに届く。url は https（http はループバックと localhost だけ）。secret（任意）を渡すと、この送り先への通知に [webhook] の secret と同じ形の署名（X-Swarm-Console-Signature: sha256=<本文の HMAC-SHA256>）が付く。token（任意）を渡すと、この送り先への通知に [webhook] の token と同じ形の Authorization: Bearer <token> が付く。secret と token は書き込み専用で応答に出ない（has_secret・has_token の真偽だけ返す）。省略すると署名・Authorization は付かない。"
+	descNotifyList   = "登録した完了通知の送り先を、登録順に返す（id・name・origin・has_secret・has_token・created_at。URL・secret・token の値は返さない）。"
+	descNotifySetKey = "完了通知の送り先の署名の鍵（secret）と Authorization ヘッダーのトークン（token）を id で登録・更新する。渡した方だけを書き換え（どちらか 1 つ以上が必須）、空文字で消す（その署名・ヘッダーを付けない送り先に戻る）。secret と token は書き込み専用で、どの応答・ログにも値は出ない（応答は ok・id・has_secret・has_token だけ）。サーバーを止めずに次の送信から効く。無い id は not_found。"
 	descNotifyRemove = "完了通知の送り先を id で消す。消した送り先を指す、まだ送っていない通知は、デフォルトの送り先へは回さず送らずに諦める（ログに残る）。無い id は not_found。"
 	frontPropDesc    = "true なら、このセッションの順番待ちの先頭（waiting の中でいちばん前。先頭へ入れた依頼があればその後ろ）に入れる。既定 false（作った順）。" +
 		"走っている依頼・starting は追い越さない。同じ repo のスイープに止められている依頼は、先頭でも前のスイープが終わるまで流れない"

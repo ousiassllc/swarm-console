@@ -295,5 +295,6 @@ erDiagram
 | 1.45 | 2026-12-24 | §10 `queue.json`（er-runtime.md）の例：`model`・`thinking` を外した（省略した依頼には保存しない） | Issue #244 |
 | 1.46 | 2026-12-28 | §2.2：`dispatch_task` の `note` がメモのキーを書く。§10 `queue.json`（er-runtime.md）：`entries[]` に `note_given`・`server_start`、`active[]` に `noted` | Issue #253 |
 | 1.47 | 2026-12-28 | §10 `queue.json`（er-runtime.md）：`impl` の重複の鍵は `comment:<sha256 hex>`、`resolve-conflicts` は `pr` | Issue #254 |
-| 1.48 | 2027-01-01 | 300 行の上限のため、§6 profiles.toml を er-config.md から er-profiles.md へ移動。内容の変更なし | Issue #257 |
-| 1.49 | 2027-01-01 | er-runtime.md §10：置いた通知を出す時機（手の `dispatch` は貼る直前）、受理を確かめきれない依頼の予約 | Issue #258・#261 の独立レビューの指摘 |
+| 1.48 | 2027-01-01 | §11 通知先のマスター（er-runtime.md）：`token` の列（`Authorization` のトークン。書き込み専用）、`user_version` 3 | Issue #262 |
+| 1.49 | 2027-01-01 | 300 行の上限のため、§6 profiles.toml を er-config.md から er-profiles.md へ移動。内容の変更なし | Issue #257 |
+| 1.50 | 2027-01-01 | er-runtime.md §10：置いた通知を出す時機（手の `dispatch` は貼る直前）、受理を確かめきれない依頼の予約 | Issue #258・#261 の独立レビューの指摘 |

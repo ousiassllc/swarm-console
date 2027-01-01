@@ -29,11 +29,16 @@ func verify(h hit, key string) bool {
 	return hmac.Equal([]byte(h.header.Get("X-Swarm-Console-Signature")), []byte("sha256="+hex.EncodeToString(mac.Sum(nil))))
 }
 
+func (g *rig) setSecret(id, secret string) error {
+	_, err := g.store.Update(context.Background(), id, &secret, nil)
+	return err
+}
+
 // secret を持つ通知先への通知には、その鍵の署名が付き、受け手が検証できる。[webhook] の鍵・トークンは付かない。
 // 鍵を更新すると、再起動なしで次の送信から新しい鍵で署名する（古い鍵では検証できない）。消すと署名なしに戻る。
 func TestDestinationSecretSignsBody(t *testing.T) {
 	g := newRig(t, true)
-	if err := g.store.SetSecret(context.Background(), g.idA, keyA); err != nil {
+	if err := g.setSecret(g.idA, keyA); err != nil {
 		t.Fatal(err)
 	}
 	sink := queuehook.New(g.n, nil)
@@ -48,7 +53,7 @@ func TestDestinationSecretSignsBody(t *testing.T) {
 		t.Errorf("[webhook] の鍵・トークンが通知先に付いている: %v", h.header)
 	}
 
-	if err := g.store.SetSecret(context.Background(), g.idA, keyA2); err != nil {
+	if err := g.setSecret(g.idA, keyA2); err != nil {
 		t.Fatal(err)
 	}
 	sink.Started(event(queueID("b"), g.idA))
@@ -57,7 +62,7 @@ func TestDestinationSecretSignsBody(t *testing.T) {
 		t.Errorf("更新した鍵で署名されていない: %v", h.header)
 	}
 
-	if err := g.store.SetSecret(context.Background(), g.idA, ""); err != nil {
+	if err := g.setSecret(g.idA, ""); err != nil {
 		t.Fatal(err)
 	}
 	sink.Started(event(queueID("c"), g.idA))
@@ -70,7 +75,7 @@ func TestDestinationSecretSignsBody(t *testing.T) {
 // secret の無い通知先は、[webhook] で secret が未設定のときと同じ：署名なしで、そのまま送る（[webhook] の鍵は使わない）。
 func TestDestinationWithoutSecretSendsUnsigned(t *testing.T) {
 	g := newRig(t, true)
-	if err := g.store.SetSecret(context.Background(), g.idA, keyA); err != nil { // A だけ鍵あり。B は無し
+	if err := g.setSecret(g.idA, keyA); err != nil { // A だけ鍵あり。B は無し
 		t.Fatal(err)
 	}
 	queuehook.New(g.n, nil).Started(event(queueID("d"), g.idB))
@@ -87,7 +92,7 @@ func TestDestinationWithoutSecretSendsUnsigned(t *testing.T) {
 // 送れたときも送れなかったときも、鍵の値はログ・台帳に出ない（固定の理由の語だけ）。
 func TestDestinationSecretNeverInLogsOrLedger(t *testing.T) {
 	g := newRig(t, true)
-	if err := g.store.SetSecret(context.Background(), g.idA, keyA); err != nil {
+	if err := g.setSecret(g.idA, keyA); err != nil {
 		t.Fatal(err)
 	}
 	sink := queuehook.New(g.n, nil)
