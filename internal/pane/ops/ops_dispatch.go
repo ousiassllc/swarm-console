@@ -23,6 +23,9 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 		return pane.DispatchResult{}, err
 	}
 	defer unlock()
+	if a.Confirm {
+		return o.confirmDelivery(ctx, p, ad, a.Text)
+	}
 	if err := allow(p, agent.StateShell, agent.StateIdle); err != nil {
 		return pane.DispatchResult{}, err
 	}
@@ -37,6 +40,9 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 		// 起動済みのペインに起動時の指定は効かない。何も送らない。
 		if !a.Start.IsZero() {
 			return res, apperr.New(apperr.StartOptionsNA)
+		}
+		if err := o.clearDraft(ctx, p, ad); err != nil {
+			return res, err
 		}
 	case agent.StateShell:
 		if _, err := o.checkStartArgs(a.Agent, a.Cwd, a.Title); err != nil {
@@ -66,9 +72,15 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 	if res.Started {
 		pid = 0 // 起動したエージェントの pid は、まだスナップショットに無い
 	}
+	if a.BeforePaste != nil {
+		a.BeforePaste()
+	}
 	d, err := o.pasteAndAccept(ctx, p.ID, ad, pid, a.Text, agent.StateIdle, window, true)
 	res.Sent = d.sent
 	if err != nil {
+		if d.pasted { // 受理されなかった。エラーを返す前に、入力欄に残さない（貼り付けの途中の失敗は、次に貼る前に片付ける）
+			o.discardUndelivered(context.WithoutCancel(ctx), p.ID, ad)
+		}
 		return res, err
 	}
 	res.Accepted, res.OK, res.Unknown, res.NotDelivered = d.accepted, d.accepted, d.unknown, d.notDelivered
@@ -76,18 +88,8 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 	if a.DiscardUndelivered && d.sent && !d.accepted && (d.notDelivered || !d.unknown) {
 		o.discardUndelivered(context.WithoutCancel(ctx), p.ID, ad)
 	}
-	res.State = o.stateOf(ctx, p.ID)
+	if res.State = d.state; !res.Unconfirmed() { // 確かめきれないときは、判断に使った状態を返す（読み直すと食い違う）
+		res.State = o.stateOf(ctx, p.ID)
+	}
 	return res, nil
-}
-
-// discardUndelivered は、送れなかった指示を入力欄に残さない（pane_close と同じ C-c）。idle と読めなければ何も送らない。
-// 失敗は結果を変えずログに残す。
-func (o *Operator) discardUndelivered(ctx context.Context, id string, ad agent.Adapter) {
-	if st := o.stateOf(ctx, id); st != agent.StateIdle {
-		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てませんでした（idle ではありません）", "pane", id, "state", st)
-		return
-	}
-	if err := o.discardDraft(ctx, id, ad); err != nil {
-		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てられませんでした", "pane", id, "err", err)
-	}
 }

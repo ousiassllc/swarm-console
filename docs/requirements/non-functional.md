@@ -9,7 +9,7 @@
 | NFR-PERF-1 | `panes_status` の応答時間 | 8 ペインで p95 500 ms 以内（スナップショットが新しい場合は 50 ms 以内） | tmux 呼び出しはペイン並列。P-05 |
 | NFR-PERF-2 | `report` の応答時間 | `panes_status` と同等 + 描画 20 ms 以内 | 同じスナップショットを使う |
 | NFR-PERF-3 | 応答サイズ（文字量削減） | **よくある入力での目標**。単位は **バイト**（UTF-8。日本語 1 字は 3 バイト。KB は 1,024 バイト）。`panes_status` 8 ペインで 8 KB 以内、`report`（markdown）で 6 KB 以内、`ask_card` で 2 KB 以内。前提：`panes_status` と `report` は 8 ペインで、メモの `next` は数十字・`items` は数件・`activity` は 1 行（120 字以内）。`ask_card` は `question` が 1〜2 文・選択肢が数個（`label` は数十字）。API 仕様 §7 の上限いっぱいの入力（メモの文字列 2,000 字、選択肢 20 個×300 字など）までは保証しない | 元仕様の目的 1。画面全文は返さない。テスト（`rendertest/size_test.go`・`tooltests/size_test.go`）は上の前提の入力を表す |
-| NFR-PERF-4 | 操作ツールの応答時間 | 仕様で定めた待ち（`send_text` の 1 秒。omp の貼り付け確認メニューを閉じる待ちは受理確認の待ちと 1 つの期限を分け合う（P-100）、`pane_close` の 1 秒×2×手順数など）＋ 受理確認の待ちで、`accept_timeout`（10 秒）以内に決着（`dispatch` が omp を起動した直後と、ホストが高負荷（load average が CPU 数を超える）のときは、受理確認の待ちの上限は `start_timeout`（30 秒）。P-102・P-153）。ただし `pane_close` は待ちが 2 つあるので、上限は 仕様で定めた待ち ＋ `shell` に戻るまでの待ち（`accept_timeout` と `start_timeout` の長いほう。P-135）＋ 画面確認の待ち（同じ） | 超えたら `ok: false` と現在の `state`。例外：`pane_close` で最初の待ち（終了コマンドのあと `shell` に戻るまで）を超えたときは `ok: false` ではなく `exit_timeout` のエラーを返す（機能要件 FR-O5・FR-O-C2） |
+| NFR-PERF-4 | 操作ツールの応答時間 | 仕様で定めた待ち（`send_text` の 1 秒。omp の貼り付け確認メニューを閉じる待ちは受理確認の待ちと 1 つの期限を分け合う（P-100）、`pane_close` の 1 秒×2×手順数など）＋ 受理確認の待ちで、`accept_timeout`（10 秒）以内に決着（`dispatch` が omp を起動した直後と、ホストが高負荷（load average が CPU 数を超える）のときは、受理確認の待ちの上限は `start_timeout`（30 秒）。P-102・P-155。待ちの終わりに画面が読めないときだけ、さらに 3 秒まで読み直す。前の指示が残っているかもしれない・`pane_close` のときは、貼り付けの確認メニューが無いと確かめる待ち（`accept_timeout` まで）と C-c のあとの 1 秒を足す）。ただし `pane_close` は待ちが 2 つあるので、上限は 仕様で定めた待ち ＋ `shell` に戻るまでの待ち（`accept_timeout` と `start_timeout` の長いほう。P-135）＋ 画面確認の待ち（同じ） | 超えたら `ok: false` と現在の `state`。例外：`pane_close` で最初の待ち（終了コマンドのあと `shell` に戻るまで）を超えたときは `ok: false` ではなく `exit_timeout` のエラーを返す（機能要件 FR-O5・FR-O-C2） |
 | NFR-PERF-4a | 作業中のペインへの `send_text` の反応待ち | 受理確認のあと、`reaction` が決まるまでの待ち（`acted`・`ignored` が決まれば待たずに返す。決まらなければ `accept_timeout`・`start_timeout` の長いほう、既定 30 秒で打ち切る）を足した時間以内に決着。`idle` のペインへの送信と `dispatch` には足さない | 超えたら最後の読み取りの `reaction`（決まらなければ `unverified`）を返す。`ok` は変えない（`acted` のときだけ `true`）。FR-O2・P-109 |
 | NFR-PERF-5 | 常駐時の負荷 | ホスト負荷が高い状態（load average が CPU 数を大きく上回る状態）でも劣化しない。サンプラーの CPU は 1 コア未満の数 % | 負荷が高い開発機で確認する |
 | NFR-PERF-6 | メモリ | 常駐 100 MB 以内 | ペインのハッシュ・直近画面のみ保持 |
@@ -172,3 +172,4 @@
 | 1.41 | 2026-12-15 | NFR-TEST-23：`merge-sweep` を確かめの対象に足す（FR-DIS-29。Issue #216） | Issue #216 |
 | 1.42 | 2026-12-17 | NFR-TEST-23：`pr-flow` を確かめの対象に足す（FR-DIS-30。Issue #224） | Issue #224 |
 | 1.43 | 2027-01-01 | §1：`list-panes` の一時的な失敗は 3 回まで呼ぶ（P-153） | Issue #260 |
+| 1.44 | 2027-01-01 | NFR-PERF-4：画面が読めないときの 3 秒の読み直しと、入力欄を片付ける待ちを追加 | Issue #258・#259 の独立レビューの指摘 |

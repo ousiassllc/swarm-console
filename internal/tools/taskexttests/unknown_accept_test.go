@@ -38,3 +38,17 @@ func TestUndeliveredIsResentThenFailed(t *testing.T) {
 		t.Fatalf("DiscardUndelivered = %v, %v", e.Rec.Args[0].DiscardUndelivered, e.Rec.Args[1].DiscardUndelivered)
 	}
 }
+
+// 画面が読めず決められない依頼は、受理済みにも failed にもせず starting のまま持つ。応答は accepted: null。
+// 読めたら貼り直さずに確かめ直し（Confirm）、送れていなければ閉じて再送する。
+func TestUndecidedStaysStartingUntilReconfirmed(t *testing.T) {
+	e := newEnv(t, map[string]agent.State{"T1": agent.StateIdle})
+	e.Rec.Seq = []pane.DispatchResult{{State: agent.StateUnknown, Unknown: true, Sent: true}}
+	m := e.Must(t, "dispatch_task", e.Task(`"skill":"issue-sweep","issues":[1]`))
+	if v, ok := m["accepted"]; !ok || v != nil || m["state"] != "unknown" {
+		t.Fatalf("m = %v", m)
+	}
+	if got := e.Must(t, "queue_get", `{"queue_id":"`+m["queue_id"].(string)+`"}`); got["state"] != "starting" {
+		t.Fatalf("queue_get = %v", got)
+	}
+}

@@ -11,11 +11,13 @@ import (
 
 // delivery は指示を貼って Enter を送った結果。
 type delivery struct {
-	sent     bool // 貼り付けに成功した
+	sent     bool // 1 文字でも入力欄へ送った
+	pasted   bool // 本文の全部を貼り終えた
 	accepted bool // 受理を確かめた（画面か、会話の記録）
 	unknown  bool // Enter は送ったが、受理したかどうかを確かめきれなかった（失敗ではない。Issue #258）
 	// notDelivered は unknown のうち、待ちの終わりに idle で、会話の記録（使えるとき）にも無い。
 	notDelivered bool
+	state        agent.State // unknown のとき、待ちの終わりに読んだ状態
 }
 
 // pasteAndAccept は Paste → 1 秒 → （貼り付けの確認メニューが開いていれば閉じる）→ Enter → 受理待ち。prior は送る前の状態、pid はエージェントの pid（0 は未確認）。
@@ -26,6 +28,7 @@ type delivery struct {
 // 貼り付けの確認メニューが遅れて開いていたら、Enter の代わりに閉じるキーを送る。
 // 画面が読めない（unknown）ときや working・stalled のままのときは送り直さない（作業中のエージェントに余計な Enter を送らない）。
 // 送り直した Enter が空の入力欄に届いても何も起きない。
+// キーの送信に失敗しても（高負荷の時間切れは、届いていることもある）期限まで受理を待ち、idle なら送り直す。最後まで受理されず idle のときだけ、その失敗を返す。
 // メニューを閉じる待ちと受理待ちは 1 つの期限（固定の 1 秒のあと window）を分け合う（NFR-PERF-4: 決着は 1 秒 + window 以内）。
 // window は acceptWindow が決める。
 // Enter を送り直したら、回数と最初の Enter からの経過時間をログに残す（依頼文は出さない）。
@@ -34,10 +37,11 @@ type delivery struct {
 // （入力欄に半端な本文を残さない。NFR-AVL-7）。
 func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapter, pid int, text string, prior agent.State, window time.Duration, slash bool) (d delivery, err error) {
 	since := o.deps.Clock.Now()
+	o.drafts.put(id, draft{text: text, since: since})
 	if d.sent, err = o.input(ctx, id, ad, text, slash); err != nil {
 		return d, pane.TmuxError(err)
 	}
-	d.sent = true
+	d.sent, d.pasted = true, true
 	ctx = context.WithoutCancel(ctx)
 	if err := o.sleep(ctx, fixedWait); err != nil {
 		return d, err
@@ -49,15 +53,13 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 	}
 	firstEnter := o.deps.Clock.Now()
 	lastEnter, lastProbe := firstEnter, firstEnter
-	if err := o.sendKeys(ctx, id, "Enter"); err != nil {
-		return d, err
-	}
+	keyErr := o.sendKeys(ctx, id, "Enter")
 	wasWorking := prior == agent.StateWorking || prior == agent.StateStalled
-	var retryErr error
-	resends := 0
+	resends, seen := 0, false
 	d.accepted, err = o.waitFor(ctx, max(deadline.Sub(o.deps.Clock.Now()), 0), pollStep, func(ctx context.Context) bool {
 		st, rd := o.look(ctx, id, ad)
 		if st == agent.StateWorking && (!wasWorking || o.landed(ad, rd, text, firstEnter)) {
+			seen = true
 			return true
 		}
 		now := o.deps.Clock.Now()
@@ -75,32 +77,50 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 			if pm, ok := ad.(agent.PasteMenu); ok && pm.PasteMenuOpen(agent.NewScreen(rd.Lines)) {
 				key = pm.PasteMenuClose().Name
 			}
-			retryErr = o.sendKeys(ctx, id, key)
-			return retryErr != nil
+			keyErr = o.sendKeys(ctx, id, key)
 		}
 		return false
 	})
-	if retryErr != nil {
-		d.accepted = false
-	} else if err == nil && !d.accepted {
-		d.accepted = o.recorded(ctx, id, ad, pid, text, since)
+	if err != nil {
+		return d, err
 	}
-	// 受理を確かめられなかった指示は覚える。画面が起動画面のまま止まっていても、作業していることがある（Issue #113）。
-	if d.accepted {
+	if seen {
 		o.deps.Unaccepted.Clear(id)
 	} else {
-		d.unknown = true
+		// 画面で working を見ていない指示は、記録で受理を確かめたときも覚える。画面が idle のまま止まっていても、作業していることがある
+		// （Issue #113。外すと作業中のペインが空きに見え、次の指示を二重に送る）。画面が working に戻れば Registry が外す。
 		o.deps.Unaccepted.Mark(id, firstEnter)
-		// 覚えたあとに状態を読むので、画面が止まっていてもログに作業の跡があれば idle にならない。
-		d.notDelivered = err == nil && retryErr == nil && o.stateOf(ctx, id) == agent.StateIdle
+	}
+	if !d.accepted {
+		d.state = o.settledState(ctx, id) // 覚えたあとに読むので、ログに作業の跡があれば idle にならない
+		d.accepted = o.recorded(ctx, id, ad, pid, text, since)
+		d.unknown = !d.accepted
+		d.notDelivered = d.unknown && d.state == agent.StateIdle
 	}
 	if resends > 0 {
-		o.logResendOutcome(id, resends, o.deps.Clock.Now().Sub(firstEnter), d.accepted, retryErr != nil || err != nil)
+		o.logResendOutcome(id, resends, o.deps.Clock.Now().Sub(firstEnter), d.accepted, keyErr != nil)
 	}
-	if retryErr != nil {
-		return d, retryErr
+	if d.accepted {
+		o.drafts.forget(id)
+		return d, nil
 	}
-	return d, err
+	if d.notDelivered {
+		return d, keyErr
+	}
+	return d, nil
+}
+
+// settleWindow は受理待ちの終わりに状態を読めなかったとき、読めるまで取り直す上限（1 回の失敗で不明と決めない。Issue #258）。
+const settleWindow = 3 * time.Second
+
+// settledState は id の状態。読めなければ settleWindow まで取り直す。
+func (o *Operator) settledState(ctx context.Context, id string) agent.State {
+	st := agent.StateUnknown
+	_, _ = o.waitFor(ctx, settleWindow, refreshStep, func(ctx context.Context) bool {
+		st = o.stateOf(ctx, id)
+		return st != agent.StateUnknown
+	})
+	return st
 }
 
 // recorded は、会話の記録に since 以降のユーザーの指示として text があるか（agent.ReactionProbe。omp）。
