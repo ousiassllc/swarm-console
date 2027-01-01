@@ -30,23 +30,27 @@ func narrow(q inlineQuestion, form []agent.FormQuestion, hits []hit) []hit {
 	return hits
 }
 
-// contradicts は、選択肢の上の行 head が form[idx] の質問文ではなく、別の質問の文に読めるか。選択肢が記録と違う画面
-// （disabled の選択肢が出ないなど）では、開いていない質問だけの並びが合うことがある。
-func contradicts(head string, form []agent.FormQuestion, idx int) bool {
-	shown := squash(head)
-	matches := func(i int) bool {
-		want := squash(form[i].Question)
-		return want != "" && (strings.Contains(shown, want) || strings.HasSuffix(want, shown))
-	}
-	if shown == "" || matches(idx) {
+// contradicts は、画面の質問文が form[idx] ではなく別の質問の文に読めるか。選択肢が記録と違う画面（disabled の選択肢が
+// 出ないなど）では、開いていない質問だけの並びが合うことがある。選択肢の続きの行（q.above）は質問文に数えない。
+func contradicts(q inlineQuestion, form []agent.FormQuestion, idx int) bool {
+	shown := strings.TrimSuffix(squash(q.head), squash(q.above))
+	if shown == "" {
 		return false
 	}
-	for i := range form {
-		if matches(i) {
-			return true
-		}
+	own := squash(form[idx].Question)
+	if own != "" && strings.Contains(shown, own) { // own を含むもっと長い質問文が映っていれば、開いているのはそちら
+		return slices.ContainsFunc(form, func(f agent.FormQuestion) bool {
+			want := squash(f.Question)
+			return len(want) > len(own) && strings.Contains(want, own) && strings.Contains(shown, want)
+		})
 	}
-	return false
+	if strings.HasSuffix(own, shown) {
+		return false
+	}
+	return slices.ContainsFunc(form, func(f agent.FormQuestion) bool {
+		want := squash(f.Question)
+		return want != "" && (strings.Contains(shown, want) || strings.HasSuffix(want, shown))
+	})
 }
 
 // openByHead は hits のうち、選択肢の上の行 head に質問文の全文がある質問（複数あれば長いもの）を返す。

@@ -247,3 +247,37 @@ func TestFullyShownUnmatchedQuestionIsAnswerable(t *testing.T) {
 		}
 	}
 }
+
+// 質問文が画面の上へ隠れて前の選択肢の続きの行だけが残るとき、その行に別の質問の見出しがあっても、並びで決まる質問を断らない。
+func TestContinuationLinesDoNotContradictBoundQuestion(t *testing.T) {
+	long := strings.Repeat("rearranges the placeholder blocks so that every panel stays readable ", 3)
+	form := askForm(t, fieldset("Scope", "radio", "*Small", "Large"),
+		fieldset("Which plan should we take?", "radio", "Plan A "+long+"and limits the Scope to one file", "Plan B "+long+"and widens the Scope", "Plan C stop here"),
+		fieldset("Last", "radio", "*Up", "Down"))
+	for height, n := range map[int]int{5: 2, 6: 2, 7: 2, 8: 3, 9: 3} {
+		f, ref, s := simFixture(t, height, form)
+		s.enter(1)
+		s.draw()
+		if _, err := pickAsk(t, f, ref, n, ""); err != nil || !reflect.DeepEqual(s.answers()[1], []int{n}) {
+			t.Errorf("height=%d n=%d err = %v answers = %v ops = %v", height, n, err, s.answers(), opStrings(f))
+		}
+	}
+}
+
+// 並びだけで決まる短い質問の文が、画面に映るもっと長い質問文の終わりでも、短い質問に結び付けない。
+func TestShortQuestionInsideLongerShownQuestionIsNotBound(t *testing.T) {
+	record := askForm(t, fieldset("Proceed?", "radio", "*Yes", "No"), fieldset("Delete all files. Proceed?", "radio", "*Yes", "No", "Gone"), fieldset("Last", "radio", "*Up", "Down"))
+	screen := askForm(t, fieldset("Proceed?", "radio", "*Yes", "No"), fieldset("Delete all files. Proceed?", "radio", "*Yes", "No"), fieldset("Last", "radio", "*Up", "Down"))
+	for _, height := range []int{6, 40} {
+		f, ref, s := mismatched(t, height, record, screen)
+		s.enter(1)
+		s.draw()
+		card, err := f.reg.Card(context.Background(), ref)
+		if err != nil || card == nil || card.Question != "Delete all files. Proceed?" || card.Current != 2 {
+			t.Fatalf("height=%d card = %+v err = %v", height, card, err)
+		}
+		if _, err := pickAsk(t, f, ref, 2, ""); err != nil || !reflect.DeepEqual(s.answers()[1], []int{2}) {
+			t.Errorf("height=%d err = %v answers = %v ops = %v", height, err, s.answers(), opStrings(f))
+		}
+	}
+}
