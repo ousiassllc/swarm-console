@@ -55,7 +55,7 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if err != nil {
 		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
-	closed, err := o.awaitCardClosed(ctx, p.ID, ad, *card)
+	closed, err := o.awaitCardClosed(ctx, p.ID, ad, *card, &j)
 	if err != nil {
 		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
@@ -97,7 +97,11 @@ func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, 
 // enter は質問を確定する Enter を送る。送信がエラーでも届いていることがあるので、送る前に j へ記録する。
 func (o *Operator) enter(ctx context.Context, id string, j *askcard.Journal) error {
 	j.Enter()
-	return o.sendKeys(ctx, id, "Enter")
+	err := o.sendKeys(ctx, id, "Enter")
+	if err != nil {
+		j.SendFailed(false)
+	}
+	return err
 }
 
 // checkOption は複数選択の質問（agent.Toggler）で、カーソルがある n 番にチェックを付ける（Space）。付いたのを画面で確かめる。
@@ -146,7 +150,7 @@ func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter,
 //
 // 上限まで待っても、Submit の行のまま（Submit の Enter が効かない）か html フォームの同じ質問のままなら、cursor_mismatch（reason: not_submitted）。
 // 呼び出し側が Restore で付けた印を戻す。
-func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adapter, card agent.Card) (bool, error) {
+func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adapter, card agent.Card, j *askcard.Journal) (bool, error) {
 	sub, _ := ad.(agent.Submitter)
 	submitted := false
 	nextQuestion := false
@@ -165,7 +169,9 @@ func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adap
 				return false
 			}
 			submitted = true
-			sendErr = o.sendKeys(ctx, id, "Enter")
+			if sendErr = o.sendKeys(ctx, id, "Enter"); sendErr != nil {
+				j.SendFailed(true)
+			}
 			return sendErr != nil
 		}
 		c, ok := ad.ParseCard(screen)

@@ -134,3 +134,50 @@ func TestPickAnswersWhenNextQuestionHasSameText(t *testing.T) {
 		}
 	}
 }
+
+// フォームが閉じうる Enter（1 問のフォーム・Submit の行）の送信がエラーなら、戻すキーを 1 つも送らない。
+// 遅れて届くと、キーはフォームを閉じて動き出した画面へ届く。
+func TestNoKeysAfterFailedClosingEnter(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		questions int
+		nth       int
+	}{
+		{"1 問のフォーム", 1, 1},
+		{"Submit の行", 2, 3},
+	} {
+		for how, late := range map[string]bool{"届いた": false, "あとで届く": true} {
+			t.Run(tc.name+"・"+how, func(t *testing.T) {
+				f, ref, s := simFixture(t, 20, threeRadios(t)[:tc.questions])
+				s.failEnter(tc.nth, late)
+				answers := slices.Repeat([]pane.PickAnswer{{N: 2}}, tc.questions)
+				_, err := pickAnswers(t, f, ref, answers...)
+				e := apperr.As(err)
+				closed := e.Details["form_closed"] == true
+				if e.Code != apperr.TmuxError || e.Details["restored"] != false || closed == late {
+					t.Errorf("err = %v details = %v ops = %v", err, e.Details, opStrings(f))
+				}
+				if ops := f.env.Tmux.Ops(); !slices.Equal(ops[len(ops)-1].Keys, []string{"Enter"}) {
+					t.Errorf("Enter のあとにキーを送っています: %v", opStrings(f))
+				}
+			})
+		}
+	}
+}
+
+// 短い質問文が、長い質問文の終わりと同じで選択肢も同じでも、上が隠れた長い質問を短い質問と取り違えない。
+func TestShortQuestionIsNotTakenForTailOfLongOne(t *testing.T) {
+	long := strings.Repeat("rearranges the placeholder blocks so that every panel stays readable ", 11) + "Proceed?"
+	for _, height := range []int{6, 7, 9, 30} {
+		f, ref, s := simFixture(t, height, askForm(t, fieldset("Proceed?", "radio", "*Yes", "No"), fieldset(long, "radio", "*Yes", "No")))
+		s.enter(1)
+		s.draw()
+		card, err := f.reg.Card(context.Background(), ref)
+		if err != nil || card == nil {
+			t.Fatalf("height=%d card = %v err = %v", height, card, err)
+		}
+		if card.Current == 1 {
+			t.Errorf("height=%d: 開いていない 1 問目と読んでいます: %+v", height, card)
+		}
+	}
+}

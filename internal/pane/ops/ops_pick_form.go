@@ -231,7 +231,7 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 		}
 		got = append(got, ans)
 	}
-	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card)
+	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card, &j)
 	if err != nil {
 		return fail(err)
 	}

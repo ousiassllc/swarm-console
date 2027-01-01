@@ -43,6 +43,8 @@ func (v Nav) Space(ctx context.Context, card agent.Card, n int, j *Journal) (age
 type Journal struct {
 	entered bool // 質問を確定する Enter を送った（次の質問か Submit の行へ進んだかもしれない）
 	pending bool // 最後の Enter のあと、次の質問が開いたのをまだ確かめていない
+	closing bool // 送信がエラーになった確定の Enter が、フォームを閉じうる（1 問のフォーム・Submit の行）
+	fields  int  // html フォームの欄の数
 	inline  bool // html フォーム（ほかの形式は Shift+Tab で戻れないので、何が残ったかを伝えるだけ）
 	spots   []spot
 	changes []change
@@ -60,12 +62,22 @@ type change struct {
 // Open は、次に答える質問 card が開いているのを画面で確かめたことを記録する。以降の変更はこの質問のものになる。
 func (j *Journal) Open(card agent.Card) {
 	j.inline = card.Inline != nil
+	if j.inline {
+		j.fields = card.Inline.Fields
+	}
 	j.spots = append(j.spots, spotOf(card))
 	j.pending = false
 }
 
 // Enter は質問を確定する Enter を送ることを記録する。送信がエラーでも届いていることがあるので、送る直前に呼ぶ。
 func (j *Journal) Enter() { j.entered, j.pending = true, true }
+
+// SendFailed は確定の Enter の送信がエラーだったことを記録する。submit は Submit の行の Enter。
+// それか 1 問のフォームなら、遅れて届いた Enter でフォームが閉じるので、戻すキーは送らない（閉じた画面へ届かないように）。
+func (j *Journal) SendFailed(submit bool) {
+	j.entered = true
+	j.closing = j.closing || submit || j.fields == 1
+}
 
 func (j *Journal) add(c change) {
 	c.question = len(j.spots) - 1
@@ -140,6 +152,9 @@ func (v Nav) Restore(ctx context.Context, j *Journal, cause error) error {
 // settleEnter は、最後に送った Enter が届いて進んだかを画面から読める状態にする（効いたか分からないまま「元の質問が開いている」と読まない）。
 // 答えた質問がまだ開いていれば、drain で Enter の結果が画面に出るのを待つ。その質問に戻す印があれば undo が同じことをするので、何もしない。
 func (v Nav) settleEnter(ctx context.Context, j *Journal) error {
+	if j.inline && j.closing {
+		return v.awaitClose(ctx)
+	}
 	last := len(j.spots) - 1
 	if !j.inline || !j.pending || slices.ContainsFunc(j.changes, func(c change) bool { return c.question == last && c.option > 0 }) {
 		return nil
@@ -160,6 +175,25 @@ func (v Nav) settleEnter(ctx context.Context, j *Journal) error {
 		return spotErr
 	}
 	return err
+}
+
+// closeWait は、送信がエラーになった Enter でフォームが閉じるのを待つ上限。
+const closeWait = 5 * Settle
+
+// awaitClose は、キーを送らずにフォームが閉じるのを待つ。閉じれば errClosed。閉じなければ、Enter があとで届くかもしれず、
+// 戻すキーを送れないので cursor_mismatch。
+func (v Nav) awaitClose(ctx context.Context) error {
+	var readErr error
+	if _, err := v.Wait(ctx, closeWait, Step, func(ctx context.Context) bool {
+		_, readErr = v.spot(ctx)
+		return errors.Is(readErr, errClosed)
+	}); err != nil {
+		return err
+	}
+	if errors.Is(readErr, errClosed) {
+		return errClosed
+	}
+	return apperr.New(apperr.CursorMismatch)
 }
 
 // drain はカーソルを隣へ動かして元へ戻す。キーは順に処理されるので、戻したあとの画面には、遅れていた前のキーの結果が出ている。

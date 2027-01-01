@@ -153,6 +153,10 @@ func (v Nav) Reach(ctx context.Context, card agent.Card, target int, custom bool
 		if cardview.OffscreenCard(v.Ad, unread) != nil {
 			return card, OffscreenError("target", target)
 		}
+		// フォームが閉じて動き出した画面へ、同じキーを重ねない（入力欄の履歴を呼び出すことがある）。
+		if st := v.Ad.Detect(agent.NewScreen(unread)).State; unread != nil && st != agent.StateAsking && st != agent.StateUnknown {
+			return card, apperr.New(apperr.NotAsking)
+		}
 	}
 	return card, apperr.New(apperr.CursorMismatch, "target", target)
 }
