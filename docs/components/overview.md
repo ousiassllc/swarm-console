@@ -110,7 +110,7 @@ swarm-console/
 ├── testdata/config/          手書きの config.toml の見本（`handwritten.toml`。`setup` の編集テスト）
 ├── test/fakeagent/           擬似エージェント（サンプル画面を出し、キーに反応する）
 ├── test/integration/         実 tmux ＋ fakeagent ＋ MCP クライアントの統合・受け入れテスト
-│   └── filegetintegration/   `file_get` の統合テスト（Linterly のディレクトリ上限のため分離）
+│   └── toolintegration/      `file_get`・`ask_pick`・複数セッションの統合テスト（Linterly のディレクトリ上限のため分離）
 ├── test/setup/               `setup` の画面のテスト（実 tmux の専用ソケットのペインで `swarm-console setup` を起動し、`send-keys` で入力して確かめる。NFR-TEST-13）
 ├── deploy/                   swarm-console.service（systemd ユーザーサービス）
 ├── scripts/                  install.sh（`make install`。最新リリースの取得・照合・配置・systemd 常駐。FR-INS）と、そのテスト install_test.sh

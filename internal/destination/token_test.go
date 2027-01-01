@@ -16,7 +16,7 @@ import (
 
 // Issue #262: 通知先ごとのトークン（token）。secret と同じく書き込み専用。
 
-const token = "TOK-DEST-0f8a41"
+const dummyTok = "TOK-DEST-0f8a41"
 
 func setSecret(ctx context.Context, s *destination.Store, id, secret string) error {
 	_, err := s.Update(ctx, id, &secret, nil)
@@ -27,14 +27,14 @@ func setSecret(ctx context.Context, s *destination.Store, id, secret string) err
 func TestTokenAddUpdateClear(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, dbPath(t))
-	d, err := s.Add(ctx, "with-token", hook, key, token)
+	d, err := s.Add(ctx, "with-token", hook, key, dummyTok)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !d.HasToken() || d.Token.Reveal() != token {
+	if !d.HasToken() || d.Token.Reveal() != dummyTok {
 		t.Fatalf("Add = %v %v", d.HasToken(), d.HasSecret())
 	}
-	if got := fmt.Sprintf("%v %+v %#v %s", d.Token, d, d, d.Token); strings.Contains(got, token) {
+	if got := fmt.Sprintf("%v %+v %#v %s", d.Token, d, d, d.Token); strings.Contains(got, dummyTok) {
 		t.Errorf("token が fmt に出ています: %s", got)
 	}
 
@@ -43,10 +43,10 @@ func TestTokenAddUpdateClear(t *testing.T) {
 		secret, token         *string
 		wantSecret, wantToken string
 	}{
-		{"token の変更", nil, new(token + "-2"), key, token + "-2"},
-		{"secret だけの変更", new(key + "-2"), nil, key + "-2", token + "-2"},
+		{"token の変更", nil, new(dummyTok + "-2"), key, dummyTok + "-2"},
+		{"secret だけの変更", new(key + "-2"), nil, key + "-2", dummyTok + "-2"},
 		{"token の消去", nil, new(""), key + "-2", ""},
-		{"token の設定", nil, new(token), key + "-2", token},
+		{"token の設定", nil, new(dummyTok), key + "-2", dummyTok},
 		{"両方の消去", new(""), new(""), "", ""},
 	}
 	for _, st := range steps {
@@ -71,14 +71,14 @@ func TestTokenRejectsControlCharacters(t *testing.T) {
 	if list, _ := s.List(ctx); len(list) != 0 {
 		t.Errorf("断ったのに登録された: %d 件", len(list))
 	}
-	d, err := s.Add(ctx, "ok", hook, key, token)
+	d, err := s.Add(ctx, "ok", hook, key, dummyTok)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, d.ID, new("OTHER"), new(bad)); !errors.Is(err, destination.ErrInvalidToken) || strings.Contains(err.Error(), "TOK-LEAK") {
 		t.Errorf("制御文字つきの Update = %v", err)
 	}
-	if got, err := s.Get(ctx, d.ID); err != nil || got.Token.Reveal() != token || got.Secret.Reveal() != key {
+	if got, err := s.Get(ctx, d.ID); err != nil || got.Token.Reveal() != dummyTok || got.Secret.Reveal() != key {
 		t.Errorf("断った更新で secret・token が変わった: %v", err)
 	}
 }
@@ -110,7 +110,7 @@ func TestMigratesSchemaV2KeepsSecret(t *testing.T) {
 	if err != nil || got.Secret.Reveal() != "KEY-V2" || got.HasToken() {
 		t.Fatalf("移行後の Get: secret の有無=%v token の有無=%v, %v", got.HasSecret(), got.HasToken(), err)
 	}
-	if got, err = s.Update(ctx, got.ID, nil, new(token)); err != nil || got.Token.Reveal() != token {
+	if got, err = s.Update(ctx, got.ID, nil, new(dummyTok)); err != nil || got.Token.Reveal() != dummyTok {
 		t.Errorf("移行後に token を書けない: %v", err)
 	}
 }

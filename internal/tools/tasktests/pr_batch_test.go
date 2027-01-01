@@ -10,14 +10,15 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
 
 // queued は空きが無い環境で依頼を順番待ちに入れ、queue_get の command と profile を返す。
 func queued(t *testing.T, extra string) (command, profile string) {
 	t.Helper()
-	e := newEnv(t, allWorking)
-	m := e.must(t, "dispatch_task", e.task(extra))
-	g := e.get(t, m["queue_id"].(string))
+	e := taskenv.NewEnv(t, taskenv.AllWorking)
+	m := e.Must(t, "dispatch_task", e.Task(extra))
+	g := e.Get(t, m["queue_id"].(string))
 	return g["command"].(string), g["profile"].(string)
 }
 
@@ -44,8 +45,8 @@ func TestPRBatchCommand(t *testing.T) {
 		})
 	}
 	// 空きがあれば、送る文面の 1 行目が command。comment 全文は末尾の条件に残る。
-	e := newEnv(t, allFree())
-	m := e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[12,7],"base":"main","comment":"--review fix --max-fix 3"`))
+	e := taskenv.NewEnv(t, taskenv.AllFree())
+	m := e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":[12,7],"base":"main","comment":"--review fix --max-fix 3"`))
 	sent := m["sent"].(string)
 	if !strings.HasPrefix(sent, "/pr-batch #12 #7 --review fix --max-fix 3 --base main\n\n## やること\n") || !strings.HasSuffix(sent, "- --review fix --max-fix 3\n") {
 		t.Errorf("sent = %q", sent)
@@ -55,8 +56,8 @@ func TestPRBatchCommand(t *testing.T) {
 // Issue #211: pr-batch の指示文の条件は複数の PR 向け。merge-closeout の指示文（1 本の PR 向けの条件）は今までと同じ。
 func TestPRBatchSentBodyHasMultiPRConditions(t *testing.T) {
 	const oneOnly, multi = "指定された 1 本の PR を `/merge-closeout`", "複数の PR（`#<pr>…`）を `/pr-batch`"
-	e := newEnv(t, allFree())
-	sent := e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[12,7],"base":"main","comment":"--review fix"`))["sent"].(string)
+	e := taskenv.NewEnv(t, taskenv.AllFree())
+	sent := e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":[12,7],"base":"main","comment":"--review fix"`))["sent"].(string)
 	want, err := render.Dispatch(render.DispatchInput{
 		Command: "/pr-batch #12 #7 --review fix --base main", Task: "ousiassllc/swarm-console の PR #12 #7 を pr-batch でマージまで進める（ベース main）。",
 		Profile: "pr-batch", ExtraRules: []string{"--review fix"}, Profiles: *e.Deps.Profiles, ReportDir: e.Cfg.ReportDir, Pos: "T1",
@@ -67,17 +68,17 @@ func TestPRBatchSentBodyHasMultiPRConditions(t *testing.T) {
 	if !strings.Contains(sent, multi) || strings.Contains(sent, oneOnly) || strings.Contains(sent, "`pr` と `head`") {
 		t.Errorf("pr-batch の条件が複数の PR 向けではない:\n%s", sent)
 	}
-	e = newEnv(t, allFree())
-	sent = e.must(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":175,"head":"`+strings.Repeat("a", 40)+`"`))["sent"].(string)
+	e = taskenv.NewEnv(t, taskenv.AllFree())
+	sent = e.Must(t, "dispatch_task", e.Task(`"skill":"merge-closeout","pr":175,"head":"`+strings.Repeat("a", 40)+`"`))["sent"].(string)
 	if !strings.Contains(sent, oneOnly) || strings.Contains(sent, multi) {
 		t.Errorf("merge-closeout の条件が変わっている:\n%s", sent)
 	}
 }
 
 func TestPRBatchListShowsPRs(t *testing.T) {
-	e := newEnv(t, allWorking)
-	id := e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[12,7]`))["queue_id"].(string)
-	for _, it := range []map[string]any{e.list(t)[0], e.get(t, id)} {
+	e := taskenv.NewEnv(t, taskenv.AllWorking)
+	id := e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":[12,7]`))["queue_id"].(string)
+	for _, it := range []map[string]any{e.List(t)[0], e.Get(t, id)} {
 		if prs, _ := it["prs"].([]any); len(prs) != 2 || prs[0] != float64(12) || prs[1] != float64(7) || it["issues"] != nil || it["pr"] != nil {
 			t.Errorf("項目 = %v", it)
 		}
@@ -120,19 +121,19 @@ func TestPRBatchInvalidArgs(t *testing.T) {
 		{"merge-closeout に prs", `"skill":"merge-closeout","pr":1,"head":"` + sha + `","prs":[2]`, "prs"},
 		{"調査系に prs", `"skill":"code-review","prs":[2]`, "prs"},
 	}
-	e := newEnv(t, allFree())
+	e := taskenv.NewEnv(t, taskenv.AllFree())
 	for _, c := range cases {
-		_, err := e.call(t, "dispatch_task", e.task(c.extra))
-		if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != c.field {
+		_, err := e.Call(t, "dispatch_task", e.Task(c.extra))
+		if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != c.field {
 			t.Errorf("%s: field = %v, want %s", c.name, d["field"], c.field)
 		}
 	}
-	if e.ops.total() != 0 || len(e.list(t)) != 0 {
-		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
+	if e.Rec.Total() != 0 || len(e.List(t)) != 0 {
+		t.Errorf("送信 %d 件・一覧 %d 件", e.Rec.Total(), len(e.List(t)))
 	}
 	// 1 個・20 個は通る。
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[1]`))
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[`+strings.Join(many[:20], ",")+`]`))
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":[1]`))
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":[`+strings.Join(many[:20], ",")+`]`))
 }
 
 // refine-sweep は profile sweep。issues は省略できる（付けてもよい）。
@@ -148,39 +149,39 @@ func TestRefineSweepCommand(t *testing.T) {
 			t.Errorf("%s: command = %q, profile = %q; want %q, sweep", extra, cmd, profile, want)
 		}
 	}
-	e := newEnv(t, allFree())
-	if m := e.must(t, "dispatch_task", e.task(`"skill":"refine-sweep"`)); !strings.HasPrefix(m["sent"].(string), "/refine-sweep\n\n") {
+	e := taskenv.NewEnv(t, taskenv.AllFree())
+	if m := e.Must(t, "dispatch_task", e.Task(`"skill":"refine-sweep"`)); !strings.HasPrefix(m["sent"].(string), "/refine-sweep\n\n") {
 		t.Errorf("sent = %q", m["sent"])
 	}
 	// issues を付けたときの形不正は issue-sweep と同じ invalid_args。
-	_, err := e.call(t, "dispatch_task", e.task(`"skill":"refine-sweep","issues":[0]`))
-	if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "issues" {
+	_, err := e.Call(t, "dispatch_task", e.Task(`"skill":"refine-sweep","issues":[0]`))
+	if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != "issues" {
 		t.Errorf("details = %v", d)
 	}
 }
 
 // pr-batch の重複判定は repo + skill + prs（順序なし）。prs が違えば別の依頼。
 func TestPRBatchDuplicateKey(t *testing.T) {
-	e := newEnv(t, allWorking)
-	first := e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":[1,2,3]`))["queue_id"]
+	e := taskenv.NewEnv(t, taskenv.AllWorking)
+	first := e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":[1,2,3]`))["queue_id"]
 	for _, prs := range []string{"[3,2,1]", "[2,3,1]"} {
-		_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":`+prs+`,"base":"other","comment":"別の条件"`))
-		d := wantErr(t, err, apperr.DuplicateRequest)
+		_, err := e.Call(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":`+prs+`,"base":"other","comment":"別の条件"`))
+		d := taskenv.WantErr(t, err, apperr.DuplicateRequest)
 		if d["queue_id"] != first || d["state"] != "waiting" {
 			t.Errorf("%s: details = %v", prs, d)
 		}
 	}
 	for _, prs := range []string{"[1,2]", "[1,2,3,4]", "[4]"} {
-		e.must(t, "dispatch_task", e.task(`"skill":"pr-batch","prs":`+prs))
+		e.Must(t, "dispatch_task", e.Task(`"skill":"pr-batch","prs":`+prs))
 	}
-	if len(e.list(t)) != 4 {
-		t.Errorf("一覧 = %d 件", len(e.list(t)))
+	if len(e.List(t)) != 4 {
+		t.Errorf("一覧 = %d 件", len(e.List(t)))
 	}
 }
 
 // tools/list（Tool.Schema の properties）に prs・front・plugin_dir が出て、skill の説明に pr-batch・refine-sweep が出る。queue_move_front は /ops、sweep_status は両方。
 func TestDispatchTaskSchemaMentionsNewArgs(t *testing.T) {
-	e := newEnv(t, allWorking)
+	e := taskenv.NewEnv(t, taskenv.AllWorking)
 	tool, ok := e.Tools.Lookup(toolkit.EndpointOps, "dispatch_task")
 	if !ok {
 		t.Fatal("dispatch_task がありません")

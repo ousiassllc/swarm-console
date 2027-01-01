@@ -11,6 +11,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/safety"
 	"github.com/ousiassllc/swarm-console/internal/tools"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
 
 // pluginEnv は plugin_dir_roots に skills を入れた env と、その下に作った plugin（name = nefos-base）の実パス。
@@ -51,32 +52,32 @@ func (e *env) claudeTask(dir, extra string) string {
 	if extra != "" {
 		args += "," + extra
 	}
-	return e.task(args)
+	return e.Task(args)
 }
 
 func (e *env) firstLine(t *testing.T, id string) string {
 	t.Helper()
-	return strings.SplitN(e.get(t, id)["command"].(string), "\n", 2)[0]
+	return strings.SplitN(e.Get(t, id)["command"].(string), "\n", 2)[0]
 }
 
 // plugin_dir は agent が claude のときだけ。ほかは invalid_args（field=plugin_dir）で、何も送らず入れない。
 func TestPluginDirNeedsClaude(t *testing.T) {
-	e, dir := pluginEnv(t, allFree())
+	e, dir := pluginEnv(t, taskenv.AllFree())
 	for _, ag := range []string{"omp", "codex"} {
 		d, _ := json.Marshal(dir)
-		_, err := e.call(t, "dispatch_task", e.task(`"agent":"`+ag+`","skill":"issue-sweep","issues":[1],"plugin_dir":`+string(d)))
-		if det := wantErr(t, err, apperr.InvalidArgs); det["field"] != "plugin_dir" {
+		_, err := e.Call(t, "dispatch_task", e.Task(`"agent":"`+ag+`","skill":"issue-sweep","issues":[1],"plugin_dir":`+string(d)))
+		if det := taskenv.WantErr(t, err, apperr.InvalidArgs); det["field"] != "plugin_dir" {
 			t.Errorf("%s: details = %v", ag, det)
 		}
 	}
-	if e.ops.total() != 0 || len(e.list(t)) != 0 {
-		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
+	if e.Rec.Total() != 0 || len(e.List(t)) != 0 {
+		t.Errorf("送信 %d 件・一覧 %d 件", e.Rec.Total(), len(e.List(t)))
 	}
 }
 
 // 許す根の外・plugin.json が無い・name 不正・相対パス・' や制御文字・ディレクトリでない・存在しない → invalid_args（field=plugin_dir）。
 func TestPluginDirRejected(t *testing.T) {
-	e, dir := pluginEnv(t, allFree())
+	e, dir := pluginEnv(t, taskenv.AllFree())
 	skills := filepath.Dir(dir)
 	outside := mkPlugin(t, filepath.Join(t.TempDir(), "p"), "outside")
 	file := filepath.Join(skills, "afile")
@@ -100,20 +101,20 @@ func TestPluginDirRejected(t *testing.T) {
 		"空文字":             "",
 	} {
 		d, _ := json.Marshal(in)
-		_, err := e.call(t, "dispatch_task", e.task(`"agent":"claude","skill":"issue-sweep","issues":[1],"plugin_dir":`+string(d)))
-		if det := wantErr(t, err, apperr.InvalidArgs); det["field"] != "plugin_dir" {
+		_, err := e.Call(t, "dispatch_task", e.Task(`"agent":"claude","skill":"issue-sweep","issues":[1],"plugin_dir":`+string(d)))
+		if det := taskenv.WantErr(t, err, apperr.InvalidArgs); det["field"] != "plugin_dir" {
 			t.Errorf("%s: details = %v", name, det)
 		}
 	}
-	if e.ops.total() != 0 || len(e.list(t)) != 0 {
-		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
+	if e.Rec.Total() != 0 || len(e.List(t)) != 0 {
+		t.Errorf("送信 %d 件・一覧 %d 件", e.Rec.Total(), len(e.List(t)))
 	}
 }
 
 // command の 1 行目は /<plugin.json の name>:<skill> …。plugin_dir の無い依頼は今までどおり /<skill>。
 func TestPluginDirCommands(t *testing.T) {
 	sha := strings.Repeat("c", 40)
-	e, dir := pluginEnv(t, allWorking)
+	e, dir := pluginEnv(t, taskenv.AllWorking)
 	for _, c := range []struct{ extra, want string }{
 		{`"skill":"issue-sweep","issues":[135,136],"base":"main","comment":"--single-pr"`, "/nefos-base:issue-sweep #135 #136 --single-pr --base main"},
 		{`"skill":"refine-sweep"`, "/nefos-base:refine-sweep"},
@@ -122,19 +123,19 @@ func TestPluginDirCommands(t *testing.T) {
 		{`"skill":"merge-sweep","prs":[12,7],"base":"main"`, "/nefos-base:merge-sweep #12 #7 --base main"},
 		{`"skill":"code-review"`, "/nefos-base:code-review"},
 	} {
-		m := e.must(t, "dispatch_task", e.claudeTask(dir, c.extra))
+		m := e.Must(t, "dispatch_task", e.claudeTask(dir, c.extra))
 		if got := e.firstLine(t, m["queue_id"].(string)); got != c.want {
 			t.Errorf("command = %q, want %q", got, c.want)
 		}
 	}
-	m := e.must(t, "dispatch_task", e.claudeTask("", `"skill":"issue-sweep","issues":[1]`))
+	m := e.Must(t, "dispatch_task", e.claudeTask("", `"skill":"issue-sweep","issues":[1]`))
 	if got := e.firstLine(t, m["queue_id"].(string)); got != "/issue-sweep #1" {
 		t.Errorf("plugin_dir なし: command = %q", got)
 	}
 	// skill の検証は素の名前のまま（plugin の名前は command にだけ入る）。
 	d, _ := json.Marshal(dir)
-	_, err := e.call(t, "dispatch_task", e.task(`"agent":"claude","skill":"nefos-base:issue-sweep","issues":[1],"plugin_dir":`+string(d)))
-	if det := wantErr(t, err, apperr.InvalidArgs); det["field"] != "skill" {
+	_, err := e.Call(t, "dispatch_task", e.Task(`"agent":"claude","skill":"nefos-base:issue-sweep","issues":[1],"plugin_dir":`+string(d)))
+	if det := taskenv.WantErr(t, err, apperr.InvalidArgs); det["field"] != "skill" {
 		t.Errorf("details = %v", det)
 	}
 }
@@ -142,27 +143,27 @@ func TestPluginDirCommands(t *testing.T) {
 // shell のペインから起動するとき、Ops の起動に PluginDir が渡る。plugin_dir の無い依頼は空。
 func TestPluginDirPassedToStart(t *testing.T) {
 	e, dir := pluginEnv(t, map[string]agent.State{"T1": agent.StateShell, "T2": agent.StateShell})
-	m := e.must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[1]`))
+	m := e.Must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[1]`))
 	if m["pane"] != "T1" || m["accepted"] != true {
 		t.Fatalf("応答 = %v", m)
 	}
-	if got := e.ops.last(); got.Start.PluginDir != dir || got.Agent != "claude" {
+	if got := e.Rec.Last(); got.Start.PluginDir != dir || got.Agent != "claude" {
 		t.Errorf("Start = %+v, Agent = %q; want PluginDir %q", got.Start, got.Agent, dir)
 	}
-	e.must(t, "dispatch_task", e.claudeTask("", `"skill":"bug-fix-wt","issues":[2]`))
-	if got := e.ops.last(); got.Start.PluginDir != "" {
+	e.Must(t, "dispatch_task", e.claudeTask("", `"skill":"bug-fix-wt","issues":[2]`))
+	if got := e.Rec.Last(); got.Start.PluginDir != "" {
 		t.Errorf("plugin_dir なしの依頼の Start = %+v", got.Start)
 	}
 }
 
 // 重複の鍵に plugin_dir は入らない（plugin_dir 違い・あり／なしでも duplicate_request）。
 func TestPluginDirIsNotPartOfDuplicateKey(t *testing.T) {
-	e, dir := pluginEnv(t, allWorking)
+	e, dir := pluginEnv(t, taskenv.AllWorking)
 	other := mkPlugin(t, filepath.Join(filepath.Dir(dir), "other"), "other")
-	first := e.must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[1]`))["queue_id"]
+	first := e.Must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[1]`))["queue_id"]
 	for _, d := range []string{other, dir, ""} {
-		_, err := e.call(t, "dispatch_task", e.claudeTask(d, `"skill":"bug-fix-wt","issues":[1]`))
-		if det := wantErr(t, err, apperr.DuplicateRequest); det["queue_id"] != first {
+		_, err := e.Call(t, "dispatch_task", e.claudeTask(d, `"skill":"bug-fix-wt","issues":[1]`))
+		if det := taskenv.WantErr(t, err, apperr.DuplicateRequest); det["queue_id"] != first {
 			t.Errorf("plugin_dir=%q: details = %v", d, det)
 		}
 	}
@@ -172,26 +173,26 @@ func TestPluginDirIsNotPartOfDuplicateKey(t *testing.T) {
 // plugin つきのペインへは起動時の指定を渡さない（起動済み）。
 func TestPluginDirMatchesIdlePanes(t *testing.T) {
 	e, dir := pluginEnv(t, map[string]agent.State{"T1": agent.StateShell})
-	if m := e.must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[1]`)); m["pane"] != "T1" {
+	if m := e.Must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[1]`)); m["pane"] != "T1" {
 		t.Fatalf("1 件目 = %v", m)
 	}
 	e.settle("%1", agent.StateIdle, 4242, "claude") // plugin つきで起動したペインが idle に戻った
 	// plugin_dir の無い依頼は、plugin つきの idle は使わない（待つ）。
-	plain := e.must(t, "dispatch_task", e.claudeTask("", `"skill":"bug-fix-wt","issues":[2]`))
+	plain := e.Must(t, "dispatch_task", e.claudeTask("", `"skill":"bug-fix-wt","issues":[2]`))
 	if plain["state"] != "waiting" || plain["pane"] != nil {
 		t.Fatalf("plugin なしの依頼が plugin つきのペインへ流れた: %v", plain)
 	}
 	// 別の plugin_dir の依頼も使わない。
 	other := mkPlugin(t, filepath.Join(filepath.Dir(dir), "other"), "other")
-	if m := e.must(t, "dispatch_task", e.claudeTask(other, `"skill":"bug-fix-wt","issues":[3]`)); m["state"] != "waiting" {
+	if m := e.Must(t, "dispatch_task", e.claudeTask(other, `"skill":"bug-fix-wt","issues":[3]`)); m["state"] != "waiting" {
 		t.Fatalf("別の plugin_dir の依頼が流れた: %v", m)
 	}
 	// 同じ plugin_dir の依頼は使う。起動済みなので Start は空。
-	m := e.must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[4]`))
+	m := e.Must(t, "dispatch_task", e.claudeTask(dir, `"skill":"bug-fix-wt","issues":[4]`))
 	if m["pane"] != "T1" || m["accepted"] != true {
 		t.Fatalf("同じ plugin_dir の依頼 = %v", m)
 	}
-	if got := e.ops.last(); got.Start.PluginDir != "" || !got.Start.IsZero() {
+	if got := e.Rec.Last(); got.Start.PluginDir != "" || !got.Start.IsZero() {
 		t.Errorf("idle のペインへ起動の指定を渡した: %+v", got.Start)
 	}
 }

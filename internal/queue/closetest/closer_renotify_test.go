@@ -16,6 +16,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/config"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/closetest/closerig"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/webhook"
@@ -28,7 +29,7 @@ const pendingReportBody = "## 要点\n- 状態: 判断待ち\n- やったこと:
 
 // renotifyRig は closeRig の Scheduler・Closer に、実物の webhook.Notifier（Hold は Scheduler.HoldsIdleReport）をつないだもの。
 type renotifyRig struct {
-	*closeRig
+	*closerig.CloseRig
 	n *webhook.Notifier
 
 	mu    sync.Mutex
@@ -37,7 +38,7 @@ type renotifyRig struct {
 
 func newRenotifyRig(t *testing.T) *renotifyRig {
 	t.Helper()
-	g := &renotifyRig{closeRig: newCloseRig(t)}
+	g := &renotifyRig{CloseRig: closerig.NewCloseRig(t)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
 		var pl webhook.Payload
@@ -52,7 +53,7 @@ func newRenotifyRig(t *testing.T) *renotifyRig {
 	// Closer が出す通知（Scheduler の EventSink）は偽の sink に記録され、受け手には届かない。ここで数えるのは Notifier が作る pane.idle_report。
 	n, err := webhook.New(webhook.Options{
 		Config:    config.Webhook{URL: config.Secret(srv.URL), MaxAttempts: 1, RetryInterval: time.Second, Timeout: 5 * time.Second},
-		ReportDir: g.dir, StatePath: filepath.Join(t.TempDir(), "webhook-state.json"), Version: "test",
+		ReportDir: g.Dir, StatePath: filepath.Join(t.TempDir(), "webhook-state.json"), Version: "test",
 		Logger: slog.New(slog.DiscardHandler),
 		Hold: func(snap *pane.Snapshot, p *pane.PaneState, r webhook.HeldRound) bool {
 			return g.HoldsIdleReport(snap, p, queue.HeldReport{IdleSince: r.IdleSince, ReportPath: r.ReportPath, Summary: r.Summary})
@@ -71,9 +72,9 @@ func newRenotifyRig(t *testing.T) *renotifyRig {
 // see は受理から at 後に T1 を state にして、Notifier（webhook）と自動クローズの順で 1 回ずつ見る（serve の snapshotFan と同じ順）。
 func (g *renotifyRig) see(t *testing.T, at time.Duration, state agent.State) {
 	t.Helper()
-	g.setState(at, state)
-	g.n.Observe(g.Reg.get())
-	g.pass(t)
+	g.SetState(at, state)
+	g.n.Observe(g.Reg.Get())
+	g.Pass(t)
 }
 
 func (g *renotifyRig) delivered(t *testing.T, want int) []webhook.Payload {
@@ -99,10 +100,10 @@ func (g *renotifyRig) postCount() int {
 func TestSecondIdleReportAfterAutoCloseKeptFirst(t *testing.T) {
 	g := newRenotifyRig(t)
 	g.see(t, 0, agent.StateWorking)
-	g.writeReportBody(t, pendingReportBody, g.accepted.Add(reportAt))
-	g.see(t, finishedAt, agent.StateIdle)
-	g.see(t, finishedAt+queue.IdleConfirm, agent.StateIdle)
-	first := g.Sink.idleReports()
+	g.WriteReportBody(t, pendingReportBody, g.Accepted.Add(closerig.ReportAt))
+	g.see(t, closerig.FinishedAt, agent.StateIdle)
+	g.see(t, closerig.FinishedAt+queue.IdleConfirm, agent.StateIdle)
+	first := g.Sink.IdleReports()
 	if len(first) != 1 || first[0].Closed || first[0].CloseReason != queue.CloseStatusPending {
 		t.Fatalf("1 件目 = %+v", first)
 	}
@@ -110,10 +111,10 @@ func TestSecondIdleReportAfterAutoCloseKeptFirst(t *testing.T) {
 		t.Fatalf("自動クローズの対象のペインで Notifier も出した: %d 件", g.postCount())
 	}
 
-	later := finishedAt + 10*time.Minute
+	later := closerig.FinishedAt + 10*time.Minute
 	g.see(t, later, agent.StateWorking)
 	g.see(t, later+time.Minute, agent.StateWorking)
-	g.writeReportBody(t, doneReport, g.accepted.Add(later+2*time.Minute)) // 要点の状態が完了に変わる（サイズも変わる）
+	g.WriteReportBody(t, closerig.DoneReport, g.Accepted.Add(later+2*time.Minute)) // 要点の状態が完了に変わる（サイズも変わる）
 	g.see(t, later+3*time.Minute, agent.StateIdle)
 	g.see(t, later+3*time.Minute+10*time.Second, agent.StateIdle)
 
@@ -122,8 +123,8 @@ func TestSecondIdleReportAfterAutoCloseKeptFirst(t *testing.T) {
 		t.Fatalf("2 件目 = %+v", posts)
 	}
 	g.see(t, later+4*time.Minute, agent.StateIdle) // 同じ回では重ねて出さない
-	if g.postCount() != 1 || len(g.Sink.idleReports()) != 1 {
-		t.Fatalf("重ねて出した: Notifier %d 件・Closer %d 件", g.postCount(), len(g.Sink.idleReports()))
+	if g.postCount() != 1 || len(g.Sink.IdleReports()) != 1 {
+		t.Fatalf("重ねて出した: Notifier %d 件・Closer %d 件", g.postCount(), len(g.Sink.IdleReports()))
 	}
 }
 
@@ -131,21 +132,21 @@ func TestSecondIdleReportAfterAutoCloseKeptFirst(t *testing.T) {
 // 2 件目が 1 回だけ届く（保留していた回の通知は Closer が出したので、次の回を Notifier が出し直す）。
 func TestSecondIdleReportAfterWaitTimeoutFirst(t *testing.T) {
 	g := newRenotifyRig(t)
-	g.probe.SetJobs(true)
+	g.Probe.SetJobs(true)
 	g.see(t, 0, agent.StateWorking)
-	g.writeReportBody(t, doneReport, g.accepted.Add(reportAt))
-	g.see(t, finishedAt, agent.StateIdle)
-	g.see(t, finishedAt+queue.IdleConfirm, agent.StateIdle)
-	g.see(t, finishedAt+queue.DefaultHoldLimit, agent.StateIdle)
-	first := g.Sink.idleReports()
+	g.WriteReportBody(t, closerig.DoneReport, g.Accepted.Add(closerig.ReportAt))
+	g.see(t, closerig.FinishedAt, agent.StateIdle)
+	g.see(t, closerig.FinishedAt+queue.IdleConfirm, agent.StateIdle)
+	g.see(t, closerig.FinishedAt+queue.DefaultHoldLimit, agent.StateIdle)
+	first := g.Sink.IdleReports()
 	if len(first) != 1 || first[0].CloseReason != queue.CloseWaitTimeout {
 		t.Fatalf("1 件目 = %+v", first)
 	}
 
-	later := finishedAt + queue.DefaultHoldLimit + 10*time.Minute
+	later := closerig.FinishedAt + queue.DefaultHoldLimit + 10*time.Minute
 	g.see(t, later, agent.StateWorking)
 	g.see(t, later+time.Minute, agent.StateWorking)
-	g.writeReportBody(t, doneReport+"追記\n", g.accepted.Add(later+2*time.Minute))
+	g.WriteReportBody(t, closerig.DoneReport+"追記\n", g.Accepted.Add(later+2*time.Minute))
 	g.see(t, later+3*time.Minute, agent.StateIdle)
 	g.see(t, later+3*time.Minute+10*time.Second, agent.StateIdle)
 
