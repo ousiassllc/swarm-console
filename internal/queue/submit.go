@@ -142,6 +142,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 	}
 	e.State, e.Pane, e.PanePos, e.PaneLocal, e.ServerStart = StateStarting, p.ID, p.ReportPos(), p.LocalPos(), snap.ServerStart
 	s.reserved[p.ID] = e.ID
+	s.supersedeHeldLocked(p.ID)
 	return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 }
 
@@ -221,8 +222,7 @@ func (s *Scheduler) positionsLocked() map[string]int {
 }
 func (s *Scheduler) positionLocked(id string) int { return s.positionsLocked()[id] } // failed は 0
 
-// Guard は、queue_id を持たない通常の dispatch（ペイン指定）が使うペインを予約する。
-// そのペインがすでに予約中（starting）・dispatch_task が受理して作業中なら invalid_state（何も予約しない）。
+// Guard は、queue_id を持たない通常の dispatch（ペイン指定）が使うペインを予約する。そのペインがすでに予約中（starting）・dispatch_task が受理して作業中なら invalid_state（何も予約しない）。
 // ペインの実際の状態（working など shell・idle 以外）は、このあとの Ops.Dispatch が取り直して invalid_state にする。
 // 返す release は送信のあとに必ず呼ぶ（何度呼んでもよい）。受理されたペインは次のスナップショットで working になるので、記録は残さない。
 func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), err error) {
@@ -230,6 +230,7 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 	if err != nil {
 		return nil, apperr.Wrap(apperr.Internal, err)
 	}
+	defer s.FlushHeldReports() // 前の作業の置いた通知は、指示文を送る前に出す（ロックを離したあとに走る）
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
@@ -246,6 +247,9 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 		}
 	}
 	s.reserved[ref.ID] = dispatchOwner
+	if s.supersedeHeldLocked(ref.ID) {
+		s.saveBestEffortLocked()
+	}
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
 		delete(s.reserved, ref.ID)
