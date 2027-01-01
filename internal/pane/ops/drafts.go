@@ -9,12 +9,12 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane/ops/screencheck"
 )
 
-// clearDraft は、idle のペイン p に前の指示が残っているかもしれなければ、入力欄を片付ける。片付けて idle と読めなければエラー（貼らない）。
+// clearDraft は、idle のペイン p に前の指示が残っているかもしれなければ、残っていると読めるときに入力欄を片付ける（discardLeft）。片付けて idle と読めなければエラー（貼らない）。
 func (o *Operator) clearDraft(ctx context.Context, p pane.PaneState, ad agent.Adapter) error {
 	if _, ok := o.drafts.Get(p.ID); !ok {
 		return nil
 	}
-	if err := o.discardDraft(ctx, p.ID, ad); err != nil {
+	if err := o.discardLeft(ctx, p.ID, ad); err != nil {
 		return err
 	}
 	if st := o.stateOf(ctx, p.ID); st != agent.StateIdle {
@@ -58,18 +58,42 @@ func (o *Operator) leftInInput(ctx context.Context, id string, ad agent.Adapter,
 	if st != agent.StateIdle || rd.Native {
 		return false
 	}
+	return holds(ir, rd, text)
+}
+
+// discardLeft は、id の入力欄に残った指示を送らずに捨てる。入力欄を読める画面では、指示か貼り付けの印が残っていると読めるときだけ
+// C-c を打つ（空の入力欄への C-c で終了するエージェントがあると指示文がシェルに渡る。人の打ちかけの下書きも消さない）。
+// 画面が読めなければエラー。入力欄を読めない画面（tern）は、pane_close と同じく C-c を打つ。
+func (o *Operator) discardLeft(ctx context.Context, id string, ad agent.Adapter) error {
+	if ir, ok := ad.(agent.InputReader); ok {
+		if err := o.menuGone(ctx, id, ad); err != nil {
+			return err
+		}
+		st, rd := o.look(ctx, id, ad)
+		if st == agent.StateUnknown {
+			return apperr.New(apperr.InvalidState, "pane", id, "state", string(st))
+		}
+		if v, _ := o.drafts.Get(id); !rd.Native && !holds(ir, rd, v.Text) {
+			return nil
+		}
+	}
+	return o.discardDraft(ctx, id, ad)
+}
+
+// holds は入力欄に text か貼り付けの印が残っていると読めるか。
+func holds(ir agent.InputReader, rd pane.Reading, text string) bool {
 	input, pasted := ir.InputText(agent.NewScreen(rd.Lines))
 	return pasted || screencheck.InInput(input, text)
 }
 
-// discardUndelivered は、送れなかった指示を入力欄に残さない（pane_close と同じ C-c）。idle と読めなければ何も送らない。
+// discardUndelivered は、送れなかった指示を入力欄に残さない（discardLeft）。idle と読めなければ何も送らない。
 // 失敗は結果を変えずログに残す。片付けられなければ drafts に残り、次に貼る前に片付ける。
 func (o *Operator) discardUndelivered(ctx context.Context, id string, ad agent.Adapter) {
 	if st := o.stateOf(ctx, id); st != agent.StateIdle {
 		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てませんでした（idle ではありません）", "pane", id, "state", st)
 		return
 	}
-	if err := o.discardDraft(ctx, id, ad); err != nil {
+	if err := o.discardLeft(ctx, id, ad); err != nil {
 		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てられませんでした", "pane", id, "err", err)
 		return
 	}

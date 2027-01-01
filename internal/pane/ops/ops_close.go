@@ -154,12 +154,8 @@ func (o *Operator) clearInput(ctx context.Context, id string) error {
 // 貼り付けの確認メニューが開いていれば、C-c はメニューに効くので、先に閉じる。画面が読めるまで待ち、メニューが無いと確かめられなければ
 // C-c を送らずエラーにする（入力欄に残ったまま終了コマンドを打たない）。
 func (o *Operator) discardDraft(ctx context.Context, id string, ad agent.Adapter) error {
-	closed, err := o.closePasteMenu(ctx, id, ad, o.deps.Clock.Now().Add(o.deps.Cfg.AcceptTimeout))
-	if err != nil {
+	if err := o.menuGone(ctx, id, ad); err != nil {
 		return err
-	}
-	if !closed {
-		return apperr.Wrap(apperr.TmuxError, errMenuUnconfirmed, "reason", "paste_menu_unconfirmed")
 	}
 	if err := o.sendKeys(ctx, id, "C-c"); err != nil {
 		return err
@@ -209,4 +205,16 @@ func (o *Operator) archiveClosed(ctx context.Context, p pane.PaneState, reportAr
 	if _, err := moveReport(); err != nil {
 		o.deps.Logger.Warn("最終報告を archive へ移せませんでした", "pane", p.ID, "err", err)
 	}
+}
+
+// menuGone は貼り付けの確認メニューが開いていれば閉じ、無いと読めるまで待つ（上限 accept_timeout）。確かめられなければ tmux_error。
+func (o *Operator) menuGone(ctx context.Context, id string, ad agent.Adapter) error {
+	closed, err := o.closePasteMenu(ctx, id, ad, o.deps.Clock.Now().Add(o.deps.Cfg.AcceptTimeout))
+	if err != nil {
+		return err
+	}
+	if !closed {
+		return apperr.Wrap(apperr.TmuxError, errMenuUnconfirmed, "reason", "paste_menu_unconfirmed")
+	}
+	return nil
 }

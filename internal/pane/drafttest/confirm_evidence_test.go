@@ -1,4 +1,4 @@
-package opstest
+package drafttest
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent/agenttest"
 	_ "github.com/ousiassllc/swarm-console/internal/agent/claude"
 	_ "github.com/ousiassllc/swarm-console/internal/agent/codex"
+	_ "github.com/ousiassllc/swarm-console/internal/agent/omp"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/panetest"
 )
