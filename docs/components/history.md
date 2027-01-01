@@ -55,3 +55,4 @@
 | 2.38 | 2026-12-22 | パッケージ構成・§5.3：`queue/dedicatedpane`（専用のペインの記録。`queue.json` の `dedicated_panes`）、`Scheduler.SetDedicated`・`Dedicated`、`freePaneLocked`・`pruneClosableLocked` が専用のペインを外す。`queue/requestkey`（重複の鍵。`queue.Key` から移した）。`tools/ops/panereserve`（`pane_reserve`）。`pane.PaneState.Reserved`（`panes_status` が返す直前に足す）。ツール 32→33 | Issue #234 |
 | 2.39 | 2026-12-28 | パッケージ構成・§5.3：順番待ちの自動消化を `queue/autorun`、ペインのメモの組み立てを `tasknote` に分離。`queue` に `note` つきの受理済みの読み取り（`ListWithAccepted`・`GetAccepted`） | Issue #253 |
 | 2.40 | 2027-01-01 | §3・§4：置いた `pane.idle_report` は次の作業を送る前（`Run`・`Guard`）に出す | Issue #261 |
+| 2.41 | 2027-01-01 | §3・§4：`queue.ErrUnconfirmed`・`Scheduler.Reconfirm`（受理を決められない依頼の確かめ直し。`autorun.Runner` が呼ぶ）・`Scheduler.BeforeDispatch`（手の `dispatch` が貼る直前に前の通知を出す）、`pane.DispatchArgs` の `Confirm`・`BeforePaste` | Issue #258・#261 の独立レビューの指摘 |

@@ -293,3 +293,4 @@ stateDiagram-v2
 | 1.63 | 2026-12-28 | FR-R11・FR-R12・FR-O11 と functional-report.md FR-DIS-32（新規）：`dispatch_task` の `note`（`from`・`started_by`・`items`・`next` など）を受理したペインのメモと `queue_get`・`queue_list` に載せる。FR-DIS-16：自動消化の型名を `autorun.Runner` に直す。§3.3〜§3.5（webhook）を 1 ファイル 300 行の上限のため functional-webhook.md に分けた | Issue #253 |
 | 1.64 | 2027-01-01 | FR-STATE-16・functional-report.md FR-DIS-22：置いた `pane.idle_report` が次の作業で外れるときは、指示文を送る前に出す | Issue #261 |
 | 1.65 | 2027-01-01 | FR-O2：受理を確かめきれないときは `accepted: null`。FR-O5：`pane_close` は入力欄の残りを送らずに捨てる（decisions.md P-155・P-156） | Issue #258・#259 |
+| 1.66 | 2027-01-01 | functional-report.md FR-DIS-15：受理を確かめきれず画面も読めない間も `starting` | Issue #258 の独立レビューの指摘 |

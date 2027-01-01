@@ -140,7 +140,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `manual_dispatch_forbidden` | `config.toml` の `[ops] manual_dispatch_clients` にないクライアントが `dispatch`（手動の投入）を呼んだ（Issue #180。P-132）。メッセージ `このクライアントは dispatch（手動の投入）を使えません。作業は dispatch_task で流してください`。`details` は `{"use": "dispatch_task"}`。引数の検証より前に断り、何も送らず、メモも書かない | `dispatch` |
 | `busy_timeout` | 同じペインの前の操作が `lock_timeout` 内に終わらない | 操作系全部 |
 | `exit_timeout` | `pane_close` の終了コマンドを送ったあと、`accept_timeout` と `start_timeout` の長いほう（既定 30 秒）の内にペインが `shell` へ戻らない（`details.state` は最後に見た状態。`cd ~` 以降は送っていない） | `pane_close` |
-| `tmux_error` | tmux の呼び出しに失敗 | 全部 |
+| `tmux_error` | tmux の呼び出しに失敗。`details.reason: "paste_menu_unconfirmed"` は、入力欄を片付ける前に貼り付けの確認メニューが無いと確かめられなかった（何も打っていない） | 全部 |
 | `internal` | 想定外のエラー | 全部 |
 
 ## 4. 共通の決まり
@@ -255,3 +255,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.68 | 2027-01-01 | endpoints-ask.md：画面に収まらない html フォームも `ask_card` が質問文と全選択肢を返し、`ask_pick` が番号・文章・複数選択で答える。`Submit` の段からの回答、途中で断ったときの印の戻し（`details.restored`・`left`）、`cursor_mismatch` の `at_submit` を追加 | Issue #257 |
 | 1.69 | 2027-01-01 | `send_text`・`dispatch`・`dispatch_task`：受理を確かめきれないときは `accepted: null`（失敗ではない。順番待ちは再送も `failed` もしない。ただし `idle` で会話の記録にも無いものは再送し、駄目なら `failed(not_accepted)`）。受理は会話の記録でも確かめ、高負荷では待ちを `start_timeout` まで延ばし、貼り付けの改行は LF で送る。`pane_close`：入力欄に残った文字を送らずに捨て、エラーに `details.note_archived` を付ける（decisions.md P-153・P-154） | Issue #258・#259 |
 | 1.70 | 2027-01-01 | 300 行の上限のため、endpoints-report.md の §5.7 を endpoints-task.md へ移動。内容の変更なし | Issue #257 |
+| 1.71 | 2027-01-01 | `dispatch_task`：画面が読めず受理を決められない依頼は `starting` のまま持ち、読めたら確かめ直す。Enter の送信の失敗では受理を待って送り直し、残った指示は次に貼る前に片付ける。会話の記録で受理を確かめたペインは作業中と読む。`pane_close`：画面が読めるまで待ってから入力欄を片付ける（`details.reason: "paste_menu_unconfirmed"`）。`pane.idle_report`（`superseded`）：手の `dispatch` は貼る直前、順番待ちは `queue.started` より前に出す | Issue #258・#259・#261 の独立レビューの指摘 |
