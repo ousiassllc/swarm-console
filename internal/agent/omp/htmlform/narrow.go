@@ -19,20 +19,12 @@ func narrow(q inlineQuestion, form []agent.FormQuestion, hits []hit) []hit {
 	if open := openByHead(shownHead(q), q.card.Inline.HeadCut, form, hits); len(open) > 0 {
 		keep(func(i int) bool { return slices.Contains(open, i) })
 	}
-	// 候補が 1 つで、閉じた行がその候補自身の質問文で始まるなら、記録に無い欄（質問文と同じ語で始まる文字入力欄）の
-	// 見出しかもしれないので手がかりにしない。
-	clue := func(found []int) []int {
-		if len(hits) == 1 && slices.Contains(found, hits[0].idx) {
-			return nil
-		}
-		return found
-	}
-	if next := clue(foldedAs(q.next, q.nextCut, form)); len(next) > 0 {
+	if next := foldedAs(q.next, q.nextCut, form); len(next) > 0 {
 		keep(func(i int) bool { return slices.Contains(next, i+1) })
 	} else if q.last {
 		keep(func(i int) bool { return i == len(form)-1 })
 	}
-	if prev := clue(foldedAs(q.prev, false, form)); len(prev) > 0 {
+	if prev := foldedAs(q.prev, false, form); len(prev) > 0 {
 		keep(func(i int) bool { return slices.Contains(prev, i-1) })
 	}
 	return hits

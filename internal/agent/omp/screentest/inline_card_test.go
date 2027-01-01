@@ -210,31 +210,19 @@ func TestBoundCardByQuestionTail(t *testing.T) {
 	}
 }
 
-// 下や上の閉じた行が、開いている質問の文で始まる記録に無い欄（文字入力欄）の見出しでも、並びで決まる質問を断らない。
-func TestBoundCardIgnoresUnrecordedFieldNamedAfterQuestion(t *testing.T) {
-	form := []agent.FormQuestion{question("方針", false, "A", "B", "C")}
-	for name, rows := range map[string][]string{
-		"下の欄": {"    aaa", "❯ ◉ C", "  ○ Other: type your own", "", "○ 方針の補足", "  任意"},
-		"上の欄": {"○ 方針の前提", "    aaa", "❯ ◉ C", "  ○ Other: type your own", "", "  Submit"},
-	} {
-		lines := []string{"╭─ Ask · 1 of 2 answered " + strings.Repeat("─", 54) + "╮"}
-		for i, r := range rows {
-			bar := "│"
-			if i == 0 {
-				bar = "█"
-			}
-			width := 0
-			for _, c := range r {
-				width++
-				if c > 0x2000 && c != '❯' && c != '◉' && c != '○' {
-					width++
-				}
-			}
-			lines = append(lines, "│ "+r+strings.Repeat(" ", 75-width)+bar+" │")
+// 質問文が画面の上へ隠れ、下の閉じた行が並びで合う唯一の候補自身の質問なら、開いているのは別の質問なので結び付けない。
+func TestBoundCardNotBoundToQuestionShownBelow(t *testing.T) {
+	form := []agent.FormQuestion{question("Delete?", false, "Yes", "No", "Gone"), question("Proceed?", false, "Yes", "No")}
+	lines := []string{"╭─ Ask · 0 of 2 answered " + strings.Repeat("─", 54) + "╮"}
+	for i, r := range []string{"❯ ○ Yes", "  ○ No", "  ○ Other: type your own", "", "○ Proceed?", "   Yes   No"} {
+		bar := "│"
+		if i == 0 {
+			bar = "█"
 		}
-		s := agent.Screen{Lines: append(lines, "╰"+strings.Repeat("─", 78)+"╯")}
-		if c, ok := bind(t, form).ParseCard(s); !ok || len(c.Options) != 3 {
-			t.Errorf("%s: card = %+v ok=%v, want 3 options", name, c, ok)
-		}
+		lines = append(lines, "│ "+r+strings.Repeat(" ", 75-utf8.RuneCountInString(r))+bar+" │")
+	}
+	s := agent.Screen{Lines: append(lines, "╰"+strings.Repeat("─", 78)+"╯")}
+	if c, ok := bind(t, form).ParseCard(s); ok && c.Current == 2 {
+		t.Errorf("下に映る質問に結び付けています: %+v", c)
 	}
 }
