@@ -59,15 +59,12 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 			return nil, err
 		}
 		// html フォームは、カーソルを動かすとスクロールして選択肢が隠れることがある。確かめられない Space は送らない。
-		// 押し直せば戻せるように、送る前に記録する。
 		if _, ok := checkedNow(ctx); !ok && card.Inline != nil {
 			return nil, apperr.New(apperr.CursorMismatch, "target", i+1, "reason", "clipped")
 		}
+		j.Toggled(i+1, checked[i])
 		if err := o.sendKeys(ctx, id, "Space"); err != nil {
 			return nil, err
-		}
-		if card.Inline != nil {
-			j.Toggled(i + 1)
 		}
 		toggled, err := o.waitFor(ctx, askcard.Settle, askcard.Step, func(ctx context.Context) bool {
 			now, ok := checkedNow(ctx)
@@ -93,7 +90,7 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 	if _, err := o.nav(id, ad).Reach(ctx, *cur, len(cur.Options)+1, true); err != nil {
 		return nil, err
 	}
-	j.Typed(*cur)
+	j.Typed()
 	return picks, o.submitCustom(ctx, id, ad, text, *cur)
 }
 
@@ -128,6 +125,6 @@ func (o *Operator) answerScrolledChecks(ctx context.Context, id string, ad agent
 	if cur, err = o.nav(id, ad).Reach(ctx, cur, other, true); err != nil {
 		return err
 	}
-	j.Typed(cur)
+	j.Typed()
 	return o.submitCustom(ctx, id, ad, text, cur)
 }

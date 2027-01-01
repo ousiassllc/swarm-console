@@ -67,6 +67,22 @@ func (v Nav) ReadCard(ctx context.Context) (*agent.Card, pane.Reading, error) {
 	return c, rd, nil
 }
 
+// readHead は ReadCard と同じだが、カーソルのある選択肢の続きの行だけが映っていれば、1 行目まで戻して読む。
+func (v Nav) readHead(ctx context.Context) (agent.Card, error) {
+	rd, err := v.Reg.ReadScreen(ctx, v.ID, pane.CaptureLines, v.Ad)
+	if err != nil {
+		return agent.Card{}, err
+	}
+	if TailView(v.Ad, rd.Lines) {
+		return v.RevealHead(ctx)
+	}
+	c := cardview.RawCard(v.Ad, rd.Lines)
+	if c == nil || c.Inline == nil {
+		return agent.Card{}, apperr.New(apperr.NotAsking)
+	}
+	return *c, nil
+}
+
 // OffscreenError は、選択肢やカーソルが画面の外にあってキーを送れないときのエラー（Issue #246）。
 func OffscreenError(details ...any) error {
 	return apperr.New(apperr.CursorMismatch, append(details, "reason", "offscreen")...)
@@ -191,14 +207,4 @@ func (v Nav) RevealHead(ctx context.Context) (agent.Card, error) {
 		return agent.Card{}, OffscreenError()
 	}
 	return *head, nil
-}
-
-// Back は Shift+Tab を 1 回ずつ n 回送って、前の質問へ戻る（答えは変えない）。
-func (v Nav) Back(ctx context.Context, n int) error {
-	for range n {
-		if err := v.SendAndRedraw(ctx, "BTab"); err != nil {
-			return err
-		}
-	}
-	return nil
 }

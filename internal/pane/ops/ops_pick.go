@@ -49,14 +49,16 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if rd.Native {
 		return o.pickNative(ctx, p, ad, *card, rd, n, text)
 	}
-	j := askcard.Journal{Inline: card.Inline != nil}
+	var j askcard.Journal
+	j.Open(*card)
 	picked, err := o.answerCard(ctx, p.ID, ad, *card, pane.PickAnswer{N: n, Text: text}, &j)
 	if err != nil {
 		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
-	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
+	j.Entered = true
+	closed, err := o.awaitCardClosed(ctx, p.ID, ad, *card)
 	if err != nil {
-		return pane.PickResult{}, err
+		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
 	return pane.PickResult{OK: closed, State: o.stateOf(ctx, p.ID), Picked: picked, CardClosed: closed}, nil
 }
@@ -74,23 +76,28 @@ func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, 
 	if card.Inline != nil && card.Inline.Multi {
 		return o.answerInlineMulti(ctx, id, ad, card, a, picked, j)
 	}
-	if _, err := o.nav(id, ad).Reach(ctx, card, target, a.Text != ""); err != nil {
+	cur, err := o.nav(id, ad).Reach(ctx, card, target, a.Text != "")
+	if err != nil {
 		return nil, err
 	}
 	if a.Text == "" {
-		if err := o.checkOption(ctx, id, ad, a.N); err != nil {
+		if err := o.checkOption(ctx, id, ad, a.N, j); err != nil {
 			return nil, err
 		}
-		j.Picked(card, a.N)
+		j.Picked(card, cur, a.N)
 		return picked, o.sendKeys(ctx, id, "Enter")
 	}
-	j.Typed(card)
-	return nil, o.submitCustom(ctx, id, ad, a.Text, card)
+	// スクロールしていると、答え始めのカードには「その他」の行が映っていないことがある。貼り付けは後ろに足されるので、着いた行で確かめ直す。
+	if err := askcard.CheckInline(cur, true); err != nil {
+		return nil, err
+	}
+	j.Typed()
+	return nil, o.submitCustom(ctx, id, ad, a.Text, cur)
 }
 
 // checkOption は複数選択の質問（agent.Toggler）で、カーソルがある n 番にチェックを付ける（Space）。付いたのを画面で確かめる。
-// 単一選択・チェック済みでは何も送らない。付かなければ cursor_mismatch（Enter は送らない）。
-func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter, n int) error {
+// 送る前に j へ記録する。単一選択・チェック済みでは何も送らない。付かなければ cursor_mismatch（Enter は送らない）。
+func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter, n int, j *askcard.Journal) error {
 	tg, ok := ad.(agent.Toggler)
 	if !ok {
 		return nil
@@ -102,11 +109,15 @@ func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter,
 		}
 		return tg.ToggleKeys(agent.NewScreen(pane.SplitLines(text)), n), true
 	}
-	if keys, ok := toggle(ctx); !ok {
+	keys, ok := toggle(ctx)
+	if !ok {
 		return apperr.New(apperr.TmuxError)
-	} else if len(keys) == 0 {
+	}
+	if len(keys) == 0 {
 		return nil
-	} else if err := o.sendKeys(ctx, id, askcard.KeyNames(keys)...); err != nil {
+	}
+	j.Toggled(n, false)
+	if err := o.sendKeys(ctx, id, askcard.KeyNames(keys)...); err != nil {
 		return err
 	}
 	checked, err := o.waitFor(ctx, askcard.Settle, askcard.Step, func(ctx context.Context) bool {
@@ -127,33 +138,43 @@ func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter,
 // カードが閉じないまま、次の 2 つのどちらかになったら待ちを区切る。
 //   - カーソルが Submit の行に移った（agent.Submitter。omp v19）。回答はまだ確定していないので、Enter を 1 回だけ送って確定する。
 //   - 別の質問が開いた（質問が複数のフォーム）。選んだ分は済んでいて、次の質問は ask_card で読み直して選ぶ。閉じてはいない（false）。
-func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adapter, question string) (bool, error) {
+//
+// 上限まで待っても、Submit の行のまま（Submit の Enter が効かない）か html フォームの同じ質問のままなら、cursor_mismatch（reason: not_submitted）。
+// 呼び出し側が Restore で付けた印を戻す。
+func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adapter, card agent.Card) (bool, error) {
 	sub, _ := ad.(agent.Submitter)
 	submitted := false
 	nextQuestion := false
+	stuck := false // 最後に読んだ画面が、確定していない Submit の行か同じ質問
 	var sendErr error
 	closed, err := o.waitFor(ctx, o.deps.Cfg.AcceptTimeout, pollStep, func(ctx context.Context) bool {
 		st, rd := o.look(ctx, id, ad)
+		stuck = false
 		if st != agent.StateAsking {
 			return st != agent.StateUnknown
 		}
 		screen := agent.NewScreen(rd.Lines)
-		if sub != nil && !submitted && sub.SubmitFocused(screen) {
+		if sub != nil && sub.SubmitFocused(screen) {
+			stuck = true
+			if submitted {
+				return false
+			}
 			submitted = true
 			sendErr = o.sendKeys(ctx, id, "Enter")
 			return sendErr != nil
 		}
-		if c, ok := ad.ParseCard(screen); ok && c.Question != question {
-			nextQuestion = true
-			return true
-		}
-		return false
+		c, ok := ad.ParseCard(screen)
+		nextQuestion = ok && askcard.NextQuestion(card, c)
+		stuck = ok && askcard.SameQuestion(card, c)
+		return nextQuestion
 	})
 	switch {
 	case sendErr != nil:
 		return false, sendErr
 	case err != nil:
 		return false, err
+	case !closed && stuck:
+		return false, apperr.New(apperr.CursorMismatch, "reason", "not_submitted")
 	}
 	return closed && !nextQuestion, nil
 }
