@@ -1,6 +1,6 @@
 # API 仕様：自動クローズと閉じたあとの `pane.idle_report`
 
-[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task`（[endpoints-report.md](endpoints-report.md#57-dispatch_task-と順番待ちissue-177)）が受理したペインを、完了したときに自動で閉じる動きと、その通知。ツールは増えない（`pane_close` の経路を使う）。
+[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task`（[endpoints-task.md](endpoints-task.md#57-dispatch_task-と順番待ちissue-177)）が受理したペインを、完了したときに自動で閉じる動きと、その通知。ツールは増えない（`pane_close` の経路を使う）。
 
 改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 

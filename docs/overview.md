@@ -112,16 +112,20 @@ tmux セッションを分けて（例：セッション `0` は agent-a、`1` �
 | レポートに足す値の集め方 | `docs/architecture/report-values.md` | 使用状況・メモリ・CPU・スワップ・ディスク・omp の版・ログイン期限の取り方、間隔、取れないときの値（P-60〜P-67） |
 | ER / データモデル | `docs/architecture/er.md` | ファイル一覧、全体 ER 図、notes.json |
 | ER：tokens.toml・実行時のペイン状態 | `docs/architecture/er-runtime.md` | tokens.toml、実行時のペイン状態（メモリ） |
-| ER：config.toml・profiles.toml ほか | `docs/architecture/er-config.md` | config.toml、profiles.toml、最終報告ファイル、自己更新のファイル |
+| ER：config.toml ほか | `docs/architecture/er-config.md` | config.toml、最終報告ファイル、自己更新のファイル、webhook の台帳 |
+| ER：profiles.toml | `docs/architecture/er-profiles.md` | profiles.toml |
 | API 仕様 | `docs/api/endpoints.md` | 窓口・認証・エラー形式・共通の決まり |
 | API 仕様：ペインを見る・操作する | `docs/api/endpoints-pane.md` | `panes_status`・`pane_tail`・`report_read`・`send_escape`・`pane_start`・`pane_close`・`file_get`・`dir_list`（`file_get`・`dir_list` 以外は `session` 引数付き） |
 | API 仕様：質問カードを読む・答える | `docs/api/endpoints-ask.md` | `ask_card`・`ask_pick`（`session` 引数付き。§5.1・§5.2 の続き） |
 | API 仕様：ツール呼び出し | `docs/api/endpoints-toolcalls.md` | `pane_tool_calls`・`pane_tool_output`（`session` 引数付き。§5.1 の続き） |
 | API 仕様：ペインへテキストを送る | `docs/api/endpoints-send.md` | `send_text`（`session` 引数付き。§5.2 の続き） |
 | API 仕様：サーバーの状態・メモ | `docs/api/endpoints-state.md` | `sessions_list`・`host_status`・`agent_auth_status`・`note_*` |
-| API 仕様：レポート・指示・prompts・上限 | `docs/api/endpoints-report.md` | `report`・`dispatch`・`dispatch_task`・prompts・resources・上限一覧 |
+| API 仕様：レポート・指示・prompts・上限 | `docs/api/endpoints-report.md` | `report`・`dispatch`・prompts・resources・上限一覧 |
+| API 仕様：dispatch_task | `docs/api/endpoints-task.md` | `dispatch_task`（§5.7） |
 | API 仕様：順番待ちのツール | `docs/api/endpoints-queue.md` | スイープの待ち・`plugin_dir`・`queue_list`・`queue_get`・`queue_move_front`・`sweep_status`・`queue_cancel`・自動消化・イベント・保存 |
-| コンポーネント設計 | `docs/components/overview.md` | Go パッケージ構成、アダプタ IF、責務、依存関係、テスト構成 |
+| コンポーネント設計 | `docs/components/overview.md` | Go パッケージ構成、アダプタ IF、責務、依存関係 |
+| コンポーネント設計：テスト構成・CI | `docs/components/testing.md` | テスト構成、CI・リリース |
+| webhook の使い方 | `docs/usage/webhook.md` | webhook の設定、送る内容と再送 |
 | 環境構築 | `docs/environment/setup.md` | 概要、ディレクトリ構造、開発環境セットアップ |
 | 環境構築：CI/CD | `docs/environment/setup-ci.md` | CI/CD（`ci.yml`・`release.yml`・自動タグ付きリリース・デプロイ） |
 | 環境構築：Lint・Format・Linterly・Git Hooks・Makefile | `docs/environment/setup-quality.md` | golangci-lint、Linterly、Lefthook、Makefile（Swagger は対象外） |
