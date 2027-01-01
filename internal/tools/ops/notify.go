@@ -11,26 +11,32 @@ import (
 )
 
 // notifyJSON は通知先 1 件。URL は出さない（トークンが入る受け手もある）。origin は scheme://host[:port] だけ。
-// secret（署名の鍵）は書き込み専用で、値は返さず、設定済みかどうか（has_secret）だけ返す（Issue #197）。
+// secret（署名の鍵。Issue #197）と token（Authorization ヘッダーのトークン。Issue #262）は書き込み専用で、値は返さず、
+// 設定済みかどうか（has_secret・has_token）だけ返す。
 type notifyJSON struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Origin    string `json:"origin"`
 	HasSecret bool   `json:"has_secret"`
+	HasToken  bool   `json:"has_token"`
 	CreatedAt string `json:"created_at"`
 }
 
 func notifyOf(d destination.Destination) notifyJSON {
-	return notifyJSON{ID: d.ID, Name: d.Name, Origin: d.Origin(), HasSecret: d.HasSecret(), CreatedAt: d.CreatedAt.Format(time.RFC3339)}
+	return notifyJSON{ID: d.ID, Name: d.Name, Origin: d.Origin(), HasSecret: d.HasSecret(), HasToken: d.HasToken(), CreatedAt: d.CreatedAt.Format(time.RFC3339)}
 }
 
 type notifyAddArgs struct {
 	Name   *string `json:"name"`
 	URL    *string `json:"url"`
 	Secret *string `json:"secret"`
+	Token  *string `json:"token"`
 }
 
-const keyPropDesc = "署名の鍵（改行・制御文字なし。[webhook] の secret と同じ。書き込み専用で、どの応答にも出ない）"
+const (
+	keyPropDesc   = "署名の鍵（改行・制御文字なし。[webhook] の secret と同じ。書き込み専用で、どの応答にも出ない）"
+	tokenPropDesc = "Authorization: Bearer に付けるトークン（改行・制御文字なし。[webhook] の token と同じ。書き込み専用で、どの応答にも出ない）"
+)
 
 func (e *env) notifyAddTool() toolkit.Tool {
 	return toolkit.Tool{
@@ -42,6 +48,7 @@ func (e *env) notifyAddTool() toolkit.Tool {
 			"url":  toolkit.StrProp("送り先の URL（https。http はループバックのアドレスと localhost だけ。ユーザー名・パスワードは不可）"),
 			// 省略・null・空は署名なし
 			"secret": toolkit.StrProp(keyPropDesc + "。省略すると署名を付けない"),
+			"token":  toolkit.StrProp(tokenPropDesc + "。省略すると Authorization を付けない"),
 		}),
 		Handler: e.notifyAdd,
 	}
@@ -60,11 +67,7 @@ func (e *env) notifyAdd(ctx context.Context, _ auth.Client, raw json.RawMessage)
 	if err != nil {
 		return toolkit.Result{}, err
 	}
-	secret := ""
-	if a.Secret != nil {
-		secret = *a.Secret
-	}
-	d, err := e.Destinations.Add(ctx, name, url, secret)
+	d, err := e.Destinations.Add(ctx, name, url, deref(a.Secret), deref(a.Token))
 	if err != nil {
 		return toolkit.Result{}, toolkit.DestinationErr(err, "id")
 	}
@@ -77,6 +80,7 @@ func (e *env) notifyAdd(ctx context.Context, _ auth.Client, raw json.RawMessage)
 type notifySetSecretArgs struct {
 	ID     *string `json:"id"`
 	Secret *string `json:"secret"`
+	Token  *string `json:"token"`
 }
 
 func (e *env) notifySetSecretTool() toolkit.Tool {
@@ -84,9 +88,10 @@ func (e *env) notifySetSecretTool() toolkit.Tool {
 		Name:        "notify_set_secret",
 		Description: descNotifySetKey,
 		Scope:       toolkit.ScopeOps,
-		Schema: toolkit.Object([]string{"id", "secret"}, toolkit.Props{
+		Schema: toolkit.Object([]string{"id"}, toolkit.Props{ // secret・token はどちらか 1 つ以上
 			"id":     toolkit.StrProp("notify_add・notify_list の id（nd_ ＋ 16 桁の小文字 hex）"),
-			"secret": toolkit.StrProp(keyPropDesc + "。空文字で消す（署名を付けない送り先に戻る）"),
+			"secret": toolkit.StrProp(keyPropDesc + "。省略すると変えない。空文字で消す（署名を付けない送り先に戻る）"),
+			"token":  toolkit.StrProp(tokenPropDesc + "。省略すると変えない。空文字で消す（Authorization を付けない送り先に戻る）"),
 		}),
 		Handler: e.notifySetSecret,
 	}
@@ -101,17 +106,19 @@ func (e *env) notifySetSecret(ctx context.Context, _ auth.Client, raw json.RawMe
 	if err != nil {
 		return toolkit.Result{}, err
 	}
-	if a.Secret == nil {
+	if a.Secret == nil && a.Token == nil {
 		return toolkit.Result{}, toolkit.InvalidArg("secret")
 	}
-	if err := e.Destinations.SetSecret(ctx, id, *a.Secret); err != nil {
+	d, err := e.Destinations.Update(ctx, id, a.Secret, a.Token)
+	if err != nil {
 		return toolkit.Result{}, toolkit.DestinationErr(err, "id")
 	}
 	return toolkit.MarshalResult(struct {
 		OK        bool   `json:"ok"`
 		ID        string `json:"id"`
 		HasSecret bool   `json:"has_secret"`
-	}{true, id, *a.Secret != ""})
+		HasToken  bool   `json:"has_token"`
+	}{true, id, d.HasSecret(), d.HasToken()})
 }
 
 func (e *env) notifyListTool() toolkit.Tool {

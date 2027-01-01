@@ -34,11 +34,11 @@ func TestAddListGetRemove(t *testing.T) {
 	ctx := context.Background()
 	path := dbPath(t)
 	s := open(t, path)
-	a, err := s.Add(ctx, "bot-a", hook, "")
+	a, err := s.Add(ctx, "bot-a", hook, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.Add(ctx, "ボット B", "http://127.0.0.1:9/x", "")
+	b, err := s.Add(ctx, "ボット B", "http://127.0.0.1:9/x", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,30 +78,30 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	for _, name := range []string{"", " x", "x ", "a\nb", strings.Repeat("あ", destination.MaxNameRunes+1)} {
-		if _, err := s.Add(ctx, name, hook, ""); !errors.Is(err, destination.ErrInvalidName) {
+		if _, err := s.Add(ctx, name, hook, "", ""); !errors.Is(err, destination.ErrInvalidName) {
 			t.Errorf("name=%q: %v", name, err)
 		}
 	}
-	if _, err := s.Add(ctx, strings.Repeat("あ", destination.MaxNameRunes), hook, ""); err != nil {
+	if _, err := s.Add(ctx, strings.Repeat("あ", destination.MaxNameRunes), hook, "", ""); err != nil {
 		t.Errorf("上限ちょうどの名前: %v", err)
 	}
 	for _, u := range []string{"", "http://example.com/x", "https://user:pw@example.com/x", "ftp://example.com/", "https:///x", "not a url", "https://example.com/\x00"} {
-		_, err := s.Add(ctx, "x", u, "")
+		_, err := s.Add(ctx, "x", u, "", "")
 		if !errors.Is(err, destination.ErrInvalidURL) || (u != "" && strings.Contains(err.Error(), "example.com")) {
 			t.Errorf("url=%q: %v", u, err)
 		}
 	}
-	d, err := s.Add(ctx, "dup", hook, "")
+	d, err := s.Add(ctx, "dup", hook, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Add(ctx, "dup", hook, ""); !errors.Is(err, destination.ErrDuplicateName) {
+	if _, err := s.Add(ctx, "dup", hook, "", ""); !errors.Is(err, destination.ErrDuplicateName) {
 		t.Errorf("重複 = %v", err)
 	}
 	if err := s.Remove(ctx, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Add(ctx, "dup", hook, ""); err != nil {
+	if _, err := s.Add(ctx, "dup", hook, "", ""); err != nil {
 		t.Errorf("消したあとの同じ名前: %v", err)
 	}
 	for _, id := range []string{"", "x", "nd_ZZ", "nd_0123456789abcdef0", "q_0123456789abcdef"} {
@@ -122,7 +122,7 @@ func TestTwoHandlesShareTheFile(t *testing.T) {
 	ctx := context.Background()
 	path := dbPath(t)
 	server, cli := open(t, path), open(t, path)
-	d, err := cli.Add(ctx, "from-cli", hook, "")
+	d, err := cli.Add(ctx, "from-cli", hook, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestTwoHandlesShareTheFile(t *testing.T) {
 			if i%2 == 1 {
 				s = cli
 			}
-			if _, err := s.Add(ctx, fmt.Sprintf("n%d", i), hook, ""); err != nil {
+			if _, err := s.Add(ctx, fmt.Sprintf("n%d", i), hook, "", ""); err != nil {
 				t.Errorf("同時の Add %d: %v", i, err)
 			}
 		}()
@@ -163,7 +163,7 @@ func TestPersistsAndRefusesNewerSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.Add(ctx, "keep", hook, "")
+	d, err := s.Add(ctx, "keep", hook, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,11 +197,11 @@ func TestSecretAddSetClear(t *testing.T) {
 	ctx := context.Background()
 	path := dbPath(t)
 	s := open(t, path)
-	signed, err := s.Add(ctx, "signed", hook, key)
+	signed, err := s.Add(ctx, "signed", hook, key, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := s.Add(ctx, "plain", hook, "")
+	plain, err := s.Add(ctx, "plain", hook, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,13 +213,13 @@ func TestSecretAddSetClear(t *testing.T) {
 	}
 
 	const next = "KEY-ROTATED-77c1"
-	if err := s.SetSecret(ctx, plain.ID, next); err != nil {
+	if err := setSecret(ctx, s, plain.ID, next); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Get(ctx, plain.ID); err != nil || got.Secret.Reveal() != next || !got.HasSecret() {
 		t.Fatalf("更新のあとの Get = %+v, %v", got, err)
 	}
-	if err := s.SetSecret(ctx, signed.ID, ""); err != nil {
+	if err := setSecret(ctx, s, signed.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List(ctx)
@@ -236,26 +236,26 @@ func TestSecretErrorsDoNotLeakValue(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	bad := "KEY-LEAK-9e4b\nX-Injected: 1"
-	if _, err := s.Add(ctx, "x", hook, bad); !errors.Is(err, destination.ErrInvalidSecret) || strings.Contains(err.Error(), "KEY-LEAK") {
+	if _, err := s.Add(ctx, "x", hook, bad, ""); !errors.Is(err, destination.ErrInvalidSecret) || strings.Contains(err.Error(), "KEY-LEAK") {
 		t.Errorf("制御文字つきの Add = %v", err)
 	}
 	if list, _ := s.List(ctx); len(list) != 0 {
 		t.Errorf("断ったのに登録された: %+v", list)
 	}
-	d, err := s.Add(ctx, "ok", hook, key)
+	d, err := s.Add(ctx, "ok", hook, key, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetSecret(ctx, d.ID, bad); !errors.Is(err, destination.ErrInvalidSecret) || strings.Contains(err.Error(), "KEY-LEAK") {
-		t.Errorf("制御文字つきの SetSecret = %v", err)
+	if err := setSecret(ctx, s, d.ID, bad); !errors.Is(err, destination.ErrInvalidSecret) || strings.Contains(err.Error(), "KEY-LEAK") {
+		t.Errorf("制御文字つきの Update = %v", err)
 	}
 	if got, _ := s.Get(ctx, d.ID); got.Secret.Reveal() != key {
 		t.Errorf("断った更新で secret が変わった")
 	}
-	if err := s.SetSecret(ctx, "nd_0000000000000000", key); !errors.Is(err, destination.ErrNotFound) || strings.Contains(err.Error(), "KEY-SECRET") {
+	if err := setSecret(ctx, s, "nd_0000000000000000", key); !errors.Is(err, destination.ErrNotFound) || strings.Contains(err.Error(), "KEY-SECRET") {
 		t.Errorf("無い ID = %v", err)
 	}
-	if err := s.SetSecret(ctx, "x", key); !errors.Is(err, destination.ErrInvalidID) {
+	if err := setSecret(ctx, s, "x", key); !errors.Is(err, destination.ErrInvalidID) {
 		t.Errorf("形の違う ID = %v", err)
 	}
 }
@@ -287,7 +287,7 @@ func TestMigratesSchemaV1KeepsDestinations(t *testing.T) {
 	if err != nil || got.Name != "old" || got.HasSecret() {
 		t.Fatalf("移行後の Get = %+v, %v", got, err)
 	}
-	if err := s.SetSecret(ctx, got.ID, key); err != nil {
+	if err := setSecret(ctx, s, got.ID, key); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ = s.Get(ctx, got.ID); got.Secret.Reveal() != key {

@@ -30,7 +30,7 @@ func NotifyAdd(configPath, name, url, secret string, stdout, stderr io.Writer) e
 		return err
 	}
 	defer func() { _ = s.Close() }()
-	d, err := s.Add(context.Background(), name, url, secret)
+	d, err := s.Add(context.Background(), name, url, secret, "") // token の登録は MCP のツールだけ
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func NotifySetSecret(configPath, id, secret string, stderr io.Writer) error {
 		return err
 	}
 	defer func() { _ = s.Close() }()
-	if err := s.SetSecret(context.Background(), id, secret); err != nil {
+	if _, err := s.Update(context.Background(), id, &secret, nil); err != nil {
 		if errors.Is(err, destination.ErrNotFound) {
 			return fmt.Errorf("通知先 %q はありません", id)
 		}

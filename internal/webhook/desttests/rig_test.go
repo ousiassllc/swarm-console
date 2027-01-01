@@ -92,7 +92,7 @@ func newRig(t *testing.T, withDefault bool) *rig {
 	t.Cleanup(func() { _ = store.Close() })
 	g.store = store
 	add := func(name string, r *receiver) string {
-		d, err := store.Add(context.Background(), name, r.srv.URL+"/hook", "")
+		d, err := store.Add(context.Background(), name, r.srv.URL+"/hook", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
