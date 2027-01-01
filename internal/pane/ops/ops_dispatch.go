@@ -62,12 +62,16 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 	if _, err := pane.ArchiveReport(o.deps.FS, o.deps.Cfg.ReportDir, p.Pos, o.deps.Clock.Now()); err != nil {
 		o.deps.Logger.Warn("古い最終報告を archive へ移せませんでした", "pane", p.ID, "err", err)
 	}
-	sent, accepted, err := o.pasteAndAccept(ctx, p.ID, ad, a.Text, agent.StateIdle, window, true)
-	res.Sent = sent
+	pid := p.AgentPID
+	if res.Started {
+		pid = 0 // 起動したエージェントの pid は、まだスナップショットに無い
+	}
+	d, err := o.pasteAndAccept(ctx, p.ID, ad, pid, a.Text, agent.StateIdle, window, true)
+	res.Sent = d.sent
 	if err != nil {
 		return res, err
 	}
-	res.Accepted, res.OK = accepted, accepted
+	res.Accepted, res.OK, res.Unknown = d.accepted, d.accepted, d.unknown
 	res.State = o.stateOf(ctx, p.ID)
 	return res, nil
 }

@@ -96,7 +96,9 @@ func escapeTrailingSemicolon(s string) string {
 	return s
 }
 
-// Paste は一意名のバッファへ標準入力から load-buffer し、paste-buffer -p -d で bracketed paste する。
+// Paste は一意名のバッファへ標準入力から load-buffer し、paste-buffer -p -r -d で bracketed paste する。
+// -r は改行を LF のまま送る（付けないと CR に変わる）。高負荷の omp は、貼り付けが 500 ms 以上あくと途中で打ち切り、
+// 残りを 1 字ずつのキーとして読む。残りの改行が CR だと Enter になって指示が分かれて送られるが、LF は入力欄の改行になる（Issue #258）。
 // 成功すれば paste-buffer -d がバッファを消す。load-buffer か paste-buffer が失敗したとき（ctx の中断・タイムアウトを含む）は、
 // 本文が tmux に残らないよう、自分が作った一意名のバッファだけを delete-buffer -b で消す（NFR-SEC-7。ほかのバッファは触らない）。
 func (c *Client) Paste(ctx context.Context, id, text string) error {
@@ -114,7 +116,7 @@ func (c *Client) Paste(ctx context.Context, id, text string) error {
 		c.deleteBuffer(ctx, name)
 		return err
 	}
-	if _, err := c.run(ctx, subPasteBuffer, "", "-p", "-d", "-b", name, "-t", id); err != nil {
+	if _, err := c.run(ctx, subPasteBuffer, "", "-p", "-r", "-d", "-b", name, "-t", id); err != nil {
 		c.deleteBuffer(ctx, name)
 		return err
 	}

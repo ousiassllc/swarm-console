@@ -169,9 +169,11 @@ type PickedAnswer struct {
 // SendResult は send_text の結果。Reaction・ReactionBasis は、すでに working・stalled のペインへ送ったときだけ入る（Issue #120）。
 // idle のペインへの送信は、これまでどおり working になったかだけで受理を決め、Reaction は空。
 type SendResult struct {
-	OK            bool
-	State         agent.State
-	Accepted      bool
+	OK       bool
+	State    agent.State
+	Accepted bool
+	// Unknown は Enter を送ったが受理を確かめきれなかったこと（Accepted は false。失敗とは扱わない。Issue #258）。
+	Unknown       bool
 	Chars         int
 	Reaction      agent.Reaction
 	ReactionBasis string
@@ -218,7 +220,9 @@ type DispatchResult struct {
 	OK       bool
 	State    agent.State
 	Accepted bool
-	Started  bool
+	// Unknown は Enter を送ったが受理を確かめきれなかったこと（Accepted は false。失敗とは扱わない。Issue #258）。
+	Unknown bool
+	Started bool
 	// Sent は指示文を実際に貼り付けて Enter を送ったか。呼び出し側はこれでメモの保存と sent を決める
 	// （スナップショットが古くて shell と見た idle のペインでも、貼ったなら true）。
 	Sent bool

@@ -2,15 +2,13 @@ package ops
 
 import (
 	"context"
-	"slices"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/screencheck"
 )
 
 // 閉じる手順の名前（API 仕様 §5.2 の steps）。
@@ -19,10 +17,6 @@ const (
 	stepClear = "clear"
 	stepTitle = "title"
 )
-
-// promptSuffixes はシェルのプロンプトらしい行の末尾。❮ は tide（fish）の vi モード記号で、
-// key bindings の設定によっては通常の入力待ちでもこの記号になる。
-var promptSuffixes = []string{"$", "#", "%", ">", "❯", "❮", "➜", "»"}
 
 // Close はエージェントを終了してシェルを片付け、画面を確かめる。idle・shell のみ（P-19）。
 // 終了コマンドのあとは、ペインが shell に戻るまで待ってから cd ~ 以降を送る。closeWindow までに戻らなければ
@@ -80,7 +74,7 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 		var err error
 		clean, err = o.waitFor(ctx, o.closeWindow(), pollStep, func(ctx context.Context) bool {
 			text, err := o.deps.Tmux.Capture(ctx, p.ID, pane.CaptureLines)
-			return err == nil && o.promptOnly(pane.SplitLines(text))
+			return err == nil && screencheck.PromptOnly(pane.SplitLines(text), o.deps.Adapters)
 		})
 		if err != nil {
 			return res, err
@@ -173,86 +167,4 @@ func (o *Operator) archiveClosed(ctx context.Context, p pane.PaneState, reportAr
 	if _, err := moveReport(); err != nil {
 		o.deps.Logger.Warn("最終報告を archive へ移せませんでした", "pane", p.ID, "err", err)
 	}
-}
-
-// maxPromptLines は枠付きプロンプトとして認める最大の行数（fish・starship の 2〜3 行）。
-const maxPromptLines = 3
-
-// promptOnly は画面が「エージェントが消え、シェルのプロンプトだけ」か。
-// 非空行が 1 行以下で、あるならプロンプトらしい行（~ を含むか、$ # % > などで終わる）。
-// 複数行は、枠付きプロンプト（framedPrompt）だけ認める。
-func (o *Operator) promptOnly(lines []string) bool {
-	var nonBlank []string
-	for _, l := range lines {
-		if t := strings.TrimSpace(l); t != "" {
-			nonBlank = append(nonBlank, t)
-		}
-	}
-	if len(nonBlank) > 1 && !framedPrompt(nonBlank) {
-		return false
-	}
-	scr := agent.NewScreen(lines)
-	for _, ad := range o.deps.Adapters {
-		if ad != nil && ad.MatchScreen(scr) {
-			return false
-		}
-	}
-	if len(nonBlank) == 0 {
-		return true
-	}
-	if len(nonBlank) > 1 {
-		return true
-	}
-	l := nonBlank[0]
-	if strings.Contains(l, "~") {
-		return true
-	}
-	for _, s := range promptSuffixes {
-		if strings.HasSuffix(l, s) {
-			return true
-		}
-	}
-	return false
-}
-
-// framedPrompt は非空行（前後の空白は除去済み）が、1 つの枠付きプロンプトか。
-// 先頭行が上枠（╭┌╔┏）で始まり ~ を含み、末尾行が下枠（╰└╚┗）で始まって promptSuffixes のどれかで終わる。
-// 間の行は無いか、縦線（│├┃║）だけ。枠の中に出力があれば片付いていない。
-// tide の右の枠（tide_right_prompt_frame_enabled）のように、先頭行が ╮┐╗┓、末尾行が ╯┘╝┛ で終わって
-// 右端まで閉じていてもよい（両方そろったときだけ）。末尾行は閉じ括り（水平線・空白・╯┘╝┛）を除いた
-// 残りがプロンプトの記号で終わること。出力や入力が残っていれば記号で終わらず、片付いていない。
-func framedPrompt(nonBlank []string) bool {
-	n := len(nonBlank)
-	first, last := nonBlank[0], nonBlank[n-1]
-	if n > maxPromptLines || !startsWithAny(first, "╭┌╔┏") || !startsWithAny(last, "╰└╚┗") || !strings.Contains(first, "~") {
-		return false
-	}
-	closed := endsWithAny(first, "╮┐╗┓")
-	if closed != endsWithAny(last, "╯┘╝┛") {
-		return false
-	}
-	if closed {
-		last = strings.TrimRight(strings.TrimRight(last, "╯┘╝┛"), " ─━═")
-	}
-	if !slices.ContainsFunc(promptSuffixes, func(s string) bool { return strings.HasSuffix(last, s) }) {
-		return false
-	}
-	for _, l := range nonBlank[1 : n-1] {
-		if strings.Trim(l, "│├┃║ ") != "" {
-			return false
-		}
-	}
-	return true
-}
-
-// endsWithAny は s が set のどれかの文字で終わるか。
-func endsWithAny(s, set string) bool {
-	r, _ := utf8.DecodeLastRuneInString(s)
-	return r != utf8.RuneError && strings.ContainsRune(set, r)
-}
-
-// startsWithAny は s が set のどれかの文字で始まるか。
-func startsWithAny(s, set string) bool {
-	r, _ := utf8.DecodeRuneInString(s)
-	return r != utf8.RuneError && strings.ContainsRune(set, r)
 }

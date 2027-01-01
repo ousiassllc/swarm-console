@@ -135,3 +135,13 @@ func TestSendTextRejectsPRFlowMergeProfile(t *testing.T) {
 		t.Errorf("貼り付けが行われました: %v", f.Ops.Calls)
 	}
 }
+
+// 受理を確かめきれなかったとき、accepted は false ではなく null（不明。Issue #258）。
+func TestSendTextUnknownAcceptanceIsNull(t *testing.T) {
+	f := toolstest.New(t)
+	f.Ops.Send = pane.SendResult{State: agent.StateIdle, Unknown: true, Chars: 2}
+	m := mustCall(t, f, "send_text", `{"pane":"T1","text":"hi"}`)
+	if v, ok := m["accepted"]; !ok || v != nil || m["ok"] != false {
+		t.Fatalf("m = %v", m)
+	}
+}

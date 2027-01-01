@@ -13,9 +13,6 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
 
-// inputAreaLines は入力欄とみなす画面の下側の非空行数（受理確認用）。
-const inputAreaLines = 6
-
 // enterRetryStep は Enter を送ってから、効かなかったと見て Enter を送り直すまでの間隔（Issue #101）。
 const enterRetryStep = 2 * time.Second
 
@@ -70,7 +67,7 @@ func (o *Operator) SendText(ctx context.Context, ref pane.Ref, text string) (pan
 		// 会話の記録にユーザーの指示として入り応答もあったなら、画面が受理を映していなくても受け取っている
 		// （画面の描き直しが止まった omp は作業中でも idle と読める。Issue #113）。Unaccepted は消さない（画面はまだ当てにならない）。
 		if res.Reaction == agent.ReactionActed {
-			res.OK, res.Accepted = true, true
+			res.OK, res.Accepted, res.Unknown = true, true, false
 		}
 	}
 	res.State = o.stateOf(ctx, p.ID)
@@ -92,187 +89,13 @@ func (o *Operator) pasteLocked(ctx context.Context, ref pane.Ref, text string) (
 		return res, p, nil, start, err
 	}
 	start = o.deps.Clock.Now()
-	sent, accepted, err := o.pasteAndAccept(ctx, p.ID, ad, text, p.State, o.deps.Cfg.AcceptTimeout, false)
+	d, err := o.pasteAndAccept(ctx, p.ID, ad, p.AgentPID, text, p.State, o.deps.Cfg.AcceptTimeout, false)
 	if err != nil {
 		return res, p, nil, start, err
 	}
-	res = pane.SendResult{OK: accepted, Accepted: accepted, Chars: utf8.RuneCountInString(text)}
-	if !sent {
+	res = pane.SendResult{OK: d.accepted, Accepted: d.accepted, Unknown: d.unknown, Chars: utf8.RuneCountInString(text)}
+	if !d.sent {
 		p.State = agent.StateUnknown
 	}
 	return res, p, ad, start, nil
-}
-
-// pasteAndAccept は Paste → 1 秒 → （貼り付けの確認メニューが開いていれば閉じる）→ Enter → 受理待ち。prior は送る前の状態。
-// 受理 = working になった。すでに working・stalled だったペインは、貼った本文の末尾が画面から消えたことも条件にする。
-// Enter が効かないことがある（起動直後の omp は入力を受けても送信を受け付けず、負荷が高いと長引く。Issue #101）。
-// Enter から enterRetryStep たっても画面が idle と読めるとき（working になっていない = 送信されていない）は Enter を送り直す。
-// 画面が読めない（unknown）ときや working・stalled のままのときは送り直さない（作業中のエージェントに余計な Enter を送らない）。
-// 送り直した Enter が空の入力欄に届いても何も起きない。受理されなければ ok:false のまま。
-// メニューを閉じる待ちと受理待ちは 1 つの期限（固定の 1 秒のあと window）を分け合う（NFR-PERF-4: 決着は 1 秒 + window 以内）。
-// window は通常 accept_timeout。dispatch が omp を起動した直後は acceptWindowAfterStart（Issue #103）。
-// Enter を送り直したら、回数と最初の Enter からの経過時間をログに残す（依頼文は出さない）。
-// slash が true で、エージェントが SlashTyper（claude）なら、text の 1 行目が /スキル名 のとき、その 1 行を貼らずに打ち、残りを貼る（Issue #213。dispatch だけ）。
-// 貼り付けに成功した後は、クライアントの切断・キャンセルで途中にならないよう ctx から切り離して Enter まで送る
-// （入力欄に半端な本文を残さない。NFR-AVL-7）。sent は貼り付けに成功したか。
-func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapter, text string, prior agent.State, window time.Duration, slash bool) (sent, accepted bool, err error) {
-	if sent, err := o.input(ctx, id, ad, text, slash); err != nil {
-		return sent, false, pane.TmuxError(err)
-	}
-	ctx = context.WithoutCancel(ctx)
-	if err := o.sleep(ctx, fixedWait); err != nil {
-		return true, false, err
-	}
-	deadline := o.deps.Clock.Now().Add(window)
-	if closed, err := o.closePasteMenu(ctx, id, ad, deadline); err != nil || !closed {
-		return true, false, err
-	}
-	firstEnter := o.deps.Clock.Now()
-	lastEnter := firstEnter
-	if err := o.sendKeys(ctx, id, "Enter"); err != nil {
-		return true, false, err
-	}
-	wasWorking := prior == agent.StateWorking || prior == agent.StateStalled
-	var retryErr error
-	resends := 0
-	accepted, err = o.waitFor(ctx, max(deadline.Sub(o.deps.Clock.Now()), 0), pollStep, func(ctx context.Context) bool {
-		st, rd := o.look(ctx, id, ad)
-		if st == agent.StateWorking && (!wasWorking || o.landed(ad, rd, text, firstEnter)) {
-			return true
-		}
-		if now := o.deps.Clock.Now(); st == agent.StateIdle && now.Sub(lastEnter) >= enterRetryStep {
-			lastEnter = now
-			resends++
-			o.deps.Logger.Info("Enter を送り直しました", "pane", id, "attempt", resends, "elapsed", now.Sub(firstEnter), "state", st)
-			retryErr = o.sendKeys(ctx, id, "Enter")
-			return retryErr != nil
-		}
-		return false
-	})
-	// 受理を画面で確かめられなかった指示は覚える。画面が起動画面のまま止まっていても、作業していることがある（Issue #113）。
-	if accepted {
-		o.deps.Unaccepted.Clear(id)
-	} else {
-		o.deps.Unaccepted.Mark(id, firstEnter)
-	}
-	if resends > 0 {
-		o.logResendOutcome(id, resends, o.deps.Clock.Now().Sub(firstEnter), accepted, retryErr != nil || err != nil)
-	}
-	if retryErr != nil {
-		return true, false, retryErr
-	}
-	return true, accepted, err
-}
-
-// input は text を入力欄へ載せる（Enter は送らない）。sent は 1 文字でも入力欄へ送ったか。
-// 通常は 1 回の bracketed paste。slash のとき（pasteAndAccept）は、claude が長い貼り付けを塊にまとめて先頭の /スキル名 を展開しないので、
-// 1 行目（/スキル名 引数…）を send-keys -l で打ち、そのあとに続く本文（改行から後ろ）を貼る。1 行目しか無い短い指示は、これまでどおり貼る。
-// 打ったあとの貼り付けが失敗したときは、1 行目が入力欄に残る（sent は true）。
-func (o *Operator) input(ctx context.Context, id string, ad agent.Adapter, text string, slash bool) (sent bool, err error) {
-	if _, ok := ad.(agent.SlashTyper); ok && slash {
-		if first, rest, ok := splitSlashCommand(text); ok {
-			if err := o.deps.Tmux.SendLiteral(ctx, id, first+" "); err != nil {
-				return false, err
-			}
-			return true, o.deps.Tmux.Paste(ctx, id, rest)
-		}
-	}
-	return false, o.deps.Tmux.Paste(ctx, id, text)
-}
-
-// splitSlashCommand は text が /スキル名 で始まり、2 行目以降に本文があるとき、1 行目と、改行から後ろ（改行を含む）に分ける。
-func splitSlashCommand(text string) (first, rest string, ok bool) {
-	first, body, found := strings.Cut(text, "\n")
-	if !found || len(first) < 2 || first[0] != '/' || strings.TrimSpace(body) == "" {
-		return "", "", false
-	}
-	return first, "\n" + body, true
-}
-
-// logResendOutcome は Enter を送り直した操作の結末を 1 行残す。受理されたなら Info、されなかったなら Warn。
-func (o *Operator) logResendOutcome(id string, resends int, elapsed time.Duration, accepted, failed bool) {
-	switch {
-	case accepted:
-		o.deps.Logger.Info("Enter の送り直しで受理されました", "pane", id, "resends", resends, "elapsed", elapsed)
-	case failed:
-		o.deps.Logger.Warn("Enter の送り直しの途中で失敗しました", "pane", id, "resends", resends, "elapsed", elapsed)
-	default:
-		o.deps.Logger.Warn("Enter を送り直しても受理を確かめられませんでした", "pane", id, "resends", resends, "elapsed", elapsed)
-	}
-}
-
-// acceptWindowAfterStart は dispatch が omp を起動した直後の、Enter の受理を待つ上限（Issue #103）。
-// 画面に入力待ちが出てからも初期化が続き、高負荷だと accept_timeout より長引くことがあるため、
-// 新しい設定は増やさず start_timeout まで延ばす（ただし accept_timeout より短くはしない）。
-func (o *Operator) acceptWindowAfterStart() time.Duration {
-	return max(o.deps.Cfg.AcceptTimeout, o.deps.Cfg.StartTimeout)
-}
-
-// closePasteMenu は、貼り付けの確認メニューが開いていれば閉じるキーを 1 回送り、閉じるまで deadline まで画面を取り直して待つ。
-// 開いたまま Enter を送ると、メニューの選択になって依頼が送信されない（Issue #99）。
-// メニューがなかった・閉じたら true。deadline までに閉じなければ false（Enter は送らない）。
-// 閉じるキーはメニューが開いていると読めたときだけ送る（作業中のエージェントを Esc で中断しないため）。
-// 画面が取れなかったときは開閉を判定できないので、メニューなしとも閉じたとも見なさない
-// （最初の確認なら何も送らず false、待ちの途中なら取れるまで待つ）。
-func (o *Operator) closePasteMenu(ctx context.Context, id string, ad agent.Adapter, deadline time.Time) (bool, error) {
-	pm, ok := ad.(agent.PasteMenu)
-	if !ok {
-		return true, nil
-	}
-	// open は (メニューが開いているか, 画面が読めたか)。
-	open := func(ctx context.Context) (isOpen, known bool) {
-		text, err := o.deps.Tmux.Capture(ctx, id, pane.CaptureLines)
-		if err != nil {
-			return false, false
-		}
-		return pm.PasteMenuOpen(agent.NewScreen(pane.SplitLines(text))), true
-	}
-	isOpen, known := open(ctx)
-	if !known {
-		return false, nil
-	}
-	if !isOpen {
-		return true, nil
-	}
-	if err := o.sendKeys(ctx, id, pm.PasteMenuClose().Name); err != nil {
-		return false, err
-	}
-	return o.waitFor(ctx, max(deadline.Sub(o.deps.Clock.Now()), 0), pollStep, func(ctx context.Context) bool {
-		isOpen, known := open(ctx)
-		return known && !isOpen
-	})
-}
-
-// onScreen は text の最後の非空行の末尾（30 字）が画面の下側（入力欄）にまだ残っているか。
-func onScreen(lines []string, text string) bool {
-	parts := strings.Split(strings.TrimRight(text, " \t\r\n"), "\n")
-	tail := strings.TrimSpace(parts[len(parts)-1])
-	if rs := []rune(tail); len(rs) > 30 {
-		tail = string(rs[len(rs)-30:])
-	}
-	if tail == "" {
-		return false
-	}
-	seen := 0
-	for i := len(lines) - 1; i >= 0 && seen < inputAreaLines; i-- {
-		if strings.TrimSpace(lines[i]) == "" {
-			continue
-		}
-		seen++
-		if strings.Contains(lines[i], tail) {
-			return true
-		}
-	}
-	return false
-}
-
-// landed は、すでに作業中だったペインに貼った text が、入力欄から送信に移ったか。
-// 普通の画面は、text の末尾が入力欄（画面の下側）から消えたこと。tern の画面は入力欄が見えないので、
-// 会話の記録に since 以降の指示として text の末尾が書かれたことで確かめる（agent.Native）。
-func (o *Operator) landed(ad agent.Adapter, rd pane.Reading, text string, since time.Time) bool {
-	if rd.Native {
-		nat, ok := ad.(agent.Native)
-		return ok && nat.NativeDelivered(rd.PID, text, since)
-	}
-	return !onScreen(rd.Lines, text)
 }

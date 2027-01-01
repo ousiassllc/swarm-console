@@ -114,6 +114,25 @@ func TestPasteBracketed(t *testing.T) {
 	}
 }
 
+// 貼り付けの改行は LF のまま届く。CR だと、貼り付けを途中で打ち切った omp が残りの改行を Enter と読み、指示が分かれて送られる（Issue #258）。
+func TestPasteKeepsLineFeed(t *testing.T) {
+	srv, c := setup(t)
+	// raw モードで CR の変換を止め、cat -v で CR を ^M として見えるようにする。
+	id := srv.NewSession("lf", 100, 30, `stty raw -echo; printf '\033[?2004hREADY\r\n'; exec cat -v`)
+	srv.WaitForText(id, "READY")
+	if err := c.Paste(context.Background(), id, "one\ntwo"); err != nil {
+		t.Fatal(err)
+	}
+	srv.WaitForText(id, "two^[[201~")
+	got, err := c.Capture(context.Background(), id, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "^M") {
+		t.Fatalf("改行が CR で届いた: %q", got)
+	}
+}
+
 func TestPasteJapaneseAndLong(t *testing.T) {
 	srv, c := setup(t)
 	ctx := context.Background()
