@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/host"
 	"github.com/ousiassllc/swarm-console/internal/pane/layout"
 	"github.com/ousiassllc/swarm-console/internal/tmux"
@@ -58,7 +59,7 @@ func (r *SnapshotRegistry) build(ctx context.Context) (*Snapshot, error) {
 	for i, p := range infos {
 		o := obs[i]
 		changedAt, hash, state, elapsed := r.track(p.ID, o, now)
-		act, trunc := TruncateRunes(oneLine(o.activity), activityMax)
+		act, trunc := agent.TruncateRunes(oneLine(o.activity), activityMax)
 		_, fixed := layout.FixedName(p, cfg)
 		ps := PaneState{
 			Fixed: fixed,

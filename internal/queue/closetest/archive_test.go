@@ -12,6 +12,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue/archive"
+	"github.com/ousiassllc/swarm-console/internal/queue/closetest/closerig"
 )
 
 // 閉じる前の控え（FileArchiver。Issue #177 決定事項 7）：パスはサーバーが組み立て、リンクは辿らず、上書きしない。
@@ -49,7 +50,7 @@ func TestFileArchiverCopiesReportAndWritesNote(t *testing.T) {
 		t.Errorf("元の最終報告 = %q, %v", b, err)
 	}
 	for p, want := range map[string]os.FileMode{res.Report: 0o600, res.Note: 0o600, filepath.Join(dir, "archive"): 0o700} {
-		if got := fileMode(t, p); got != want {
+		if got := closerig.FileMode(t, p); got != want {
 			t.Errorf("%s = %o, want %o", p, got, want)
 		}
 	}

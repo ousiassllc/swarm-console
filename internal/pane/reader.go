@@ -6,15 +6,13 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
-// pane_tail・ask_card の上限（API 仕様 §7）。
+// pane_tail の上限（API 仕様 §7）。
 const (
 	tailLineMax  = 500
 	tailTotalMax = 20000
-	cardOptMax   = 20
-	cardQMax     = 1000
-	cardLabelMax = 300
 	cleanMargin  = 30 // Clean で落ちる飾りの分、多めに取る行数
 )
 
@@ -82,7 +80,7 @@ func (r *SnapshotRegistry) Tail(ctx context.Context, ref Ref, lines int, raw boo
 	out := make([]string, len(got))
 	for i, l := range got {
 		var t bool
-		out[i], t = TruncateRunes(l, tailLineMax)
+		out[i], t = agent.TruncateRunes(l, tailLineMax)
 		truncated = truncated || t
 	}
 	text := strings.Join(out, "\n")
@@ -110,70 +108,27 @@ func (r *SnapshotRegistry) Card(ctx context.Context, ref Ref) (*agent.Card, erro
 		return nil, nil
 	}
 	form := ReadForm(ad, rd, p.AgentPID)
-	bound := BindForm(ad, form)
-	c := RawCard(bound, rd.Lines)
+	bound := cardview.BindForm(ad, form)
+	c := cardview.RawCard(bound, rd.Lines)
 	if c == nil {
-		c = OffscreenCard(bound, rd.Lines)
+		c = cardview.OffscreenCard(bound, rd.Lines)
 	}
 	if c == nil {
 		return nil, nil
 	}
-	return limitCard(withForm(*c, form, rd.Native)), nil
+	return cardview.Limit(cardview.WithForm(*c, form, rd.Native)), nil
 }
 
-// OffscreenCard は画面が質問カードで、選択肢が画面の外にあって読めないときのカードを返す（agent.OffscreenReader。Issue #246）。そうでなければ nil。
-func OffscreenCard(ad agent.Adapter, lines []string) *agent.Card {
-	or, ok := ad.(agent.OffscreenReader)
-	if !ok {
-		return nil
+// ReadForm は質問カードが出ているペインの、質問フォームの全問を返す（Issue #185）。読めなければ nil。
+// tern の画面（rd.Native）は組み立てたときに読んだ rd.Form、普通の画面は ad が agent.AskForm なら pid（エージェントのプロセス）の会話の記録から読む。
+func ReadForm(ad agent.Adapter, rd Reading, pid int) []agent.FormQuestion {
+	if rd.Native {
+		return rd.Form
 	}
-	c, ok := or.OffscreenCard(agent.NewScreen(lines))
-	if !ok {
-		return nil
+	if af, ok := ad.(agent.AskForm); ok && pid != 0 {
+		if qs, ok := af.AskForm(pid); ok {
+			return qs
+		}
 	}
-	return &c
-}
-
-// ReadCard は画面が質問カードなら上限で切ったカードを返す。そうでなければ nil。
-func ReadCard(ad agent.Adapter, lines []string) *agent.Card {
-	c := RawCard(ad, lines)
-	if c == nil {
-		return nil
-	}
-	return limitCard(*c)
-}
-
-// RawCard は画面が質問カードなら切らないカードを返す（キー列の計算用）。そうでなければ nil。
-func RawCard(ad agent.Adapter, lines []string) *agent.Card {
-	screen := agent.NewScreen(lines)
-	if ad.Detect(screen).State != agent.StateAsking {
-		return nil
-	}
-	c, ok := ad.ParseCard(screen)
-	if !ok {
-		return nil
-	}
-	return &c
-}
-
-// limitCard はカードを上限（選択肢 20 個・question 1000 字・label 300 字）で切る。切ったら Truncated。
-func limitCard(c agent.Card) *agent.Card {
-	var t bool
-	c.Question, t = TruncateRunes(c.Question, cardQMax)
-	c.Truncated = c.Truncated || t
-	if c.Form != nil {
-		c.Form, t = limitForm(c.Form)
-		c.Truncated = c.Truncated || t
-	}
-	opts := c.Options
-	if len(opts) > cardOptMax {
-		opts, c.Truncated = opts[:cardOptMax], true
-	}
-	c.Options = make([]agent.Option, len(opts))
-	for i, o := range opts {
-		o.Label, t = TruncateRunes(o.Label, cardLabelMax)
-		c.Truncated = c.Truncated || t
-		c.Options[i] = o
-	}
-	return &c
+	return nil
 }

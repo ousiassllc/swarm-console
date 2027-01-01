@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
 // pickAttempts はカーソル合わせの最大試行回数（最初の 1 回＋再試行 2 回。FR-ASK）。
@@ -41,7 +42,7 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if err != nil {
 		return pane.PickResult{}, err
 	}
-	ad = pane.BindForm(ad, pane.ReadForm(ad, pane.Reading{}, p.AgentPID))
+	ad = cardview.BindForm(ad, pane.ReadForm(ad, pane.Reading{}, p.AgentPID))
 	card, rd, identified, err := o.openCard(ctx, p.ID, ad)
 	if err != nil {
 		return pane.PickResult{}, err
@@ -230,7 +231,7 @@ func (o *Operator) reachCursor(ctx context.Context, id string, ad agent.Adapter,
 			return nil
 		}
 		// 選択肢が画面の外へ出たら、今のカーソルが分からないまま同じキーを重ねない。
-		if pane.OffscreenCard(ad, unread) != nil {
+		if cardview.OffscreenCard(ad, unread) != nil {
 			return offscreenError("target", target)
 		}
 	}

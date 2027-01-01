@@ -40,6 +40,18 @@ func eventOf(e *Entry, ref pane.Ref, at time.Time) Event {
 	}
 }
 
+const (
+	// IdleConfirm は、入力待ち（idle）を 2 回続けて見るときの間（Issue #180 仕様 2。15 秒あけて 2 回）。
+	// idle を見始めたスナップショットから数え、ちょうど 15 秒で満たす。その間に idle 以外を見たら数え直す。
+	IdleConfirm = 15 * time.Second
+
+	// DefaultHoldLimit は webhook が置いた pane.idle_report を決めるのを待つ上限の既定（[ops] autoclose_hold_limit。Options.HoldLimit が 0 のとき）。過ぎたら閉じずに外し、wait_timeout で出す。
+	DefaultHoldLimit = 5 * time.Minute
+
+	// ErrorBackoff は自動クローズ・順番待ちの自動消化が、失敗したあと次の観測まで待つ間（失敗が続いて tmux を叩き続けないため）。
+	ErrorBackoff = 5 * time.Second
+)
+
 // 自動クローズが閉じた・閉じなかった理由（Report.CloseReason。pane.idle_report の close_reason。固定の語）。
 const (
 	CloseDone          = "done"                  // 状態: 完了・入力待ちを 2 回・ジョブ無しで、控えを取って閉じた（closed: true はこれだけ）

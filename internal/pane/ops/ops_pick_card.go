@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
 // readCardFresh は画面を取り直して質問カードを読む。カードが無ければ not_asking、選択肢が画面の外にあれば cursor_mismatch（reason: offscreen）。
@@ -15,9 +16,9 @@ func (o *Operator) readCardFresh(ctx context.Context, id string, ad agent.Adapte
 	if err != nil {
 		return nil, pane.Reading{}, err
 	}
-	c := pane.RawCard(ad, rd.Lines)
+	c := cardview.RawCard(ad, rd.Lines)
 	if c == nil {
-		if pane.OffscreenCard(ad, rd.Lines) != nil {
+		if cardview.OffscreenCard(ad, rd.Lines) != nil {
 			return nil, pane.Reading{}, offscreenError()
 		}
 		return nil, pane.Reading{}, apperr.New(apperr.NotAsking)
@@ -40,10 +41,10 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (c
 	if err != nil {
 		return nil, rd, false, err
 	}
-	card = pane.RawCard(ad, rd.Lines)
+	card = cardview.RawCard(ad, rd.Lines)
 	identified = card != nil
 	if card == nil {
-		off := pane.OffscreenCard(ad, rd.Lines)
+		off := cardview.OffscreenCard(ad, rd.Lines)
 		if off == nil {
 			return nil, rd, false, apperr.New(apperr.NotAsking)
 		}
@@ -63,7 +64,7 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter) (c
 		if readErr != nil {
 			return true
 		}
-		card = pane.RawCard(ad, rd.Lines)
+		card = cardview.RawCard(ad, rd.Lines)
 		return card != nil && card.Cursor > 0
 	}); err != nil {
 		return nil, rd, false, err

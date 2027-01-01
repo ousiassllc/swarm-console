@@ -1,5 +1,5 @@
 // Package taskskilltests は dispatch_task の skill=impl・resolve-conflicts（Issue #254）を MCP ハンドラ経由で確かめる。
-// env の組み方は internal/tools/taskexttests と同じ（Fake の Ops が受理すると、そのペインを working にする）。
+// env の組み方は internal/tools/toolstest/taskenv と同じ（Fake の Ops が受理すると、そのペインを working にする）。
 package taskskilltests_test
 
 import (

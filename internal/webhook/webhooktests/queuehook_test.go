@@ -17,6 +17,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/webhook/queuehook"
+	"github.com/ousiassllc/swarm-console/internal/webhook/webhooktests/hookrig"
 )
 
 // Issue #177（FR-STATE-14・15）: 順番待ちの queue.started・queue.failed は、pane.idle_report と同じ送り先・署名・トークン・台帳で届く。
@@ -31,38 +32,38 @@ func queueEvent(id string) queue.Event {
 	}
 }
 
-func waitHits(t *testing.T, r *receiver, n int) []hit {
+func waitHits(t *testing.T, r *hookrig.Receiver, n int) []hookrig.Hit {
 	t.Helper()
-	testutil.Eventually(t, "webhook が届く", func() bool { return len(r.received()) >= n })
-	return r.received()
+	testutil.Eventually(t, "webhook が届く", func() bool { return len(r.Received()) >= n })
+	return r.Received()
 }
 
 // 本文は決まった項目だけ（queue_id・pane・repo・skill・issues か pr・title・理由コード・時刻）。署名・Authorization は pane.idle_report と同じ。
 // comment の全文などは、そもそもイベント（queue.Event）に持たせないので、本文にも台帳にも載らない。
 func TestQueueEventsAreSentWithFixedFields(t *testing.T) {
-	r := newReceiver(t, "KEY-QH-0000", "TOK-QH-0000")
-	g := newRig(t, r.target(3))
-	sink := queuehook.New(g.n, nil)
+	r := hookrig.NewReceiver(t, "KEY-QH-0000", "TOK-QH-0000")
+	g := hookrig.NewRig(t, r.Target(3))
+	sink := queuehook.New(g.N, nil)
 	started := queueEvent(queueID("a"))
 	sink.Started(started)
 	failed := queueEvent(queueID("b"))
 	failed.Reason, failed.Issues, failed.PR = queue.ReasonNotAccepted, nil, 175
 	sink.Failed(failed)
 	hits := waitHits(t, r, 2)
-	g.drain()
+	g.Drain()
 
 	byEvent := map[string]map[string]any{}
 	for _, h := range hits {
 		var m map[string]any
-		if err := json.Unmarshal(h.body, &m); err != nil {
+		if err := json.Unmarshal(h.Body, &m); err != nil {
 			t.Fatal(err)
 		}
 		byEvent[m["event"].(string)] = m
-		if h.header.Get("X-Swarm-Console-Event-Id") != m["event_id"] || h.header.Get("Authorization") != "Bearer "+r.token || h.header.Get("X-Swarm-Console-Signature") == "" {
-			t.Errorf("ヘッダー = %v", h.header)
+		if h.Header.Get("X-Swarm-Console-Event-Id") != m["event_id"] || h.Header.Get("Authorization") != "Bearer "+r.Token || h.Header.Get("X-Swarm-Console-Signature") == "" {
+			t.Errorf("ヘッダー = %v", h.Header)
 		}
-		for _, secret := range r.secrets() {
-			if strings.Contains(string(h.body), secret) || strings.Contains(g.ledger(), secret) || strings.Contains(g.logText(), secret) {
+		for _, secret := range r.Secrets() {
+			if strings.Contains(string(h.Body), secret) || strings.Contains(g.Ledger(), secret) || strings.Contains(g.LogText(), secret) {
 				t.Errorf("秘密の値 %q が本文・台帳・ログに出ています", secret)
 			}
 		}
@@ -100,12 +101,12 @@ func TestQueueEventsAreSentWithFixedFields(t *testing.T) {
 // 送信が失敗して再送の待ちの間に止まっても、再起動のあとの再送は同じ本文・同じ event_id・同じ署名で届く。
 // 同じイベントをもう一度出しても、項目は増えない（本文を作り直さない）。
 func TestQueueEventRetryAndRestartKeepSameBytes(t *testing.T) {
-	r := newReceiver(t, "KEY-QR-0000", "TOK-QR-0000")
-	r.setStatus(http.StatusServiceUnavailable)
-	cfg := r.target(5)
-	g := bareRig(t)
+	r := hookrig.NewReceiver(t, "KEY-QR-0000", "TOK-QR-0000")
+	r.SetStatus(http.StatusServiceUnavailable)
+	cfg := r.Target(5)
+	g := hookrig.BareRig(t)
 	sleeping := make(chan struct{}, 1)
-	g.sleep = func(ctx context.Context, _ time.Duration) error { // 1 回目の失敗のあとの再送の待ち。終了するまで待つ
+	g.Sleep = func(ctx context.Context, _ time.Duration) error { // 1 回目の失敗のあとの再送の待ち。終了するまで待つ
 		select {
 		case sleeping <- struct{}{}:
 		default:
@@ -113,60 +114,60 @@ func TestQueueEventRetryAndRestartKeepSameBytes(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	g.build(cfg)
-	sink := queuehook.New(g.n, nil)
+	g.Build(cfg)
+	sink := queuehook.New(g.N, nil)
 	ev := queueEvent(queueID("c"))
 	ev.Reason = queue.ReasonInterrupted
 	sink.Failed(ev)
 	testutil.Recv(t, sleeping, "再送の待ち")
 	sink.Failed(ev) // 同じ件はまだ outbox にあるので、作り直さない
-	g.cancel()
-	g.wait()
-	if got := len(r.received()); got != 1 {
+	g.Cancel()
+	g.Wait()
+	if got := len(r.Received()); got != 1 {
 		t.Fatalf("POST = %d 回, want 1", got)
 	}
-	if n := strings.Count(g.ledger(), `"event_id":"evt_`); n < 1 || strings.Count(g.ledger(), `"attempts":1`) != 1 {
-		t.Fatalf("台帳に件が 1 つ残るはず:\n%s", g.ledger())
+	if n := strings.Count(g.Ledger(), `"event_id":"evt_`); n < 1 || strings.Count(g.Ledger(), `"attempts":1`) != 1 {
+		t.Fatalf("台帳に件が 1 つ残るはず:\n%s", g.Ledger())
 	}
 
-	r.setStatus(http.StatusOK)
-	g.sleep = nil
-	g.build(cfg) // 再起動
+	r.SetStatus(http.StatusOK)
+	g.Sleep = nil
+	g.Build(cfg) // 再起動
 	hits := waitHits(t, r, 2)
-	g.drain()
-	if len(hits) != 2 || !bytes.Equal(hits[0].body, hits[1].body) {
-		t.Fatalf("本文が変わっています: %d 回\n%s", len(hits), g.ledger())
+	g.Drain()
+	if len(hits) != 2 || !bytes.Equal(hits[0].Body, hits[1].Body) {
+		t.Fatalf("本文が変わっています: %d 回\n%s", len(hits), g.Ledger())
 	}
 	for _, key := range []string{"X-Swarm-Console-Event-Id", "X-Swarm-Console-Signature"} {
-		if hits[0].header.Get(key) == "" || hits[0].header.Get(key) != hits[1].header.Get(key) {
+		if hits[0].Header.Get(key) == "" || hits[0].Header.Get(key) != hits[1].Header.Get(key) {
 			t.Errorf("%s が変わっています", key)
 		}
 	}
-	if !strings.Contains(g.ledger(), `"outbox":{}`) {
-		t.Errorf("送り終えたのに outbox に残っています:\n%s", g.ledger())
+	if !strings.Contains(g.Ledger(), `"outbox":{}`) {
+		t.Errorf("送り終えたのに outbox に残っています:\n%s", g.Ledger())
 	}
 }
 
 // 送り先の無いセッションの依頼のイベントは、何も作らず、何も送らない（pane.idle_report と同じ。台帳にも入れない）。
 func TestQueueEventWithoutDestinationIsNotQueued(t *testing.T) {
-	a := newReceiver(t, "KEY-QN-0000", "TOK-QN-0000")
-	cfg := config.Webhook{MaxAttempts: 3, RetryInterval: time.Minute, Timeout: 5 * time.Second, Sessions: map[string]config.Webhook{"0": a.target(3), "1": {}}}
-	g := newRig(t, cfg)
-	sink := queuehook.New(g.n, nil)
+	a := hookrig.NewReceiver(t, "KEY-QN-0000", "TOK-QN-0000")
+	cfg := config.Webhook{MaxAttempts: 3, RetryInterval: time.Minute, Timeout: 5 * time.Second, Sessions: map[string]config.Webhook{"0": a.Target(3), "1": {}}}
+	g := hookrig.NewRig(t, cfg)
+	sink := queuehook.New(g.N, nil)
 	for _, session := range []string{"1", "2"} { // 表はあるが url が空／表も [webhook] の url も無い
 		ev := queueEvent(queueID("d"))
 		ev.Session = session
 		sink.Started(ev)
 		sink.Failed(ev)
 	}
-	if strings.Contains(g.ledger(), "evt_") || len(a.received()) != 0 {
-		t.Fatalf("送り先の無いセッションの件が作られました:\n%s", g.ledger())
+	if strings.Contains(g.Ledger(), "evt_") || len(a.Received()) != 0 {
+		t.Fatalf("送り先の無いセッションの件が作られました:\n%s", g.Ledger())
 	}
 	sink.Started(queueEvent(queueID("d")))
 	if got := len(waitHits(t, a, 1)); got != 1 {
 		t.Errorf("送り先のあるセッション: POST = %d", got)
 	}
-	g.drain()
+	g.Drain()
 }
 
 // queueReport は自動クローズが閉じたあとの通知（queue.Report）。
@@ -187,19 +188,19 @@ func queueReport(id string) queue.Report {
 // Issue #180 仕様 4: 自動クローズの判定は pane.idle_report として 1 本だけ届く（queue.closed は無い）。
 // 本文は pane.idle_report の形に、閉じたか・理由・状態・queue_id・控えのパスを足したもの。最終報告の本文は載せない（要点の summary だけ）。
 func TestAutoCloseIdleReportCarriesDecision(t *testing.T) {
-	r := newReceiver(t, "KEY-QC-0000", "TOK-QC-0000")
-	g := newRig(t, r.target(3))
-	sink := queuehook.New(g.n, nil)
+	r := hookrig.NewReceiver(t, "KEY-QC-0000", "TOK-QC-0000")
+	g := hookrig.NewRig(t, r.Target(3))
+	sink := queuehook.New(g.N, nil)
 	rep := queueReport(queueID("e"))
 	sink.IdleReport(rep)
 	sink.IdleReport(rep) // 同じ件はまだ outbox にあるか、送り終えて二度と作られない
 	hits := waitHits(t, r, 1)
-	g.drain()
-	if got := len(r.received()); got != 1 {
+	g.Drain()
+	if got := len(r.Received()); got != 1 {
 		t.Fatalf("POST = %d, want 1", got)
 	}
 	var m map[string]any
-	if err := json.Unmarshal(hits[0].body, &m); err != nil {
+	if err := json.Unmarshal(hits[0].Body, &m); err != nil {
 		t.Fatal(err)
 	}
 	keys := make([]string, 0, len(m))
@@ -221,19 +222,19 @@ func TestAutoCloseIdleReportCarriesDecision(t *testing.T) {
 	if note, _ := m["note"].(map[string]any); note["repo"] != "o/r" {
 		t.Errorf("note = %v", m["note"])
 	}
-	if hits[0].header.Get("X-Swarm-Console-Event-Id") != m["event_id"] || hits[0].header.Get("Authorization") != "Bearer "+r.token || hits[0].header.Get("X-Swarm-Console-Signature") == "" {
-		t.Errorf("ヘッダー = %v", hits[0].header)
+	if hits[0].Header.Get("X-Swarm-Console-Event-Id") != m["event_id"] || hits[0].Header.Get("Authorization") != "Bearer "+r.Token || hits[0].Header.Get("X-Swarm-Console-Signature") == "" {
+		t.Errorf("ヘッダー = %v", hits[0].Header)
 	}
 }
 
 // 閉じなかったときも 1 本（closed: false と理由）。控えのパスは空の文字列（形を固定する）。再起動をまたぐ再送でも、本文は 1 バイトも変わらない。
 func TestAutoCloseIdleReportRetryKeepsSameBytes(t *testing.T) {
-	r := newReceiver(t, "KEY-QX-0000", "TOK-QX-0000")
-	r.setStatus(http.StatusServiceUnavailable)
-	cfg := r.target(5)
-	g := bareRig(t)
+	r := hookrig.NewReceiver(t, "KEY-QX-0000", "TOK-QX-0000")
+	r.SetStatus(http.StatusServiceUnavailable)
+	cfg := r.Target(5)
+	g := hookrig.BareRig(t)
 	sleeping := make(chan struct{}, 1)
-	g.sleep = func(ctx context.Context, _ time.Duration) error {
+	g.Sleep = func(ctx context.Context, _ time.Duration) error {
 		select {
 		case sleeping <- struct{}{}:
 		default:
@@ -241,25 +242,25 @@ func TestAutoCloseIdleReportRetryKeepsSameBytes(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	g.build(cfg)
-	sink := queuehook.New(g.n, nil)
+	g.Build(cfg)
+	sink := queuehook.New(g.N, nil)
 	rep := queueReport(queueID("f"))
 	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive, rep.NoteArchived = false, queue.CloseStatusPending, "", "", false
 	rep.Summary.Status = reportsummary.StatusPending
 	sink.IdleReport(rep)
 	testutil.Recv(t, sleeping, "再送の待ち")
-	g.cancel()
-	g.wait()
+	g.Cancel()
+	g.Wait()
 
-	r.setStatus(http.StatusOK)
-	g.sleep = nil
-	g.build(cfg) // 再起動
+	r.SetStatus(http.StatusOK)
+	g.Sleep = nil
+	g.Build(cfg) // 再起動
 	hits := waitHits(t, r, 2)
-	g.drain()
-	if !bytes.Equal(hits[0].body, hits[1].body) || !bytes.Contains(hits[0].body, []byte(`"closed":false,"close_reason":"status_pending","report_archive":"","note_archive":"","note_archived":false`)) {
-		t.Fatalf("本文が変わっています・形が違います:\n%s\n%s", hits[0].body, hits[1].body)
+	g.Drain()
+	if !bytes.Equal(hits[0].Body, hits[1].Body) || !bytes.Contains(hits[0].Body, []byte(`"closed":false,"close_reason":"status_pending","report_archive":"","note_archive":"","note_archived":false`)) {
+		t.Fatalf("本文が変わっています・形が違います:\n%s\n%s", hits[0].Body, hits[1].Body)
 	}
-	if hits[0].header.Get("X-Swarm-Console-Signature") != hits[1].header.Get("X-Swarm-Console-Signature") {
+	if hits[0].Header.Get("X-Swarm-Console-Signature") != hits[1].Header.Get("X-Swarm-Console-Signature") {
 		t.Error("署名が変わっています")
 	}
 }

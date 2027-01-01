@@ -20,7 +20,8 @@
 
 - [ER / データモデル（本書）](er.md)：ファイル一覧、§1 全体 ER 図、§2 notes.json
 - [ER：tokens.toml・実行時のペイン状態・順番待ち](er-runtime.md)：§3 tokens.toml、§4 実行時のペイン状態（メモリ）、§10 順番待ち（queue.json）、§11 通知先のマスター（swarm-console.db）
-- [ER：config.toml・profiles.toml ほか](er-config.md)：§5 config.toml、§6 profiles.toml、§7 最終報告ファイル、§8 自己更新のファイル、§9 webhook の台帳
+- [ER：config.toml ほか](er-config.md)：§5 config.toml、§7 最終報告ファイル、§8 自己更新のファイル、§9 webhook の台帳
+- [ER：profiles.toml](er-profiles.md)：§6 profiles.toml
 
 ## 1. 全体ER図
 
@@ -294,3 +295,5 @@ erDiagram
 | 1.45 | 2026-12-24 | §10 `queue.json`（er-runtime.md）の例：`model`・`thinking` を外した（省略した依頼には保存しない） | Issue #244 |
 | 1.46 | 2026-12-28 | §2.2：`dispatch_task` の `note` がメモのキーを書く。§10 `queue.json`（er-runtime.md）：`entries[]` に `note_given`・`server_start`、`active[]` に `noted` | Issue #253 |
 | 1.47 | 2026-12-28 | §10 `queue.json`（er-runtime.md）：`impl` の重複の鍵は `comment:<sha256 hex>`、`resolve-conflicts` は `pr` | Issue #254 |
+| 1.48 | 2027-01-01 | §11 通知先のマスター（er-runtime.md）：`token` の列（`Authorization` のトークン。書き込み専用）、`user_version` 3 | Issue #262 |
+| 1.49 | 2027-01-01 | 300 行の上限のため、§6 profiles.toml を er-config.md から er-profiles.md へ移動。内容の変更なし | Issue #257 |

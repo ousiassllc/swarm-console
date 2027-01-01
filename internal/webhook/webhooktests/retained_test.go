@@ -7,13 +7,14 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/webhook"
+	"github.com/ousiassllc/swarm-console/internal/webhook/webhooktests/hookrig"
 )
 
 // Issue #115（P-107）: 画面が変わらず、ログにも作業の行が 10 分以上出ない作業（長い CI 待ちなど）のあとで作業が続き、
 // 最終報告が書き直されたら、2 件目が（少し遅れて）1 回だけ飛ぶ。書き直しが無ければ送らない。
 
 // newRetainingScreen は本番の配線（Notifier と Registry が同じ Unaccepted を持つ）の frozenScreen。
-func newRetainingScreen(t *testing.T, r *receiver) *frozenScreen {
+func newRetainingScreen(t *testing.T, r *hookrig.Receiver) *frozenScreen {
 	t.Helper()
 	return newFrozenScreenWith(t, r, pane.NewUnaccepted(), true)
 }
@@ -22,7 +23,7 @@ func newRetainingScreen(t *testing.T, r *receiver) *frozenScreen {
 func working(s agent.State) bool { return s == agent.StateWorking || s == agent.StateStalled }
 
 // firstPost は起動画面のまま作業した omp が、最終報告を書いて 1 件目を送るところまで進める。
-func firstPost(t *testing.T, f *frozenScreen, r *receiver) {
+func firstPost(t *testing.T, f *frozenScreen, r *hookrig.Receiver) {
 	t.Helper()
 	f.see(time.Second)
 	f.un.Mark("%0", f.env.Clock.Now()) // dispatch が Enter の受理を確かめられなかった
@@ -37,9 +38,9 @@ func firstPost(t *testing.T, f *frozenScreen, r *receiver) {
 		t.Fatalf("作業の跡が途切れたのに %s", got)
 	}
 	f.see(5 * time.Second)
-	f.settle()
-	if n := len(r.received()); n != 1 {
-		t.Fatalf("1 件目: POST = %d 回, want 1\n%s", n, f.logText())
+	f.Settle()
+	if n := len(r.Received()); n != 1 {
+		t.Fatalf("1 件目: POST = %d 回, want 1\n%s", n, f.LogText())
 	}
 }
 
@@ -55,13 +56,13 @@ func longWait(t *testing.T, f *frozenScreen, d time.Duration) {
 
 // 受け入れ条件 1・4: 画面もログも 10 分より長く止まったまま待ち、作業が続いて最終報告が書き直されたら、2 件目が 1 回だけ飛ぶ。
 func TestFrozenScreenSilentOverTenMinutesThenRewritePostsSecondOnce(t *testing.T) {
-	r := newReceiver(t, "KEY-R-0001", "TOK-R-0001")
+	r := hookrig.NewReceiver(t, "KEY-R-0001", "TOK-R-0001")
 	f := newRetainingScreen(t, r)
 	firstPost(t, f, r)
 
 	longWait(t, f, 25*time.Minute) // 10 分の上限を越えて待つ（長い CI 待ち）。この間は何も送らない
-	if n := len(r.received()); n != 1 {
-		t.Fatalf("待っている間に送った: POST = %d 回\n%s", n, f.logText())
+	if n := len(r.Received()); n != 1 {
+		t.Fatalf("待っている間に送った: POST = %d 回\n%s", n, f.LogText())
 	}
 
 	// 作業が戻る。最終報告を書き直し、ログの作業の跡が途切れて idle になる。
@@ -84,27 +85,27 @@ func TestFrozenScreenSilentOverTenMinutesThenRewritePostsSecondOnce(t *testing.T
 	for range 5 {
 		f.see(5 * time.Second)
 	}
-	f.settle()
-	hits := r.received()
+	f.Settle()
+	hits := r.Received()
 	if len(hits) != 2 {
-		t.Fatalf("POST = %d 回, want 2\n%s", len(hits), f.logText())
+		t.Fatalf("POST = %d 回, want 2\n%s", len(hits), f.LogText())
 	}
-	a, b := payloadOf(t, hits[0]), payloadOf(t, hits[1])
+	a, b := hookrig.PayloadOf(t, hits[0]), hookrig.PayloadOf(t, hits[1])
 	if b.Event != webhook.EventPaneIdleReport || a.EventID == b.EventID {
 		t.Errorf("2 件目 = %+v（1 件目の event_id %s）", b, a.EventID)
 	}
 
 	// 2 件目のあとも同じ idle では重ねて送らず、また長く待ってもそのまま。
 	longWait(t, f, 15*time.Minute)
-	f.drain()
-	if n := len(r.received()); n != 2 {
-		t.Fatalf("2 件目のあとに重ねて送った: POST = %d 回, want 2\n%s", n, f.logText())
+	f.Drain()
+	if n := len(r.Received()); n != 2 {
+		t.Fatalf("2 件目のあとに重ねて送った: POST = %d 回, want 2\n%s", n, f.LogText())
 	}
 }
 
 // 受け入れ条件 2: 10 分より長く止まったあとに作業が戻っても、最終報告を書き直していなければ送らない。
 func TestFrozenScreenSilentOverTenMinutesWithoutRewritePostsNoSecond(t *testing.T) {
-	r := newReceiver(t, "KEY-R-0002", "TOK-R-0002")
+	r := hookrig.NewReceiver(t, "KEY-R-0002", "TOK-R-0002")
 	f := newRetainingScreen(t, r)
 	firstPost(t, f, r)
 
@@ -122,8 +123,8 @@ func TestFrozenScreenSilentOverTenMinutesWithoutRewritePostsNoSecond(t *testing.
 		}
 		f.see(3 * time.Minute)
 	}
-	f.drain()
-	if n := len(r.received()); n != 1 {
-		t.Fatalf("書き直していないのに送りました: POST = %d 回, want 1\n%s", n, f.logText())
+	f.Drain()
+	if n := len(r.Received()); n != 1 {
+		t.Fatalf("書き直していないのに送りました: POST = %d 回, want 1\n%s", n, f.LogText())
 	}
 }

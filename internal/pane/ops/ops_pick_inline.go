@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
 // checkInline は omp の html フォームのカード（card.Inline。Issue #242）が、キーを送ってよい状態か確かめる。text は「その他」に入力するか。ほかの形式は何も確かめない。
@@ -67,5 +68,5 @@ func questionOpen(form []agent.FormQuestion, i int, card agent.Card) bool {
 	if card.Inline != nil {
 		return card.Current == i+1
 	}
-	return pane.FormMatches(form, i, card.Question)
+	return cardview.FormMatches(form, i, card.Question)
 }
