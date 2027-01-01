@@ -111,6 +111,7 @@
 
 - 空きペインが無いときの `waiting` は、ペインが空いたら（スナップショットを作るたびの観測、または待ちの変化で）自動で流れる。同じセッション・同じエージェントの待ちは作った順で、1 つのペインに流れる依頼は 1 件だけ。サーバーの起動時にも 1 回流す。GitHub には問い合わせない（FR-DIS-16）。
 - `accepted: false` は、そのペインを閉じて 1 回だけ再送する。再送の回数（`resends`）は `queue.json` に保存し、再起動で戻らない。再送も失敗したら `failed` にしてペインを空きに戻し、次の待ちを流す。同じ依頼を並べ直さない。閉じようとしたらペインがもう作業中（`working`・`asking`・`stalled`）なら、重ねて送らず受理として扱う（FR-DIS-17）。
+- 受理を確かめきれないとき（`accepted: null`）は失敗と扱わず、再送も `failed` もせず作業中にする。ただし受理待ちの終わりに `idle` で会話の記録にも無ければ（送れていない根拠）、`accepted: false` と同じく閉じて再送し、駄目なら `failed`（`not_accepted`。指示は入力欄から捨てる）。詳しくは [`dispatch_task`](endpoints-report.md#57-dispatch_task-と順番待ちissue-177)（Issue #258）。
 - 再起動のとき `starting` だった依頼：送り始めていなければ `waiting` に戻し、送り始めていてペインが作業中なら受理済み、それ以外（`idle`・`shell`・`unknown`・ペインなし）は送ったか確かめられないので再送せず `failed`（`reason: interrupted`）にする（FR-DIS-18）。
 
 #### イベント（`queue.started`・`queue.failed`）

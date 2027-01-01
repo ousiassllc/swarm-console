@@ -252,3 +252,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.66 | 2027-01-01 | endpoints-pane.md `panes_status`：`tmux_unavailable` を返すのは、`list-panes` の一時的な失敗を 3 回まで呼び直しても読めないときだけ（サーバーが居ないなどは変えない） | Issue #260 |
 | 1.67 | 2027-01-01 | endpoints-autoclose.md §5.9：次の依頼・手の `dispatch` で外れる置いた `pane.idle_report` は、指示文を送る前に出す（本文の形は変えない） | Issue #261 |
 | 1.68 | 2027-01-01 | endpoints-ask.md：画面に収まらない html フォームも `ask_card` が質問文と全選択肢を返し、`ask_pick` が番号・文章・複数選択で答える。`Submit` の段からの回答、途中で断ったときの印の戻し（`details.restored`・`left`）、`cursor_mismatch` の `at_submit` を追加 | Issue #257 |
+| 1.69 | 2027-01-01 | `send_text`・`dispatch`・`dispatch_task`：受理を確かめきれないときは `accepted: null`（失敗ではない。順番待ちは再送も `failed` もしない。ただし `idle` で会話の記録にも無いものは再送し、駄目なら `failed(not_accepted)`）。受理は会話の記録でも確かめ、高負荷では待ちを `start_timeout` まで延ばし、貼り付けの改行は LF で送る。`pane_close`：入力欄に残った文字を送らずに捨て、エラーに `details.note_archived` を付ける（decisions.md P-153・P-154） | Issue #258・#259 |

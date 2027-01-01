@@ -145,7 +145,7 @@ func TestSendTextLargePasteMenuStaysOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.OK || res.Accepted {
+	if res.OK || res.Accepted || res.Unknown { // Enter を送っていないので、不明ではなく失敗
 		t.Fatalf("メニューが閉じないのに成功にした: %+v", res)
 	}
 	if n := f.env.Tmux.CountKeys("Enter"); n != 0 {

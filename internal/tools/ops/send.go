@@ -23,10 +23,11 @@ type sendTextArgs struct {
 
 // sendTextJSON のキー順は ok・state・accepted・chars（既存）のあとに sent・reaction・reaction_basis。
 // sent は task で組み立てたときだけ、reaction・reaction_basis は working・stalled のペインへ送ったときだけ付く（Issue #120）。
+// accepted は、Enter を送ったが受理を確かめきれなかったとき null（不明。失敗ではない。Issue #258）。
 type sendTextJSON struct {
 	OK            bool   `json:"ok"`
 	State         string `json:"state"`
-	Accepted      bool   `json:"accepted"`
+	Accepted      *bool  `json:"accepted"`
 	Chars         int    `json:"chars"`
 	Sent          string `json:"sent,omitempty"`
 	Reaction      string `json:"reaction,omitempty"`
@@ -111,9 +112,17 @@ func (e *env) sendText(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	if err != nil {
 		return toolkit.Result{}, apperr.As(err)
 	}
-	out.OK, out.State, out.Accepted, out.Chars = res.OK, string(res.State), res.Accepted, res.Chars
+	out.OK, out.State, out.Accepted, out.Chars = res.OK, string(res.State), acceptedValue(res.Accepted, res.Unknown), res.Chars
 	out.Reaction, out.ReactionBasis = string(res.Reaction), res.ReactionBasis
 	return toolkit.MarshalResult(out)
+}
+
+// acceptedValue は応答の accepted。受理を確かめきれなかったとき（unknown）は nil（JSON の null）。
+func acceptedValue(accepted, unknown bool) *bool {
+	if unknown {
+		return nil
+	}
+	return &accepted
 }
 
 // checkFollowUpArgs は task で組み立てるときの引数（task・profile・extra_rules）を、ペインを読む前に検証し、組み立ての入力を返す。

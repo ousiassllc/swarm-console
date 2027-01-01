@@ -69,7 +69,7 @@ func TestCloseWaitsForLateExit(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 	wantOps := []string{
-		`literal %0 "/exit"`, "keys %0 Enter",
+		"keys %0 C-c", `literal %0 "/exit"`, "keys %0 Enter",
 		"keys %0 C-c C-u",
 		`literal %0 "cd ~"`, "keys %0 Enter",
 		`literal %0 "clear"`, "keys %0 Enter",
@@ -103,7 +103,7 @@ func TestCloseExitTimeoutKeepsNote(t *testing.T) {
 	if len(*typed) != 0 {
 		t.Fatalf("終了前のエージェントに入力された: %v", *typed)
 	}
-	if want := []string{`literal %0 "/exit"`, "keys %0 Enter"}; !equalStrings(opStrings(f), want) {
+	if want := []string{"keys %0 C-c", `literal %0 "/exit"`, "keys %0 Enter"}; !equalStrings(opStrings(f), want) {
 		t.Fatalf("ops = %v", opStrings(f))
 	}
 	if len(f.env.Notes.Archives()) != 0 {
@@ -134,7 +134,7 @@ func TestCloseCancelWhileWaitingForExitSendsNothingMore(t *testing.T) {
 	if res.OK || res.NoteArchived || len(*typed) != 0 {
 		t.Fatalf("res = %+v typed = %v", res, *typed)
 	}
-	if want := []string{`literal %0 "/exit"`, "keys %0 Enter"}; !equalStrings(opStrings(f), want) {
+	if want := []string{"keys %0 C-c", `literal %0 "/exit"`, "keys %0 Enter"}; !equalStrings(opStrings(f), want) {
 		t.Fatalf("ops = %v", opStrings(f))
 	}
 	if len(f.env.Notes.Archives()) != 0 {

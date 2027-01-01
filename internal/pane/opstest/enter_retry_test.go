@@ -82,8 +82,8 @@ func TestDispatchNeverAcceptedStaysNotOKWithBoundedResends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.OK || res.Accepted || !res.Sent {
-		t.Fatalf("受理されないのに成功にした、または sent を落とした: %+v", res)
+	if res.OK || res.Accepted || !res.Sent || !res.Unknown {
+		t.Fatalf("確かめきれないのに成功か失敗にした、または sent を落とした: %+v", res)
 	}
 	if res.State != agent.StateIdle {
 		t.Fatalf("state = %q", res.State)

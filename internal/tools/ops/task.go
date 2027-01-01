@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -20,16 +21,18 @@ import (
 // taskJSON は dispatch_task の応答。順番待ちに入れたときは queue_id・state: waiting・position だけ。
 // 空きペインへ流したときは、dispatch と同じ項目（state はペインの状態）に queue_id と pane を足す。
 // 受理されなかった・送れなかったときは state: failed（queue_id は failed として残る）。
+// Enter を送ったが受理を確かめきれなかったときは accepted: null（state はペインの状態。依頼は受理と同じく扱い、再送も failed にもしない。Issue #258）。
+// ただし待ちの終わりに idle で会話の記録にも無ければ、受理されなかったものとして扱う（閉じて再送し、駄目なら failed）。
 type taskJSON struct {
-	OK        bool   `json:"ok"`
-	QueueID   string `json:"queue_id"`
-	State     string `json:"state"`
-	Position  int    `json:"position,omitempty"`
-	Pane      string `json:"pane,omitempty"`
-	Accepted  *bool  `json:"accepted,omitempty"`
-	Started   *bool  `json:"started,omitempty"`
-	Sent      string `json:"sent,omitempty"`
-	NoteSaved *bool  `json:"note_saved,omitempty"`
+	OK        bool            `json:"ok"`
+	QueueID   string          `json:"queue_id"`
+	State     string          `json:"state"`
+	Position  int             `json:"position,omitempty"`
+	Pane      string          `json:"pane,omitempty"`
+	Accepted  json.RawMessage `json:"accepted,omitempty"` // true・false・null（確かめきれない）
+	Started   *bool           `json:"started,omitempty"`
+	Sent      string          `json:"sent,omitempty"`
+	NoteSaved *bool           `json:"note_saved,omitempty"`
 	// 以下は shell から model・thinking を指定して起動したときだけ出す（dispatch と同じ）。
 	Model        string `json:"model,omitempty"`
 	Thinking     string `json:"thinking,omitempty"`
@@ -101,7 +104,7 @@ func (e *env) dispatchTask(ctx context.Context, c auth.Client, raw json.RawMessa
 	accepted, err := e.Queue.Run(ctx, *sub.Claim, func(ctx context.Context, cl queue.Claim) (bool, error) {
 		var err error
 		sent, err = e.sendTask(ctx, cl)
-		return sent.res.Accepted, err
+		return sent.proceeds(), err
 	}, queue.ClosePane(e.Ops))
 	if err != nil {
 		return toolkit.Result{}, withQueueID(err, sub.Entry.ID)
@@ -139,7 +142,7 @@ func TaskSender(e *toolkit.Env) queue.SendFunc {
 	h := &env{e}
 	return func(ctx context.Context, cl queue.Claim) (bool, error) {
 		sent, err := h.sendTask(ctx, cl)
-		return sent.res.Accepted, err
+		return sent.proceeds(), err
 	}
 }
 
@@ -163,7 +166,10 @@ func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
 		return out, err
 	}
 	out.text = text
-	args := pane.DispatchArgs{Agent: en.Agent, Text: text, Cwd: en.Cwd, Title: en.Title}
+	args := pane.DispatchArgs{
+		Agent: en.Agent, Text: text, Cwd: en.Cwd, Title: en.Title,
+		DiscardUndelivered: en.Resends >= queue.MaxResends, // 再送の回。送れなければ入力欄に残さない
+	}
 	if cl.PaneState == agent.StateShell {
 		args.Start = agent.StartOptions{Model: en.Model, Thinking: en.Thinking}
 		if en.PluginDir != "" { // 順番待ちのあいだに差し替わっていないこと（受付のときと同じ検証）を、起動の直前にもう一度確かめ、解決し直した実パスで起動する
@@ -180,18 +186,32 @@ func (e *env) sendTask(ctx context.Context, cl queue.Claim) (sentTask, error) {
 		out.noteSaved = e.saveNote(ctx, cl.Ref.ID, tasknote.WithStart(en.Note, args.Start))
 		e.setNotify(ctx, cl.Ref.ID, en.NotifyID)
 	}
-	if out.res.Accepted {
+	if out.unconfirmed() {
+		e.Logger.Warn("受理を確かめきれませんでした。受理として扱います（再送しません）", "queue_id", en.ID, "pane", cl.Ref.Pos)
+	}
+	if out.proceeds() {
 		e.markAccepted(ctx, cl.Ref.ID, notes.AcceptedViaTask)
 	}
 	return out, nil
 }
+
+// unconfirmed は受理を確かめきれず、送れていない根拠も無いか。
+func (s *sentTask) unconfirmed() bool { return s.res.Unknown && !s.res.NotDelivered }
+
+// proceeds は順番待ちが依頼を作業中として扱うか。受理を確かめきれない依頼は、実際は作業中のことがあるので、
+// ペインを閉じて再送せず、failed にもしない。送れていない根拠がある依頼は、受理されなかったものとして再送する（Issue #258）。
+func (s *sentTask) proceeds() bool { return s.res.Accepted || s.unconfirmed() }
 
 func (s *sentTask) json(id, pos string, accepted bool) taskJSON {
 	state := string(s.res.State)
 	if !accepted {
 		state = string(queue.StateFailed)
 	}
-	out := taskJSON{OK: s.res.OK, QueueID: id, State: state, Pane: pos, Accepted: &accepted, Started: &s.res.Started}
+	value := json.RawMessage("null")
+	if !s.unconfirmed() {
+		value = strconv.AppendBool(nil, accepted)
+	}
+	out := taskJSON{OK: s.res.OK, QueueID: id, State: state, Pane: pos, Accepted: value, Started: &s.res.Started}
 	if s.res.Sent {
 		out.Sent, out.NoteSaved = s.text, &s.noteSaved
 	}
