@@ -174,7 +174,7 @@
 | `working`・`asking`・`stalled`・`unknown` | `invalid_state`（何も送らない）。`model`・`thinking` の有無で緩めない |
 | `dispatch_task` が予約中（`starting`）、または受理して作業中のペイン | `invalid_state`（`details.state` は `starting`・`working`。何も送らない）。`dispatch_task` と同じサーバーのロックで判定する（§5.7） |
 
-送る前に、そのペインの古い最終報告ファイルを `archive/` へ移す。送ったあと（omp の貼り付け確認メニューが開いていれば閉じてから Enter を送る。閉じなければ `sent: true`・`ok: false`・`accepted: false`。`send_text` と同じ。Enter から 2 秒たっても画面が `idle` のままなら、期限の中で 2 秒おきに Enter を送り直す。Issue #101。この期限は、`dispatch` が omp を起動した直後（`started: true`）に限り `start_timeout`（既定 30 秒）まで延びる。Issue #103。送り直しは回数と経過時間をログに残す）、受理を確認し、`note` があれば保存して `note_saved` に入れる。**Issue #180 の追加（P-132）**：（1）呼べるクライアントは `config.toml` の `[ops] manual_dispatch_clients` で限れる。ないクライアントは、引数の検証より前に `manual_dispatch_forbidden`（`details.use: "dispatch_task"`。何も送らず、メモも書かない。[§3.2](endpoints.md#32-エラーコード)。キーが無い既定は全員に許す）。（2）自動クローズの引数 `autoclose` は無い。渡すと（`true`・`false` のどちらでも）`invalid_args`（`details.field: "autoclose"`）で、何も送らない。手で流したペインは自動クローズの対象にならず、そのペインの前の `dispatch_task` の対象は外れる（[§5.8](endpoints-autoclose.md#58-自動クローズissue-177180)）。（3）受理されたら（`accepted: true`）メモに `accepted_via: "manual"` を書く（`note`・`model`・`thinking` が無くてもメモができる。`note_set` では書けない。保存に失敗しても WARN ログだけ）。
+送る前に、そのペインの古い最終報告ファイルを `archive/` へ移す。送ったあと（omp の貼り付け確認メニューが開いていれば閉じてから Enter を送る。閉じなければ `sent: true`・`ok: false`・`accepted: false`。`send_text` と同じ。Enter から 2 秒たっても画面が `idle` のままなら、期限の中で 2 秒おきに Enter を送り直す。Issue #101。この期限は、`dispatch` が omp を起動した直後（`started: true`）に限り `start_timeout`（既定 30 秒）まで延びる。Issue #103。送り直しは回数と経過時間をログに残す）、受理を確認し、`note` があれば保存して `note_saved` に入れる。**Issue #180 の追加（P-132）**：（1）呼べるクライアントは `config.toml` の `[ops] manual_dispatch_clients` で限れる。ないクライアントは、引数の検証より前に `manual_dispatch_forbidden`（`details.use: "dispatch_task"`。何も送らず、メモも書かない。[§3.2](endpoints.md#32-エラーコード)。キーが無い既定は全員に許す）。（2）自動クローズの引数 `autoclose` は無い。渡すと（`true`・`false` のどちらでも）`invalid_args`（`details.field: "autoclose"`）で、何も送らない。手で流したペインは自動クローズの対象にならず、そのペインの前の `dispatch_task` の対象は外れる（[§5.8](endpoints-autoclose.md#58-自動クローズissue-177180)）。（3）受理されたら（`accepted: true`）メモに `accepted_via: "manual"` を書く（`note`・`model`・`thinking` が無くてもメモができる。`note_set` では書けない。保存に失敗しても WARN ログだけ）。 受理の確かめ方・上限・`accepted: null`（Enter は送ったが確かめきれない。失敗ではない）は [`send_text`](endpoints-send.md) と同じ（Issue #258）。
 
 ### 5.7 `dispatch_task` と順番待ち（Issue #177）
 
@@ -237,6 +237,8 @@
 ```
 
 受理されなかった（`accepted: false`）ときは、そのペインを `pane_close` と同じ経路で閉じ、`shell` から 1 回だけ再送する（応答は再送の結果。受理されれば上の形）。再送も受理されなかった・閉じられなかったときは `ok: false`・`state: "failed"`、送れなかった（`tmux_error` など）ときはそのエラー（`details.queue_id` つき）。いずれも予約を解除し、依頼は `failed`（`queue_get` の `reason` は `not_accepted`・`close_failed`・`interrupted` かエラーコード）になる。
+
+受理を確かめきれなかった（`accepted: null`。Enter は送った）ときは、失敗と扱わない。ペインを閉じず・再送せず・`failed` にせず、受理と同じく作業中の依頼として持つ（`state` はペインの状態。実際は受理されず入力欄に残っていることがあるので、`pane_tail` で確かめる。Issue #258）。
 
 | 拒否 | エラー |
 |------|--------|
