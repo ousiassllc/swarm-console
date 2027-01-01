@@ -16,7 +16,7 @@ func narrow(q inlineQuestion, form []agent.FormQuestion, hits []hit) []hit {
 	keep := func(ok func(idx int) bool) {
 		hits = slices.DeleteFunc(hits, func(h hit) bool { return !ok(h.idx) })
 	}
-	if open := openByHead(q.head, q.headCut, form, hits); len(open) > 0 {
+	if open := openByHead(q.head, q.card.Inline.HeadCut, form, hits); len(open) > 0 {
 		keep(func(i int) bool { return slices.Contains(open, i) })
 	}
 	if next := foldedAs(q.next, q.nextCut, form); len(next) > 0 {

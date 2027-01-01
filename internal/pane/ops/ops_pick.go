@@ -43,7 +43,7 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if err != nil {
 		return pane.PickResult{}, err
 	}
-	if !identified { // 呼ぶ側はどの質問に答えるか分からない。表示は戻したので、ask_card を読み直せる。
+	if !identified || cardview.Undetermined(*card, form) { // 呼ぶ側はどの質問に答えるか分からない。表示は戻したので、ask_card を読み直せる。
 		return pane.PickResult{}, askcard.OffscreenError()
 	}
 	if rd.Native {

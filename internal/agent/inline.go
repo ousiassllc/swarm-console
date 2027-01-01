@@ -13,6 +13,8 @@ type InlineCard struct {
 	// CustomFilled は「その他」の行に文字が入っていること。CustomChosen はそれが答えになっていること。
 	CustomFilled bool
 	CustomChosen bool
+	// HeadCut は開いている質問の上がスクロールで隠れていて、質問文が途中から映っているかもしれないこと。
+	HeadCut bool
 	// Fields は Submit までの欄の数（枠の見出しの `N of M answered` の M。見出しに無ければ 1）。
 	Fields int
 	// Partial は開いている質問の選択肢の一部がスクロールで隠れていること（Selected は映っている分だけ）。

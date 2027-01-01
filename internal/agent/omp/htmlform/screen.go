@@ -155,8 +155,6 @@ type inlineQuestion struct {
 	card agent.Card
 	// head は選択肢の並びより上の行をつないだもの（質問文の突き合わせ用）。
 	head string
-	// headCut は head の上がスクロールで隠れているかもしれないこと（質問文の途中から映っているかもしれない）。
-	headCut bool
 	// above は選択肢の並びのすぐ上に続く字下げの行（1 行目が画面の外にある、前の選択肢の続き）。
 	above string
 	// prev は選択肢の並びより上の最後の、next は下の最初の閉じた質問の行。nextCut は next の続きが画面の下に隠れているかもしれないこと。
@@ -188,13 +186,13 @@ func parseInline(title string, rows []string, scrolled bool) (inlineQuestion, bo
 		}
 		labels[len(labels)-1] = JoinWrapped(labels[len(labels)-1], strings.TrimSpace(r))
 	}
-	info := &agent.InlineCard{Multi: glyphs[0] == "☑" || glyphs[0] == "☐", Fields: fields(title), Scrolled: scrolled, Folded: foldedQuestions(rows, span)}
+	info := &agent.InlineCard{Multi: glyphs[0] == "☑" || glyphs[0] == "☐", Fields: fields(title), Scrolled: scrolled, Folded: foldedQuestions(rows, span),
+		HeadCut: scrolled && lastFolded(rows, span.start) == 0}
 	q := inlineQuestion{
 		card:       agent.Card{Question: paragraphAbove(rows, span.start), Inline: info},
 		head:       strings.Join(rows[lastFolded(rows, span.start):span.start], " "),
 		above:      continuationAbove(rows, span.start),
 		clippedTop: scrolled && (span.start == 0 || isContinuation(rows[span.start-1])),
-		headCut:    scrolled && lastFolded(rows, span.start) == 0,
 	}
 	if before := foldedQuestions(rows[:span.start], inlineSpan{}); len(before) > 0 {
 		q.prev = before[len(before)-1].Text

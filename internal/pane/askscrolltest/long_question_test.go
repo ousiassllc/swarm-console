@@ -181,3 +181,29 @@ func TestShortQuestionIsNotTakenForTailOfLongOne(t *testing.T) {
 		}
 	}
 }
+
+// 開いている質問が決まらないとき、映っている終わりの文を短い質問として返さず、ask_pick は何も送らずに断る。
+func TestUndeterminedQuestionIsBlockedAndNotAnswered(t *testing.T) {
+	long := strings.Repeat("rearranges the placeholder blocks so that every panel stays readable ", 11) + strings.Repeat("x", 68) + " Proceed?"
+	form := askForm(t, fieldset("Proceed?", "radio", "*Yes", "No"), fieldset(long, "radio", "*Yes", "No"), fieldset("Last", "radio", "*Yes", "No"))
+	f, ref, s := simFixture(t, 5, form)
+	s.enter(1)
+	s.row, s.other[1] = 2, strings.Repeat("dummy words ", 9)
+	s.draw()
+	card, err := f.reg.Card(context.Background(), ref)
+	if err != nil || card == nil || card.Question != "" || len(card.Options) != 0 || card.Current != 0 || !card.Inline.Offscreen {
+		t.Fatalf("card = %+v err = %v", card, err)
+	}
+	for name, in := range map[string]struct {
+		n    int
+		text string
+	}{"番号": {n: 2}, "文章": {text: "dummy"}} {
+		_, err := pickAsk(t, f, ref, in.n, in.text)
+		if e := apperr.As(err); e.Code != apperr.CursorMismatch || e.Details["reason"] != "offscreen" {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if ops := f.env.Tmux.Ops(); len(ops) != 0 || !reflect.DeepEqual(s.answers(), [][]int{{1}, {1}, {1}}) {
+		t.Errorf("ops = %v answers = %v", opStrings(f), s.answers())
+	}
+}

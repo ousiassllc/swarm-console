@@ -121,12 +121,27 @@ func WithForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 		return c
 	}
 	c.Form = form
-	if !native && c.Current == 0 && c.Question != "" {
+	// 質問文が途中から映っているかもしれない html フォームは、画面の突き合わせ（htmlform）が決めなかった番号を文だけでは付けない。
+	if !native && c.Current == 0 && c.Question != "" && (c.Inline == nil || !c.Inline.HeadCut) {
 		c.Current = FormIndex(form, c.Question) + 1
 	}
 	if c.Inline != nil {
 		c.Form = markForm(c, form)
 	}
+	return c
+}
+
+// Undetermined は、複数の質問の html フォームで質問文が途中から映っていて、開いている質問が決まらないカードか。
+// 映っている終わりの文は別の短い質問と同じことがあるので、その文と選択肢を開いている質問として扱わない（Issue #257）。
+func Undetermined(c agent.Card, form []agent.FormQuestion) bool {
+	return len(form) > 1 && c.Current == 0 && c.Inline != nil && c.Inline.HeadCut
+}
+
+// Blocked は Undetermined のカードを、質問文も選択肢も返さない offscreen のカードにする。
+func Blocked(c agent.Card) agent.Card {
+	info := *c.Inline
+	info.Offscreen = true
+	c.Question, c.Options, c.Cursor, c.AllowsCustom, c.Inline = "", []agent.Option{}, 0, false, &info
 	return c
 }
 

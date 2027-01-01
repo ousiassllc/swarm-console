@@ -259,3 +259,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.72 | 2027-01-01 | endpoints-ask.md：`ask_pick` が途中で断ったときの戻しは、開いている質問と今の印を確かめてから行う。`details.form_closed`、`cursor_mismatch` の `not_submitted`（`Submit` の Enter が効かない）を追加。html フォームでないカードも `restored: false`・`left` を返す。画面の外の「その他」に文字が残っていれば `custom_filled` | Issue #257 |
 | 1.73 | 2027-01-01 | endpoints-ask.md：選択肢が同じ質問は、前後の質問の行・`Submit`・途中から映る質問文でも何問目かを決める。質問文だけが同じ次の質問にも `answers` で答える。`Enter` の送信がエラーでも届いていれば戻して `restored`・`left` を返す。endpoints-task.md・endpoints-send.md：`dispatch_task` が再送するのは送れていない根拠があるときだけ（会話の記録で確かめられない依頼は、入力欄に残っていると読めるとき） | Issue #257・#258 の最終レビューの指摘 |
 | 1.74 | 2027-01-01 | endpoints-ask.md：フォームが閉じうる Enter の送信がエラーのときは、戻すキーを送らず閉じるのを待つ | Issue #257 |
+| 1.75 | 2027-01-01 | endpoints-ask.md：質問文が途中から映って開いている質問が決まらないときは、`ask_card` は `blocked`、`ask_pick` は `offscreen` で断る | Issue #257 |
