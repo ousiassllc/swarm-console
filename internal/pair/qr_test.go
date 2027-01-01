@@ -48,11 +48,25 @@ func decodeQR(t *testing.T, stderr string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := qrcode.NewQRCodeReader().Decode(bmp, nil)
+	// 画像は描画した QR そのもの（傾きも写り込みも無い）なので、写真向けの位置検出は使わずモジュールを直接読む。
+	// 検出を通すと、内容によっては大きさを読み違えて失敗する（乱数の token では約 1%）。
+	res, err := qrcode.NewQRCodeReader().Decode(bmp, map[gozxing.DecodeHintType]any{gozxing.DecodeHintType_PURE_BARCODE: true})
 	if err != nil {
 		t.Fatalf("QR を読み取れません: %v\n%s", err, stderr)
 	}
 	return res.GetText()
+}
+
+// 位置検出を通すと大きさを読み違える内容でも、読み取って同じ中身になる。
+func TestDecodeQRReadsContentThatDefeatsDetection(t *testing.T) {
+	content := "dummy-100-" + strings.Repeat("abcDEF0123", 14)
+	qr, err := renderQR(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeQR(t, qr); got != content {
+		t.Errorf("got %s, want %s", got, content)
+	}
 }
 
 // --qr：標準出力は従来どおり接続文字列 1 行で、標準エラーの QR の中身がそれと 1 文字も違わない（Issue #89）。
