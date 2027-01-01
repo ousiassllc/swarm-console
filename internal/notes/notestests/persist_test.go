@@ -1,4 +1,4 @@
-package notes
+package notestests
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/notes"
 )
 
 // crashBeforeRename は一時ファイルに途中まで書いたところで落ちた状態（rename 前）を再現する。
@@ -28,7 +29,7 @@ func TestCrashDuringWriteKeepsOldVersion(t *testing.T) {
 	e.set("%1", map[string]any{"from": "旧"})
 	old, _ := os.ReadFile(e.path)
 
-	crashing := e.open(WithWriteFile(crashBeforeRename))
+	crashing := e.open(notes.WithWriteFile(crashBeforeRename))
 	_, err := crashing.Set(context.Background(), "%1", setOf(map[string]any{"from": "新"}))
 	wantCode(t, err, apperr.Internal, "")
 	if n, _ := crashing.Get("%1"); n.From != "旧" {
@@ -37,7 +38,7 @@ func TestCrashDuringWriteKeepsOldVersion(t *testing.T) {
 	if _, err := crashing.Log(context.Background(), "%1", "x"); err == nil {
 		t.Fatal("Log も失敗するはず")
 	}
-	if ok, err := crashing.Archive(context.Background(), ArchiveMeta{PaneID: "%1"}, ClosedByPaneClose); err == nil || ok {
+	if ok, err := crashing.Archive(context.Background(), notes.ArchiveMeta{PaneID: "%1"}, notes.ClosedByPaneClose); err == nil || ok {
 		t.Fatal("Archive も失敗するはず")
 	}
 	if _, err := os.Stat(e.path + ".tmp-crash"); err != nil {
@@ -131,7 +132,7 @@ func TestFilePermissions(t *testing.T) {
 
 func TestNewStoreRequiresDetector(t *testing.T) {
 	e := newEnv(t)
-	if _, err := NewStore(e.path, e.clk); err == nil {
+	if _, err := notes.NewStore(e.path, e.clk); err == nil {
 		t.Fatal("検出器なしで開けてはいけない")
 	}
 }
@@ -165,7 +166,7 @@ func TestCorruptFileWarningUsesInjectedLogger(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	e.open(WithLogger(slog.New(slog.NewJSONHandler(&buf, nil))))
+	e.open(notes.WithLogger(slog.New(slog.NewJSONHandler(&buf, nil))))
 	var rec map[string]any
 	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
 		t.Fatalf("警告が 1 行の JSON でない: %q: %v", buf.String(), err)

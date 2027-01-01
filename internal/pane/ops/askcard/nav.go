@@ -8,6 +8,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
 // カーソルを動かすキーを送ったあと、画面に反映されるのを待つ上限と、画面を取り直す間隔。
@@ -56,9 +57,9 @@ func (v Nav) ReadCard(ctx context.Context) (*agent.Card, pane.Reading, error) {
 	if err != nil {
 		return nil, pane.Reading{}, err
 	}
-	c := pane.RawCard(v.Ad, rd.Lines)
+	c := cardview.RawCard(v.Ad, rd.Lines)
 	if c == nil {
-		if pane.OffscreenCard(v.Ad, rd.Lines) != nil {
+		if cardview.OffscreenCard(v.Ad, rd.Lines) != nil {
 			return nil, pane.Reading{}, OffscreenError()
 		}
 		return nil, pane.Reading{}, apperr.New(apperr.NotAsking)
@@ -133,7 +134,7 @@ func (v Nav) Reach(ctx context.Context, card agent.Card, target int, custom bool
 			continue
 		}
 		// 選択肢が画面の外へ出たら、今のカーソルが分からないまま同じキーを重ねない。
-		if pane.OffscreenCard(v.Ad, unread) != nil {
+		if cardview.OffscreenCard(v.Ad, unread) != nil {
 			return card, OffscreenError("target", target)
 		}
 	}
@@ -158,10 +159,10 @@ func (v Nav) SendAndRedraw(ctx context.Context, keys ...string) error {
 
 // TailView は画面が、選択肢の続きの行だけが映る質問カード（agent.InlineCard.Tail）か。
 func TailView(ad agent.Adapter, lines []string) bool {
-	if c := pane.RawCard(ad, lines); c != nil {
+	if c := cardview.RawCard(ad, lines); c != nil {
 		return c.Inline != nil && c.Inline.Tail
 	}
-	c := pane.OffscreenCard(ad, lines)
+	c := cardview.OffscreenCard(ad, lines)
 	return c != nil && c.Inline != nil && c.Inline.Tail
 }
 
@@ -179,7 +180,7 @@ func (v Nav) RevealHead(ctx context.Context) (agent.Card, error) {
 		}
 		lines := pane.SplitLines(text)
 		if !TailView(v.Ad, lines) {
-			head = pane.RawCard(v.Ad, lines)
+			head = cardview.RawCard(v.Ad, lines)
 			break
 		}
 	}

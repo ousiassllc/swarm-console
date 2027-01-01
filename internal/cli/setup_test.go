@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -25,8 +25,8 @@ func pipeFile(t *testing.T) *os.File {
 func TestSetupNonTTY(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "sub", "config.toml")
 	var out, errb bytes.Buffer
-	err := runSetup(context.Background(), []string{"--config", cfg}, &out, &errb, pipeFile(t), pipeFile(t), "xterm-256color")
-	if !errors.Is(err, errSilent) {
+	err := Setup(context.Background(), []string{"--config", cfg}, &out, &errb, pipeFile(t), pipeFile(t), "xterm-256color")
+	if !errors.Is(err, ErrSilent) {
 		t.Fatalf("err = %v", err)
 	}
 	if out.Len() != 0 {
@@ -44,8 +44,8 @@ func TestSetupNonTTY(t *testing.T) {
 
 func TestSetupRejectsPositionalArgs(t *testing.T) {
 	var out, errb bytes.Buffer
-	err := runSetup(context.Background(), []string{"extra"}, &out, &errb, pipeFile(t), pipeFile(t), "xterm")
-	if !errors.Is(err, errUsage) {
+	err := Setup(context.Background(), []string{"extra"}, &out, &errb, pipeFile(t), pipeFile(t), "xterm")
+	if !errors.Is(err, ErrUsage) {
 		t.Fatalf("err = %v", err)
 	}
 }

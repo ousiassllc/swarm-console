@@ -24,6 +24,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autoclose"
 	"github.com/ousiassllc/swarm-console/internal/queue/autorun"
 	"github.com/ousiassllc/swarm-console/internal/render"
 	"github.com/ousiassllc/swarm-console/internal/reportvalues"
@@ -81,7 +82,7 @@ type App struct {
 	webhook  *webhook.Notifier
 	dests    *destination.Store // 完了通知の送り先のマスター（SQLite。Issue #195）。Run が終わるときに閉じる
 	runner   *autorun.Runner    // 順番待ちの自動消化（Issue #177）
-	closer   *queue.Closer      // 完了したペインの自動クローズ（Issue #177 決定事項 7）
+	closer   *autoclose.Closer  // 完了したペインの自動クローズ（Issue #177 決定事項 7）
 }
 
 // New は設定を読み、テンプレート・プロファイル・アダプタ・tokens.toml を検証して一式を組み立てる。
@@ -185,7 +186,7 @@ func New(configPath, version string, logger *slog.Logger, opts ...Option) (*App,
 	}
 	closePane := queue.ClosePane(paneOps)
 	runner := autorun.New(sched, reg, registry.TaskSender(), closePane, logger)
-	closer := queue.NewCloser(queue.CloserOptions{
+	closer := autoclose.NewCloser(autoclose.CloserOptions{
 		Scheduler: sched, Panes: reg, Adapters: adapters, ReportDir: cfg.ReportDir, Notes: store, Close: closePane, Logger: logger,
 	})
 	fan.add(runner) // 最初のスナップショットの前（Run のサンプラーより前）に入れる
@@ -233,49 +234,6 @@ func newAdapters(cfg *config.Config) (map[string]agent.Adapter, error) {
 		out[name] = a
 	}
 	return out, nil
-}
-
-// valuesSource は pane.Values。omp の使用状況・更新確認（収集器）と、swarm-console 自身の更新状態（updateRuntime）を束ねる。
-type valuesSource struct {
-	*reportvalues.Collector
-	up *updateRuntime
-}
-
-func (v valuesSource) UpdateInfo() pane.UpdateInfo { return v.up.UpdateInfo() }
-
-// newValuesCollector は `omp usage --json`・`omp update --check` の収集器を作る（NFR-OPS-12）。
-// 実行ファイルは `[agents.omp] command` の先頭の語（既定 omp）。テストは UpdateEnv で Runner を差し替える。
-func newValuesCollector(cfg *config.Config, logger *slog.Logger, o options) (*reportvalues.Collector, error) {
-	env := o.env
-	home := env.Home
-	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("ホームフォルダを決められません: %w", err)
-		}
-		home = h
-	}
-	runner := env.ValuesRunner
-	if runner == nil {
-		var command string
-		if ov, ok := cfg.Agents["omp"]; ok && ov.Command != nil {
-			command = *ov.Command
-		}
-		runner = &reportvalues.ExecRunner{Command: command, Home: home}
-	}
-	var clk clock.Clock = clock.Real{}
-	switch {
-	case env.ValuesClock != nil:
-		clk = env.ValuesClock
-	case env.Clock != nil:
-		clk = env.Clock
-	}
-	return reportvalues.New(reportvalues.Options{
-		Runner: runner, Clock: clk, Logger: logger,
-		UsageCheck: cfg.UsageCheck, UsageInterval: cfg.UsageInterval,
-		OmpCheck: cfg.UpdateCheck, OmpInterval: cfg.UpdateCheckInterval,
-		UsageFirstDelay: env.ValuesFirstDelay, OmpFirstDelay: env.ValuesFirstDelay,
-	}), nil
 }
 
 // Run はサンプラー・HTTP サーバー・新しい版の確認（と自己更新）を動かす。ctx が終わるとサーバーは進行中の操作を待って止まり、

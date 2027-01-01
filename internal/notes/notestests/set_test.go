@@ -1,4 +1,4 @@
-package notes
+package notestests
 
 import (
 	"context"

@@ -1,10 +1,13 @@
-package queue
+// Package autoclose は順番待ち（internal/queue）が受理して終わったペインの自動クローズを持つ。
+package autoclose
 
 import (
 	"context"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/queue"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/notes"
@@ -13,19 +16,9 @@ import (
 )
 
 const (
-	// IdleConfirm は、入力待ち（idle）を 2 回続けて見るときの間（Issue #180 仕様 2。15 秒あけて 2 回）。
-	// idle を見始めたスナップショットから数え、ちょうど 15 秒で満たす。その間に idle 以外を見たら数え直す。
-	IdleConfirm = 15 * time.Second
-
 	// judgeInterval は、まだ閉じられない（最終報告が無い・ジョブ行がある…）とき、次に確かめ直すまでの間
 	// （最終報告・画面を、スナップショットのたびに読まない）。
-	judgeInterval = IdleConfirm
-
-	// DefaultHoldLimit は webhook が置いた pane.idle_report を決めるのを待つ上限の既定（[ops] autoclose_hold_limit。Options.HoldLimit が 0 のとき）。過ぎたら閉じずに外し、wait_timeout で出す。
-	DefaultHoldLimit = 5 * time.Minute
-
-	// ErrorBackoff は自動クローズ・順番待ちの自動消化が、失敗したあと次の観測まで待つ間（失敗が続いて tmux を叩き続けないため）。
-	ErrorBackoff = 5 * time.Second
+	judgeInterval = queue.IdleConfirm
 
 	// jobScreenLines はバックグラウンドのジョブの表示を探す、画面の下からの行数。
 	jobScreenLines = 60
@@ -40,12 +33,12 @@ type NoteSource interface {
 
 // CloserOptions は NewCloser の設定。
 type CloserOptions struct {
-	Scheduler *Scheduler               // 必須
+	Scheduler *queue.Scheduler         // 必須
 	Panes     pane.Registry            // 必須
 	Adapters  map[string]agent.Adapter // 必須。画面のジョブ行の判定に使うアダプタ（アダプタ名 → アダプタ）
 	ReportDir string                   // 必須。最終報告（reports/<位置>.md）と archive/ の置き場
 	Notes     NoteSource               // 必須
-	Close     CloseFunc                // 必須。ClosePane
+	Close     queue.CloseFunc          // 必須。ClosePane
 	Archiver  archive.Archiver         // nil なら archive.FileArchiver{ReportDir}
 	// ReadReport は最終報告の先頭と更新時刻を読む（リンクは辿らない）。nil なら pane.ReadReportHead。
 	ReadReport func(path string, limit int) (data []byte, mtime time.Time, ok bool, err error)
@@ -66,12 +59,12 @@ type CloserOptions struct {
 // 最終報告がまだ無い・ジョブ行があるなど、待てば満たすかもしれない間は、決めずに確かめ直す。
 // webhook が置いた通知は、決める前に外れた・保留の上限（Options.HoldLimit）たっても決まらないとき、Scheduler.FlushHeldReports が閉じずに 1 回だけ出す。
 type Closer struct {
-	s          *Scheduler
+	s          *queue.Scheduler
 	panes      pane.Registry
 	adapters   map[string]agent.Adapter
 	dir        string
 	notes      NoteSource
-	close      CloseFunc
+	close      queue.CloseFunc
 	archiver   archive.Archiver
 	readReport func(string, int) ([]byte, time.Time, bool, error)
 	log        *slog.Logger
@@ -141,7 +134,7 @@ func (c *Closer) loop(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-c.s.clk.After(ErrorBackoff):
+			case <-c.s.Clock().After(queue.ErrorBackoff):
 			}
 		}
 	}
@@ -172,7 +165,7 @@ func (c *Closer) Pass(ctx context.Context) error {
 }
 
 // progressOf は t の経過。別の依頼（queue_id・受理時刻が違う）になっていれば、数え直す。
-func (c *Closer) progressOf(t Target) *progress {
+func (c *Closer) progressOf(t queue.Target) *progress {
 	if pr := c.progress[t.Pane]; pr != nil && pr.queueID == t.QueueID && pr.acceptedAt.Equal(t.AcceptedAt) {
 		return pr
 	}
@@ -182,7 +175,7 @@ func (c *Closer) progressOf(t Target) *progress {
 }
 
 // consider は 1 つの対象について、idle の経過を進め、15 秒あけて 2 回 idle を見たら条件を確かめて、閉じるかどうかを決める。
-func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t Target) {
+func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t queue.Target) {
 	pr := c.progressOf(t)
 	p, ok := snap.Find(t.Pane)
 	// 受理より前のスナップショット・ペインが見えない・idle でない間は、数えない（idle の連続が切れたので数え直す）。
@@ -193,8 +186,8 @@ func (c *Closer) consider(ctx context.Context, snap *pane.Snapshot, t Target) {
 	if pr.idleSince.IsZero() {
 		pr.idleSince = snap.At
 	}
-	now := c.s.clk.Now()
-	if now.Before(pr.judgeAfter) || snap.At.Sub(pr.idleSince) < IdleConfirm {
+	now := c.s.Clock().Now()
+	if now.Before(pr.judgeAfter) || snap.At.Sub(pr.idleSince) < queue.IdleConfirm {
 		return
 	}
 	v := c.judge(ctx, snap, t, p)
