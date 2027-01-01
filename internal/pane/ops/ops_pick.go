@@ -6,6 +6,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops/askcard"
 )
 
@@ -32,7 +33,7 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 		return pane.PickResult{}, err
 	}
 	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
-	ad = pane.BindForm(ad, form)
+	ad = cardview.BindForm(ad, form)
 	// Submit の段には開いている質問が無い。1 問のフォームならその質問へ戻り、複数のフォームはどの質問に答えるか決まらないので断る。
 	back := 0
 	if len(form) == 1 {

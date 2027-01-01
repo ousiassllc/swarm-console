@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops/askcard"
 )
 
@@ -44,7 +45,7 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 		return pane.PickResult{}, err
 	}
 	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
-	ad = pane.BindForm(ad, form)
+	ad = cardview.BindForm(ad, form)
 	back := len(form) // Submit の段からは 1 問目へ戻る（先頭の質問の Shift+Tab は動かない）
 	if back == 0 {
 		back = len(answers)
@@ -272,7 +273,7 @@ func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Ad
 			return head, err
 		}
 	}
-	if !opened && pane.OffscreenCard(ad, last) != nil {
+	if !opened && cardview.OffscreenCard(ad, last) != nil {
 		return agent.Card{}, askcard.OffscreenError()
 	}
 	if !opened || ended {

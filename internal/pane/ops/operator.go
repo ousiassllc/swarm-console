@@ -8,6 +8,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/panelock"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 type Operator struct {
 	reg    *pane.SnapshotRegistry
 	deps   pane.Deps
-	locks  *lockMap
+	locks  *panelock.Map
 	closed *closedNotes // pane_close がメモを履歴へ移したペイン（呼び直しの note_archived。Issue #180）
 }
 
@@ -28,12 +29,12 @@ var _ pane.Ops = (*Operator)(nil)
 
 // New は reg の依存を使う Operator を作る。
 func New(reg *pane.SnapshotRegistry) *Operator {
-	return &Operator{reg: reg, deps: reg.Deps(), locks: newLockMap(), closed: newClosedNotes()}
+	return &Operator{reg: reg, deps: reg.Deps(), locks: panelock.New(), closed: newClosedNotes()}
 }
 
 // Lock は id のペインの排他を取る（lock_timeout で apperr.BusyTimeout）。返り値で解放する。
 func (o *Operator) Lock(ctx context.Context, id string) (func(), error) {
-	return o.locks.lock(ctx, o.deps.Clock, id, o.deps.Cfg.LockTimeout)
+	return o.locks.Lock(ctx, o.deps.Clock, id, o.deps.Cfg.LockTimeout)
 }
 
 // begin は排他を取り、スナップショットを取り直して最新のペインの状態を返す。

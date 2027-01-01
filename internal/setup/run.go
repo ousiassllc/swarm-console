@@ -1,6 +1,6 @@
 // Package setup は対話型の設定（`swarm-console setup`。FR-SET）を持つ。
 // 画面（huh）、tailnet 候補の列挙、入力 → 編集操作の変換、保存（検査・競合検出・原子的書き込み）。
-// config.toml を壊さない規則は ER §5.1。端末かどうかの判定は cmd/swarm-console/setup.go が行う。
+// config.toml を壊さない規則は ER §5.1。端末かどうかの判定は internal/cli/setup.go が行う。
 package setup
 
 import (

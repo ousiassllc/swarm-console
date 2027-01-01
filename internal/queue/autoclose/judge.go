@@ -1,7 +1,9 @@
-package queue
+package autoclose
 
 import (
 	"context"
+
+	"github.com/ousiassllc/swarm-console/internal/queue"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
@@ -28,7 +30,7 @@ type verdict struct {
 }
 
 // judge は snap のペイン p で、閉じる条件（idle の 2 回目を除く）を確かめる。読めないものは満たしていないとする。
-func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t Target, p *pane.PaneState) verdict {
+func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t queue.Target, p *pane.PaneState) verdict {
 	if p.State != agent.StateIdle {
 		return verdict{wait: whyNotIdle}
 	}
@@ -54,7 +56,7 @@ func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t Target, p *pa
 	}
 	jp, okJob := c.adapters[p.Agent].(agent.JobProbe)
 	if !okJob {
-		v.keep = CloseUnobservable
+		v.keep = queue.CloseUnobservable
 		return v
 	}
 	// バックグラウンドのジョブの行が無い（完了と書く前に終わらせる決まり。画面の判定は保険）。
@@ -73,13 +75,13 @@ func (c *Closer) judge(ctx context.Context, snap *pane.Snapshot, t Target, p *pa
 func statusKeep(s reportsummary.Summary) string {
 	switch {
 	case !s.OK || s.Status == "":
-		return CloseStatusMissing
+		return queue.CloseStatusMissing
 	case s.Status == reportsummary.StatusDone:
 		return ""
 	case s.Status == reportsummary.StatusPending:
-		return CloseStatusPending
+		return queue.CloseStatusPending
 	case s.Status == reportsummary.StatusFailed:
-		return CloseStatusFailed
+		return queue.CloseStatusFailed
 	}
-	return CloseStatusUnknown
+	return queue.CloseStatusUnknown
 }

@@ -1,4 +1,5 @@
-package ops
+// Package panelock はペインごとの排他を持つ。
+package panelock
 
 import (
 	"context"
@@ -9,8 +10,8 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/clock"
 )
 
-// lockMap はペインごとの排他。同じペインは 1 つずつ、別のペインは並行に進める。再入はできない。
-type lockMap struct {
+// Map はペインごとの排他。同じペインは 1 つずつ、別のペインは並行に進める。再入はできない。
+type Map struct {
 	mu      sync.Mutex
 	entries map[string]*paneLock
 }
@@ -20,9 +21,10 @@ type paneLock struct {
 	refs int           // 保持者と待ち手の数（0 になったら map から消す）
 }
 
-func newLockMap() *lockMap { return &lockMap{entries: map[string]*paneLock{}} }
+// New は空の Map を作る。
+func New() *Map { return &Map{entries: map[string]*paneLock{}} }
 
-func (m *lockMap) enter(id string) *paneLock {
+func (m *Map) enter(id string) *paneLock {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l, ok := m.entries[id]
@@ -34,7 +36,7 @@ func (m *lockMap) enter(id string) *paneLock {
 	return l
 }
 
-func (m *lockMap) leave(id string, l *paneLock) {
+func (m *Map) leave(id string, l *paneLock) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if l.refs--; l.refs == 0 {
@@ -42,8 +44,8 @@ func (m *lockMap) leave(id string, l *paneLock) {
 	}
 }
 
-// lock は id の排他を取る。timeout を超えたら apperr.BusyTimeout、ctx が終わったら ctx.Err()。
-func (m *lockMap) lock(ctx context.Context, clk clock.Clock, id string, timeout time.Duration) (func(), error) {
+// Lock は id の排他を取る。timeout を超えたら apperr.BusyTimeout、ctx が終わったら ctx.Err()。
+func (m *Map) Lock(ctx context.Context, clk clock.Clock, id string, timeout time.Duration) (func(), error) {
 	l := m.enter(id)
 	release := func() {
 		<-l.ch

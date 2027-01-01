@@ -89,7 +89,7 @@ func (s *Scheduler) resend(ctx context.Context, c Claim, send SendFunc, closePan
 		return false, nil
 	}
 	if _, err := closePane(ctx, c.Ref); err != nil {
-		if workingLate(err) { // 受理が画面に出るのが遅れていただけ。作業中のペインへ重ねて送らない
+		if WorkingLate(err) { // 受理が画面に出るのが遅れていただけ。作業中のペインへ重ねて送らない
 			s.log.Warn("受理されなかった依頼のペインが作業中でした。再送せず受理として扱います", "queue_id", c.Entry.ID, "pane", c.Ref.Pos)
 			s.markAccepted(c)
 			return true, nil
@@ -113,8 +113,8 @@ func (s *Scheduler) resend(ctx context.Context, c Claim, send SendFunc, closePan
 	return true, nil
 }
 
-// workingLate は pane_close が invalid_state で、ペインが作業中（working・asking・stalled）だったことか。
-func workingLate(err error) bool {
+// WorkingLate は pane_close が invalid_state で、ペインが作業中（working・asking・stalled）だったことか。
+func WorkingLate(err error) bool {
 	ae := apperr.As(err)
 	if ae.Code != apperr.InvalidState {
 		return false
@@ -245,5 +245,8 @@ func (s *Scheduler) Kick() {
 	}
 }
 
-// Clock は Options.Clock（順番待ちの自動消化の待ちに使う）。
+// Clock は Options.Clock（順番待ちの自動消化・自動クローズの待ちに使う）。
 func (s *Scheduler) Clock() clock.Clock { return s.clk }
+
+// Events は Options.Events（自動クローズが pane.idle_report を出す）。
+func (s *Scheduler) Events() EventSink { return s.events }

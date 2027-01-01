@@ -1,4 +1,5 @@
-package pane
+// Package cardview は質問カードと質問フォームを、アダプタの読み取りから返せる形にする（ask_card・ask_pick が使う）。
+package cardview
 
 import (
 	"slices"
@@ -8,21 +9,67 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 )
 
-// formMax は ask_card が返すフォームの質問の数の上限。超えた分は切って Truncated にする。
-const formMax = 20
+// カードとフォームの上限（API 仕様 §7）。超えた分は切って Truncated にする。
+const (
+	formMax      = 20 // ask_card が返すフォームの質問の数
+	cardOptMax   = 20
+	cardQMax     = 1000
+	cardLabelMax = 300
+	// 画面に収まらずスクロールしているカードは、画面で読み直せないので、質問文と文言をここまで返す（Issue #257）。
+	cardQFull     = 8000
+	cardLabelFull = 4000
+)
 
-// ReadForm は質問カードが出ているペインの、質問フォームの全問を返す（Issue #185）。読めなければ nil。
-// tern の画面（rd.Native）は組み立てたときに読んだ rd.Form、普通の画面は ad が agent.AskForm なら pid（エージェントのプロセス）の会話の記録から読む。
-func ReadForm(ad agent.Adapter, rd Reading, pid int) []agent.FormQuestion {
-	if rd.Native {
-		return rd.Form
+// OffscreenCard は画面が質問カードで、選択肢が画面の外にあって読めないときのカードを返す（agent.OffscreenReader。Issue #246）。そうでなければ nil。
+func OffscreenCard(ad agent.Adapter, lines []string) *agent.Card {
+	or, ok := ad.(agent.OffscreenReader)
+	if !ok {
+		return nil
 	}
-	if af, ok := ad.(agent.AskForm); ok && pid != 0 {
-		if qs, ok := af.AskForm(pid); ok {
-			return qs
-		}
+	c, ok := or.OffscreenCard(agent.NewScreen(lines))
+	if !ok {
+		return nil
 	}
-	return nil
+	return &c
+}
+
+// RawCard は画面が質問カードなら切らないカードを返す（キー列の計算用）。そうでなければ nil。
+func RawCard(ad agent.Adapter, lines []string) *agent.Card {
+	screen := agent.NewScreen(lines)
+	if ad.Detect(screen).State != agent.StateAsking {
+		return nil
+	}
+	c, ok := ad.ParseCard(screen)
+	if !ok {
+		return nil
+	}
+	return &c
+}
+
+// Limit はカードを上限（選択肢 20 個・question 1000 字・label 300 字）で切る。切ったら Truncated。
+func Limit(c agent.Card) *agent.Card {
+	qMax, labelMax := cardQMax, cardLabelMax
+	if c.Inline != nil && c.Inline.Scrolled {
+		qMax, labelMax = cardQFull, cardLabelFull
+	}
+	var t bool
+	c.Question, t = agent.TruncateRunes(c.Question, qMax)
+	c.Truncated = c.Truncated || t
+	if c.Form != nil {
+		c.Form, t = limitForm(c.Form, qMax, labelMax)
+		c.Truncated = c.Truncated || t
+	}
+	opts := c.Options
+	if len(opts) > cardOptMax {
+		opts, c.Truncated = opts[:cardOptMax], true
+	}
+	c.Options = make([]agent.Option, len(opts))
+	for i, o := range opts {
+		o.Label, t = agent.TruncateRunes(o.Label, labelMax)
+		c.Truncated = c.Truncated || t
+		c.Options[i] = o
+	}
+	return &c
 }
 
 // BindForm は ad が agent.FormBinder で form があれば、カードを form と突き合わせて読むアダプタにする。そうでなければ ad のまま（Issue #242）。
@@ -66,9 +113,9 @@ func markForm(c agent.Card, form []agent.FormQuestion) []agent.FormQuestion {
 	return out
 }
 
-// withForm は質問が 2 つ以上のフォームのカードに、全問と開いている質問の番号を付ける。1 問だけのフォームは付けない（カードそのまま）。
+// WithForm は質問が 2 つ以上のフォームのカードに、全問と開いている質問の番号を付ける。1 問だけのフォームは付けない（カードそのまま）。
 // 番号は画面のカードの質問文で決める。tern の画面は最初の 1 問だけを映すので決めない（0）。
-func withForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
+func WithForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 	if len(form) < 2 {
 		c.Current = 0 // html フォームは突き合わせで番号が入るが、1 問だけのフォームには付けない
 		return c
@@ -123,7 +170,7 @@ func limitForm(form []agent.FormQuestion, qMax, labelMax int) (out []agent.FormQ
 	out = make([]agent.FormQuestion, len(form))
 	for i, q := range form {
 		var t bool
-		q.Question, t = TruncateRunes(q.Question, qMax)
+		q.Question, t = agent.TruncateRunes(q.Question, qMax)
 		truncated = truncated || t
 		opts := q.Options
 		if len(opts) > cardOptMax {
@@ -131,7 +178,7 @@ func limitForm(form []agent.FormQuestion, qMax, labelMax int) (out []agent.FormQ
 		}
 		q.Options = make([]agent.Option, len(opts))
 		for j, o := range opts {
-			o.Label, t = TruncateRunes(o.Label, labelMax)
+			o.Label, t = agent.TruncateRunes(o.Label, labelMax)
 			truncated = truncated || t
 			q.Options[j] = o
 		}

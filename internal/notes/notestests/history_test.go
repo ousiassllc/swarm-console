@@ -1,4 +1,4 @@
-package notes
+package notestests
 
 import (
 	"context"
@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/store"
 )
 
 func (e *env) archive(id, pos, agent string) bool {
 	e.t.Helper()
-	ok, err := e.s.Archive(context.Background(), ArchiveMeta{PaneID: id, Pos: pos, Agent: agent, Title: "agent: " + pos, At: e.clk.Now()}, ClosedByPaneClose)
+	ok, err := e.s.Archive(context.Background(), notes.ArchiveMeta{PaneID: id, Pos: pos, Agent: agent, Title: "agent: " + pos, At: e.clk.Now()}, notes.ClosedByPaneClose)
 	if err != nil {
 		e.t.Fatalf("Archive: %v", err)
 	}
@@ -34,7 +35,7 @@ func TestArchiveMovesNote(t *testing.T) {
 	if e.archive("%4", "B1", "omp") {
 		t.Fatal("メモが無いのに true")
 	}
-	got, total := e.s.History(HistoryFilter{})
+	got, total := e.s.History(notes.HistoryFilter{})
 	if total != 1 || got[0].PaneID != "%4" || got[0].Pos != "B1" || got[0].ClosedBy != "pane_close" || got[0].From != "agent-a" {
 		t.Fatalf("%+v", got)
 	}
@@ -47,7 +48,7 @@ func TestHistoryEntryJSONShape(t *testing.T) {
 	e.archive("%4", "B1", "omp")
 	e.set("%5", map[string]any{"from": "agent-b"})
 	e.archive("%5", "B2", "")
-	got, _ := e.s.History(HistoryFilter{})
+	got, _ := e.s.History(notes.HistoryFilter{})
 	if len(got) != 2 {
 		t.Fatal(len(got))
 	}
@@ -64,7 +65,7 @@ func TestHistoryEntryJSONShape(t *testing.T) {
 
 func TestHistoryCap500NewestFirst(t *testing.T) {
 	// 500 回以上書くので fsync なしの書き込みに差し替える（原子性は別のテストで確かめる）
-	e := newEnv(t, WithWriteFile(func(p string, b []byte, m os.FileMode) error {
+	e := newEnv(t, notes.WithWriteFile(func(p string, b []byte, m os.FileMode) error {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			return err
 		}
@@ -75,12 +76,12 @@ func TestHistoryCap500NewestFirst(t *testing.T) {
 		e.set(id, map[string]any{"from": "x"})
 		e.archive(id, "T1", "omp")
 	}
-	got, total := e.s.History(HistoryFilter{Limit: 100})
+	got, total := e.s.History(notes.HistoryFilter{Limit: 100})
 	if total != 500 || len(got) != 100 || got[0].PaneID != "%504" || got[99].PaneID != "%405" {
 		t.Fatalf("total=%d len=%d first=%s", total, len(got), got[0].PaneID)
 	}
 	reopened := e.open()
-	all, total := reopened.History(HistoryFilter{Limit: 1000})
+	all, total := reopened.History(notes.HistoryFilter{Limit: 1000})
 	if total != 500 || all[499].PaneID != "%5" {
 		t.Fatalf("再読込後: total=%d last=%s", total, all[len(all)-1].PaneID)
 	}
@@ -100,7 +101,7 @@ func TestHistorySearch(t *testing.T) {
 		e.set(s.id, map[string]any{"from": s.from, "repo": s.repo, "items": s.items})
 		e.archive(s.id, "T1", "omp")
 	}
-	ids := func(f HistoryFilter) []string {
+	ids := func(f notes.HistoryFilter) []string {
 		got, total := e.s.History(f)
 		if total != len(got) {
 			t.Fatalf("total=%d len=%d", total, len(got))
@@ -112,23 +113,23 @@ func TestHistorySearch(t *testing.T) {
 		return out
 	}
 	cases := []struct {
-		f    HistoryFilter
+		f    notes.HistoryFilter
 		want []string
 	}{
-		{HistoryFilter{}, []string{"%3", "%2", "%1"}},
-		{HistoryFilter{Repo: "o/a"}, []string{"%2", "%1"}},
-		{HistoryFilter{From: "agent-b"}, []string{"%3", "%1"}},
-		{HistoryFilter{Items: []string{"#1", "#2"}}, []string{"%1"}},
-		{HistoryFilter{Items: []string{"#2"}, From: "agent-a"}, []string{"%2"}},
-		{HistoryFilter{Repo: "o"}, []string{}},
-		{HistoryFilter{Items: []string{"#9"}}, []string{}},
+		{notes.HistoryFilter{}, []string{"%3", "%2", "%1"}},
+		{notes.HistoryFilter{Repo: "o/a"}, []string{"%2", "%1"}},
+		{notes.HistoryFilter{From: "agent-b"}, []string{"%3", "%1"}},
+		{notes.HistoryFilter{Items: []string{"#1", "#2"}}, []string{"%1"}},
+		{notes.HistoryFilter{Items: []string{"#2"}, From: "agent-a"}, []string{"%2"}},
+		{notes.HistoryFilter{Repo: "o"}, []string{}},
+		{notes.HistoryFilter{Items: []string{"#9"}}, []string{}},
 	}
 	for _, c := range cases {
 		if got := ids(c.f); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v: got %v want %v", c.f, got, c.want)
 		}
 	}
-	got, total := e.s.History(HistoryFilter{Limit: 1})
+	got, total := e.s.History(notes.HistoryFilter{Limit: 1})
 	if len(got) != 1 || total != 3 {
 		t.Fatalf("limit 前の total を返す: len=%d total=%d", len(got), total)
 	}
@@ -141,7 +142,7 @@ func TestHistoryDefaultLimit20(t *testing.T) {
 		e.set(id, map[string]any{"from": "x"})
 		e.archive(id, "T1", "")
 	}
-	got, total := e.s.History(HistoryFilter{})
+	got, total := e.s.History(notes.HistoryFilter{})
 	if len(got) != 20 || total != 25 {
 		t.Fatalf("len=%d total=%d", len(got), total)
 	}
@@ -150,7 +151,7 @@ func TestHistoryDefaultLimit20(t *testing.T) {
 func TestReconcileServer(t *testing.T) {
 	e := newEnv(t)
 	writes := 0
-	e.s = e.open(WithWriteFile(func(p string, b []byte, m os.FileMode) error {
+	e.s = e.open(notes.WithWriteFile(func(p string, b []byte, m os.FileMode) error {
 		writes++
 		return store.WriteFileAtomic(p, b, m)
 	}))
@@ -175,8 +176,8 @@ func TestReconcileServer(t *testing.T) {
 	if len(e.s.ActiveIDs()) != 0 {
 		t.Fatal("現行メモが残っている")
 	}
-	got, _ := e.s.History(HistoryFilter{})
-	if got[0].PaneID != "%2" || got[1].PaneID != "%10" || got[0].ClosedBy != ClosedByTmuxRestart || got[0].ClosedAt != "2026-10-31T22:11:05+09:00" {
+	got, _ := e.s.History(notes.HistoryFilter{})
+	if got[0].PaneID != "%2" || got[1].PaneID != "%10" || got[0].ClosedBy != notes.ClosedByTmuxRestart || got[0].ClosedAt != "2026-10-31T22:11:05+09:00" {
 		t.Fatalf("%+v", got)
 	}
 	again := e.open()

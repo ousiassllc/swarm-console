@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
@@ -71,7 +72,7 @@ func Resolve(snap *pane.Snapshot, allowed []string, in, arg string) (pane.Ref, e
 		}
 		return pane.Ref{}, apperr.New(apperr.InvalidArgs, "field", "pane")
 	}
-	shown, _ := pane.TruncateRunes(arg, argEchoMax)
+	shown, _ := agent.TruncateRunes(arg, argEchoMax)
 	return pane.Ref{}, apperr.New(apperr.PaneNotFound, "pane", shown)
 }
 

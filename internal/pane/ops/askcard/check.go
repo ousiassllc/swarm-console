@@ -6,6 +6,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
 // Target は目標のカーソル番号と、選んだ選択肢（text のときは nil）を決める。
@@ -65,7 +66,7 @@ func QuestionOpen(form []agent.FormQuestion, i int, card agent.Card) bool {
 	if card.Inline != nil {
 		return card.Current == i+1
 	}
-	return pane.FormMatches(form, i, card.Question)
+	return cardview.FormMatches(form, i, card.Question)
 }
 
 // NormalizeAnswers は answers の 1 つ 1 つが N・Ns・Text のどれか 1 つだけ（Ns と Text は一緒でもよい）で、Ns が 1 以上の重ならない番号か確かめ、Ns を小さい順にした写しを返す。

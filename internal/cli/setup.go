@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -16,25 +16,25 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/setup"
 )
 
-// runSetup は `setup [--config <path>]`。ここでは引数と TTY 判定だけを行い、画面と保存は internal/setup が行う。
+// Setup は `setup [--config <path>]`。ここでは引数と TTY 判定だけを行い、画面と保存は internal/setup が行う。
 // 端末でないとき（標準入力か標準出力が端末でない・TERM=dumb）は、何も読まず何も書かず、理由と手書きの案内を標準エラーへ出して終了コード 1（FR-SET-6）。
-func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer, in, out *os.File, termEnv string) error {
+func Setup(ctx context.Context, args []string, stdout, stderr io.Writer, in, out *os.File, termEnv string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	configPath, err := defaultConfig(fs)
+	configPath, err := DefaultConfig(fs)
 	if err != nil {
 		return err
 	}
-	pos, err := parseFlags(fs, args)
+	pos, err := ParseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 0 {
-		return usageError("setup に位置引数は要りません")
+		return UsageError("setup に位置引数は要りません")
 	}
 	if reason := notTerminal(in, out, termEnv); reason != "" {
 		_, _ = fmt.Fprintf(stderr, "setup は対話型の画面です。端末で実行してください（%s）。\n%s", reason, manualGuide(*configPath))
-		return errSilent
+		return ErrSilent
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -57,7 +57,7 @@ func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer, in, 
 		return nil
 	case setup.IsAbort(err):
 		_, _ = fmt.Fprintln(stderr, "中止しました。config.toml は書き換えていません。")
-		return errSilent
+		return ErrSilent
 	}
 	var fe *config.FormatError
 	if errors.As(err, &fe) {

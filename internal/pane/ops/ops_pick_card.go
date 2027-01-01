@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops/askcard"
 )
 
@@ -32,10 +33,10 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter, ba
 			return nil, rd, false, err
 		}
 	}
-	card = pane.RawCard(ad, rd.Lines)
+	card = cardview.RawCard(ad, rd.Lines)
 	identified = card != nil
 	if card == nil {
-		off := pane.OffscreenCard(ad, rd.Lines)
+		off := cardview.OffscreenCard(ad, rd.Lines)
 		if off == nil {
 			return nil, rd, false, apperr.New(apperr.NotAsking)
 		}
@@ -55,7 +56,7 @@ func (o *Operator) openCard(ctx context.Context, id string, ad agent.Adapter, ba
 		if readErr != nil {
 			return true
 		}
-		card = pane.RawCard(ad, rd.Lines)
+		card = cardview.RawCard(ad, rd.Lines)
 		return card != nil && card.Cursor > 0
 	}); err != nil {
 		return nil, rd, false, err
