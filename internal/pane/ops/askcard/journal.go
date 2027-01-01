@@ -41,7 +41,8 @@ func (v Nav) Space(ctx context.Context, card agent.Card, n int, j *Journal) (age
 
 // Journal は ask_pick が質問カードの答えを変えた操作の記録。途中で断るときに戻す（Issue #257）。
 type Journal struct {
-	Entered bool // 質問を確定する Enter を送った（次の質問か Submit の行へ進んだかもしれない）
+	entered bool // 質問を確定する Enter を送った（次の質問か Submit の行へ進んだかもしれない）
+	pending bool // 最後の Enter のあと、次の質問が開いたのをまだ確かめていない
 	inline  bool // html フォーム（ほかの形式は Shift+Tab で戻れないので、何が残ったかを伝えるだけ）
 	spots   []spot
 	changes []change
@@ -60,7 +61,11 @@ type change struct {
 func (j *Journal) Open(card agent.Card) {
 	j.inline = card.Inline != nil
 	j.spots = append(j.spots, spotOf(card))
+	j.pending = false
 }
+
+// Enter は質問を確定する Enter を送ることを記録する。送信がエラーでも届いていることがあるので、送る直前に呼ぶ。
+func (j *Journal) Enter() { j.entered, j.pending = true, true }
 
 func (j *Journal) add(c change) {
 	c.question = len(j.spots) - 1
@@ -97,11 +102,11 @@ func (j *Journal) Typed() { j.add(change{}) }
 // 戻せなかった質問があれば details.left にその番号（answers の何問目か）、フォームがもう閉じていれば details.form_closed を入れる。
 // 質問を移れなかったら、どの質問が開いているか分からないので、そこから先はキーを送らない。
 func (v Nav) Restore(ctx context.Context, j *Journal, cause error) error {
-	if len(j.changes) == 0 && !j.Entered {
+	if len(j.changes) == 0 && !j.entered {
 		return cause
 	}
 	var left []int
-	var moveErr error
+	moveErr := v.settleEnter(ctx, j)
 	for _, c := range slices.Backward(j.changes) {
 		ok := j.inline && c.option > 0
 		if ok && moveErr == nil {
@@ -132,26 +137,60 @@ func (v Nav) Restore(ctx context.Context, j *Journal, cause error) error {
 	return e
 }
 
+// settleEnter は、最後に送った Enter が届いて進んだかを画面から読める状態にする（効いたか分からないまま「元の質問が開いている」と読まない）。
+// 答えた質問がまだ開いていれば、drain で Enter の結果が画面に出るのを待つ。その質問に戻す印があれば undo が同じことをするので、何もしない。
+func (v Nav) settleEnter(ctx context.Context, j *Journal) error {
+	last := len(j.spots) - 1
+	if !j.inline || !j.pending || slices.ContainsFunc(j.changes, func(c change) bool { return c.question == last && c.option > 0 }) {
+		return nil
+	}
+	at, err := v.awaitSpot(ctx, nil)
+	if err != nil || at != j.spots[last] {
+		return err
+	}
+	cur, err := v.readHead(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err = v.drain(ctx, cur); err == nil {
+		return nil
+	}
+	// カーソルを動かす間に次の質問や Submit へ進んだのなら、開いている場所は goTo が読み直す。
+	if now, spotErr := v.awaitSpot(ctx, nil); spotErr != nil || now != at {
+		return spotErr
+	}
+	return err
+}
+
+// drain はカーソルを隣へ動かして元へ戻す。キーは順に処理されるので、戻したあとの画面には、遅れていた前のキーの結果が出ている。
+func (v Nav) drain(ctx context.Context, cur agent.Card) (agent.Card, error) {
+	home, n := cur.Cursor, len(cur.Options)
+	aside := home - 1
+	if aside == 0 {
+		aside = home + 1
+	}
+	if aside > n && !cur.AllowsCustom {
+		return cur, nil
+	}
+	cur, err := v.Reach(ctx, cur, aside, aside > n)
+	if err != nil {
+		return cur, err
+	}
+	return v.Reach(ctx, cur, home, home > n)
+}
+
 // undo は開いている質問 here の c を、今の印を読んで元と違うときだけ Space で戻す。
 func (v Nav) undo(ctx context.Context, here spot, c change) error {
 	cur, err := v.readHead(ctx)
 	if err != nil {
 		return err
 	}
-	// カーソルがすでに合っていると、遅れている Space・Enter がまだ画面に出ていないことがある。
-	// キーは順に処理されるので、カーソルを動かして戻したあとの画面には、前のキーの結果が出ている。
-	if cur.Cursor == c.option {
-		aside := c.option - 1
-		if aside == 0 {
-			aside = c.option + 1
-		}
-		if other := aside > len(cur.Options); !other || cur.AllowsCustom {
-			if cur, err = v.Reach(ctx, cur, aside, other); err != nil {
-				return err
-			}
-		}
+	if cur.Cursor == c.option { // 遅れている Space・Enter がまだ画面に出ていないことがある
+		cur, err = v.drain(ctx, cur)
+	} else {
+		cur, err = v.Reach(ctx, cur, c.option, false)
 	}
-	if cur, err = v.Reach(ctx, cur, c.option, false); err != nil {
+	if err != nil {
 		return err
 	}
 	switch {

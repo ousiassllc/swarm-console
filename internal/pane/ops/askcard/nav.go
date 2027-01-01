@@ -93,7 +93,7 @@ func OffscreenError(details ...any) error {
 // 待たずに読み取って「動いていない」と決めつけ、同じ差分のキーを重ねて送ると、カーソルが行き過ぎて合わなくなる（Issue #20）。
 // 合ったときは読んだカードを返す。カーソルのある選択肢の 1 行目が画面の外なら、1 行目まで戻して確かめたカードを返す（Issue #257）。
 func (v Nav) Reach(ctx context.Context, card agent.Card, target int, custom bool) (agent.Card, error) {
-	question := card.Question
+	start := card
 	for range pickAttempts {
 		var keys []agent.Key
 		var err error
@@ -141,7 +141,7 @@ func (v Nav) Reach(ctx context.Context, card agent.Card, target int, custom bool
 			if card, err = v.RevealHead(ctx); err != nil {
 				return card, err
 			}
-			if card.Question != question {
+			if NextQuestion(start, card) {
 				return card, OffscreenError("target", target)
 			}
 			if card.Cursor == target {

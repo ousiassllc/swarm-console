@@ -81,7 +81,7 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 		return nil, apperr.New(apperr.CursorMismatch, "reason", "not_checked")
 	}
 	if text == "" {
-		return picks, o.sendKeys(ctx, id, "Enter")
+		return picks, o.enter(ctx, id, j)
 	}
 	cur, _, err := o.nav(id, ad).ReadCard(ctx)
 	if err != nil {
@@ -91,7 +91,7 @@ func (o *Operator) answerChecks(ctx context.Context, id string, ad agent.Adapter
 		return nil, err
 	}
 	j.Typed()
-	return picks, o.submitCustom(ctx, id, ad, text, *cur)
+	return picks, o.submitCustom(ctx, id, ad, text, *cur, j)
 }
 
 // answerScrolledChecks はスクロールしている html フォームの複数選択に答える（Issue #257）。全部のチェックは一度に映らないので、
@@ -120,11 +120,11 @@ func (o *Operator) answerScrolledChecks(ctx context.Context, id string, ad agent
 		}
 	}
 	if text == "" {
-		return o.sendKeys(ctx, id, "Enter")
+		return o.enter(ctx, id, j)
 	}
 	if cur, err = o.nav(id, ad).Reach(ctx, cur, other, true); err != nil {
 		return err
 	}
 	j.Typed()
-	return o.submitCustom(ctx, id, ad, text, cur)
+	return o.submitCustom(ctx, id, ad, text, cur, j)
 }

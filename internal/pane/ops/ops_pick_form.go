@@ -204,7 +204,7 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 	}
 	for i, a := range answers {
 		if i > 0 {
-			next, err := o.awaitNextQuestion(ctx, p.ID, ad, card.Question)
+			next, err := o.awaitNextQuestion(ctx, p.ID, ad, card)
 			if err != nil {
 				return fail(withQuestion(err, i+1))
 			}
@@ -230,7 +230,6 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 			ans = pane.PickedAnswer{Question: i + 1, Picked: picked, Custom: a.Text != ""}
 		}
 		got = append(got, ans)
-		j.Entered = true
 	}
 	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card)
 	if err != nil {
@@ -239,9 +238,9 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 	return pane.PickResult{OK: closed, State: o.stateOf(ctx, p.ID), CardClosed: closed, Answers: got}, nil
 }
 
-// awaitNextQuestion は、答えの Enter のあとに次の質問のカード（question と別の質問）が開くまで待つ（上限 accept_timeout）。
+// awaitNextQuestion は、答えの Enter のあとに次の質問のカード（card と別の質問。askcard.NextQuestion）が開くまで待つ（上限 accept_timeout）。
 // Submit の行に移った・フォームが閉じた・上限までに開かなかったときは cursor_mismatch（reason: form_ended）。
-func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Adapter, question string) (agent.Card, error) {
+func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Adapter, card agent.Card) (agent.Card, error) {
 	sub, _ := ad.(agent.Submitter)
 	var next agent.Card
 	var last []string
@@ -258,7 +257,7 @@ func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Ad
 			ended = true
 			return true
 		}
-		if c, ok := ad.ParseCard(screen); ok && c.Question != question {
+		if c, ok := ad.ParseCard(screen); ok && askcard.NextQuestion(card, c) {
 			next = c
 			return true
 		}
@@ -269,7 +268,7 @@ func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Ad
 	}
 	if !opened && askcard.TailView(ad, last) { // 次の質問の選択肢の続きの文だけでは決まらない
 		head, err := o.nav(id, ad).RevealHead(ctx)
-		if err != nil || head.Question != question {
+		if err != nil || askcard.NextQuestion(card, head) {
 			return head, err
 		}
 	}
