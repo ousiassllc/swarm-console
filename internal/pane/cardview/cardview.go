@@ -122,7 +122,7 @@ func WithForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 	}
 	c.Form = form
 	// 質問文が途中から映っているかもしれない html フォームは、画面の突き合わせ（htmlform）が決めなかった番号を文だけでは付けない。
-	if !native && c.Current == 0 && c.Question != "" && (c.Inline == nil || !c.Inline.HeadCut) {
+	if !native && c.Current == 0 && c.Question != "" && (c.Inline == nil || !c.Inline.HeadCut || onlyQuestion(form, c.Question)) {
 		c.Current = FormIndex(form, c.Question) + 1
 	}
 	if c.Inline != nil {
@@ -131,10 +131,23 @@ func WithForm(c agent.Card, form []agent.FormQuestion, native bool) agent.Card {
 	return c
 }
 
-// Undetermined は、複数の質問の html フォームで質問文が途中から映っていて、開いている質問が決まらないカードか。
+// Undetermined は、複数の質問の html フォームで質問文が途中から映っているかもしれず、開いている質問が決まらないカードか。
 // 映っている終わりの文は別の短い質問と同じことがあるので、その文と選択肢を開いている質問として扱わない（Issue #257）。
 func Undetermined(c agent.Card, form []agent.FormQuestion) bool {
-	return len(form) > 1 && c.Current == 0 && c.Inline != nil && c.Inline.HeadCut
+	return len(form) > 1 && c.Current == 0 && c.Inline != nil && c.Inline.HeadCut && !onlyQuestion(form, c.Question)
+}
+
+// onlyQuestion は、映っている文 shown がちょうど 1 つの質問の全文で、ほかの質問の終わりではないか（途中から映った別の質問ではない）。
+func onlyQuestion(form []agent.FormQuestion, shown string) bool {
+	want, ending, whole := squash(shown), 0, false
+	for _, q := range form {
+		full := squash(q.Question)
+		if want != "" && strings.HasSuffix(full, want) {
+			ending++
+			whole = whole || full == want
+		}
+	}
+	return ending == 1 && whole
 }
 
 // Blocked は Undetermined のカードを、質問文も選択肢も返さない offscreen のカードにする。

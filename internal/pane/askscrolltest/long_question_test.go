@@ -207,3 +207,43 @@ func TestUndeterminedQuestionIsBlockedAndNotAnswered(t *testing.T) {
 		t.Errorf("ops = %v answers = %v", opStrings(f), s.answers())
 	}
 }
+
+// screenForm の画面と、record の記録が違う（disabled の選択肢が画面に出ないなど）擬似端末。
+func mismatched(t *testing.T, height int, record, screen []agent.FormQuestion) (*fixture, pane.Ref, *ompForm) {
+	t.Helper()
+	f, ref := inlineFixture(t, record, "")
+	s := newOmpForm(t, f, height, screen)
+	s.start()
+	return f, ref, s
+}
+
+// 開いている質問の選択肢が記録と違い、残った並びが別の質問と同じでも、別の質問の番号と文を付けない。
+func TestSingleOptionMatchThatContradictsQuestionIsNotBound(t *testing.T) {
+	record := askForm(t, fieldset("Proceed?", "radio", "*Yes", "No"), fieldset("Delete the files?", "radio", "*Yes", "No", "Gone"), fieldset("Last", "radio", "*Up", "Down"))
+	screen := askForm(t, fieldset("Proceed?", "radio", "*Yes", "No"), fieldset("Delete the files?", "radio", "*Yes", "No"), fieldset("Last", "radio", "*Up", "Down"))
+	for _, height := range []int{6, 40} {
+		f, ref, s := mismatched(t, height, record, screen)
+		s.enter(1)
+		s.draw()
+		card, err := f.reg.Card(context.Background(), ref)
+		if err != nil || card == nil || card.Question == "Proceed?" || card.Current == 1 {
+			t.Errorf("height=%d card = %+v err = %v", height, card, err)
+		}
+	}
+}
+
+// 記録と突き合わせられなくても、質問文の全部が映っていて取り違えようがなければ、番号で答えられる。
+func TestFullyShownUnmatchedQuestionIsAnswerable(t *testing.T) {
+	record := askForm(t, fieldset("Pick A", "radio", "*Red", "Gone", "Blue"), fieldset("Pick B", "radio", "*Cat", "Gone", "Dog"), fieldset("Pick C", "radio", "*Up", "Gone", "Down"))
+	screen := askForm(t, fieldset("Pick A", "radio", "*Red", "Blue"), fieldset("Pick B", "radio", "*Cat", "Dog"), fieldset("Pick C", "radio", "*Up", "Down"))
+	for _, height := range []int{6, 8} {
+		f, ref, s := mismatched(t, height, record, screen)
+		card, err := f.reg.Card(context.Background(), ref)
+		if err != nil || card == nil || card.Question != "Pick A" || card.Current != 1 {
+			t.Fatalf("height=%d card = %+v err = %v", height, card, err)
+		}
+		if _, err := pickAsk(t, f, ref, 2, ""); err != nil || !reflect.DeepEqual(s.answers()[0], []int{2}) {
+			t.Errorf("height=%d err = %v answers = %v ops = %v", height, err, s.answers(), opStrings(f))
+		}
+	}
+}

@@ -134,7 +134,7 @@ omp の html フォーム（Issue #242）には、次の規則が加わる。
 
 - 選択肢の Enter で次の質問へ進み、最後の質問のあとは `Submit` の行へ移るので、`ask_pick` が Enter を 1 回足して確定する。最初から答えが入っていて `N of N answered` の画面でも同じ。
 - `answers` は、画面の欄の数（`N of M answered` の M）が、記録から読めた質問の数と違うと、何も送らずに（スクロールしている画面では下の `Home` だけを送ることがある）`cursor_mismatch`（`details.reason: unsupported_field`）。文字の入力欄・`select` を含むフォームは答えきれない（`n`・`text` で選択肢の質問に答えることはできるが、入力欄から先は人が操作する）。
-- `answers` は、開いている質問を記録の質問と突き合わせられない画面（`disabled` の選択肢がある、質問文も選択肢も同じ質問が複数ある、など。質問文だけが同じで選択肢が違う質問は答えられる）では `cursor_mismatch`（`details.reason: question_mismatch`）。`n`・`text` は画面の番号で答えられる。ただし、質問文が途中から映っているかもしれないスクロールした画面で突き合わせられないときは、`ask_card` は `blocked: "offscreen"`、`ask_pick` の `n`・`text` は何も送らずに（`Home` を除く）`cursor_mismatch`（`details.reason: offscreen`）。映っている終わりの文が別の短い質問と同じことがあるため。
+- `answers` は、開いている質問を記録の質問と突き合わせられない画面（`disabled` の選択肢がある、質問文も選択肢も同じ質問が複数ある、など。質問文だけが同じで選択肢が違う質問は答えられる）では `cursor_mismatch`（`details.reason: question_mismatch`）。`n`・`text` は画面の番号で答えられる。ただし、スクロールした画面で突き合わせられず、映っている文が「1 つの質問の全文で、ほかの質問の終わりではない」と言えないときは、`ask_card` は `blocked: "offscreen"`、`ask_pick` の `n`・`text` は何も送らずに（`Home` を除く）`cursor_mismatch`（`details.reason: offscreen`）。映っている終わりの文が別の短い質問と同じことがあるため。
 - 次のときも、何も送らずに（スクロールしている画面では下の `Home` だけを送ることがある）`cursor_mismatch`。`not_focused`（どの選択肢にもカーソルが無い。Esc で入力欄へ移った）・`custom_filled`（「その他」の行に文字があるのに `text` を渡した。複数選択では、その文章がチェックされていて `text` を渡さないときも）・`clipped`（スクロールしていない画面で、複数選択のチェックが全部は見えない）。
 - 複数選択の `n` は `ns: [n]` と同じで、最初から付いているチェックは外して `n` 番だけにする。`text` だけを渡すと、付いているチェックを全部外してから「その他」に入れる。
 - `text` の改行は、omp には CR（`\r`）で渡る。

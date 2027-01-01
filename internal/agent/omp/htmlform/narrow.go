@@ -30,6 +30,25 @@ func narrow(q inlineQuestion, form []agent.FormQuestion, hits []hit) []hit {
 	return hits
 }
 
+// contradicts は、選択肢の上の行 head が form[idx] の質問文ではなく、別の質問の文に読めるか。選択肢が記録と違う画面
+// （disabled の選択肢が出ないなど）では、開いていない質問だけの並びが合うことがある。
+func contradicts(head string, form []agent.FormQuestion, idx int) bool {
+	shown := squash(head)
+	matches := func(i int) bool {
+		want := squash(form[i].Question)
+		return want != "" && (strings.Contains(shown, want) || strings.HasSuffix(want, shown))
+	}
+	if shown == "" || matches(idx) {
+		return false
+	}
+	for i := range form {
+		if matches(i) {
+			return true
+		}
+	}
+	return false
+}
+
 // openByHead は hits のうち、選択肢の上の行 head に質問文の全文がある質問（複数あれば長いもの）を返す。
 // 無ければ、質問文の途中から映っているとみて、head で終わる質問を返す。
 // head の上が隠れているかもしれない（cut）ときは、短い質問文が長い質問文の終わりと同じことがあるので、両方を返す。

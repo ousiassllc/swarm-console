@@ -70,7 +70,7 @@ func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bo
 	if len(hits) > 1 {
 		hits = narrow(q, form, hits)
 	}
-	if len(hits) != 1 {
+	if len(hits) != 1 || contradicts(q.head, form, hits[0].idx) {
 		return 0, 0, false
 	}
 	return hits[0].idx, hits[0].offset, true
