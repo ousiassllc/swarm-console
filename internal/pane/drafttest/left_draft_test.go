@@ -57,3 +57,28 @@ func TestNextPasteSendsCtrlCOnlyWhenDraftIsInInput(t *testing.T) {
 		})
 	}
 }
+
+// claude は /スキル名 の 1 行目を打ってから残りを貼る。貼り付けに失敗して 1 行目だけが残っていれば、次の指示の前に捨てる。
+func TestNextPasteClearsTypedFirstLineOfFailedPaste(t *testing.T) {
+	f := newFixtureWith(t, func(e *panetest.Env) { e.Adapters["claude"] = agenttest.New(t, "claude") })
+	screen := func(input string) string { return inputScreen(t, "claude", "idle.txt", "❯", input) }
+	ref := f.single(screen(""), []string{"claude"})
+	dispatch := func(text string) (pane.DispatchResult, error) {
+		return run(t, f.env.Clock, func() (pane.DispatchResult, error) {
+			return f.op.Dispatch(context.Background(), ref, pane.DispatchArgs{Agent: "claude", Text: text})
+		})
+	}
+	f.env.Tmux.FailPaste(errors.New("paste"))
+	if res, err := dispatch("/impl #1\n1 件目の依頼の本文。"); err == nil || !res.Sent {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	f.env.Tmux.FailPaste(nil)
+	f.env.Tmux.SetScreen("%0", screen("/impl #1"))
+	before := len(f.env.Tmux.Ops())
+	if _, err := dispatch("/review #2\n次の依頼の本文。"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.env.Tmux.OpStrings()[before:]; got[0] != "keys %0 C-c" {
+		t.Fatalf("打った 1 行目を捨てずに次を入れた: %q", got)
+	}
+}

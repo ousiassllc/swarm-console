@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"strings"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -80,10 +81,12 @@ func (o *Operator) discardLeft(ctx context.Context, id string, ad agent.Adapter)
 	return o.discardDraft(ctx, id, ad)
 }
 
-// holds は入力欄に text か貼り付けの印が残っていると読めるか。
+// holds は入力欄に text か貼り付けの印が残っていると読めるか。/スキル名 の 1 行目だけを打って残りの貼り付けに失敗すると
+// （agent.SlashTyper）、入力欄には 1 行目だけが残るので、それも残りとみなす。
 func holds(ir agent.InputReader, rd pane.Reading, text string) bool {
 	input, pasted := ir.InputText(agent.NewScreen(rd.Lines))
-	return pasted || screencheck.InInput(input, text)
+	first, _, slash := screencheck.SplitSlashCommand(text)
+	return pasted || screencheck.InInput(input, text) || slash && strings.Join(strings.Fields(input), " ") == strings.Join(strings.Fields(first), " ")
 }
 
 // discardUndelivered は、送れなかった指示を入力欄に残さない（discardLeft）。idle と読めなければ何も送らない。
