@@ -36,6 +36,7 @@ type FakeTmux struct {
 	captureErr  map[string]error
 	listErr     error
 	pasteErr    error
+	keysErr     func(keys []string) error
 	serverStart string
 	version     string
 	ops         []Op
@@ -194,9 +195,22 @@ func (f *FakeTmux) Capture(_ context.Context, id string, _ int) (string, error) 
 	return f.screens[id], nil
 }
 
-// SendKeys は記録する。
+// FailKeys は SendKeys の結果を fn が返すエラーにする（nil で戻す）。失敗した送信も記録し、OnOp も呼ぶ（時間切れでもキーは届いていることがある）。
+func (f *FakeTmux) FailKeys(fn func(keys []string) error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.keysErr = fn
+}
+
+// SendKeys は記録する。FailKeys があれば、記録したうえでその結果を返す。
 func (f *FakeTmux) SendKeys(_ context.Context, id string, keys ...string) error {
 	f.record(Op{Kind: "keys", ID: id, Keys: append([]string(nil), keys...)})
+	f.mu.Lock()
+	fail := f.keysErr
+	f.mu.Unlock()
+	if fail != nil {
+		return fail(keys)
+	}
 	return nil
 }
 

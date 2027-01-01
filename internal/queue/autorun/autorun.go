@@ -91,6 +91,9 @@ func (r *Runner) pass(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		for _, c := range r.s.Reconfirm(snap) { // 受理を確かめきれなかった依頼を、画面が読めたので確かめ直す
+			r.wg.Go(func() { r.runOne(c) })
+		}
 		if !r.s.Claimable(snap) {
 			return nil
 		}

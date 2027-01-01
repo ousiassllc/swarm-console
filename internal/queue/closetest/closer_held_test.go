@@ -47,7 +47,8 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g.WantHeldReport(t, held, queue.CloseSuperseded) // 予約した時点（送る前）に出ている
+			g.BeforeDispatch(ref)
+			g.WantHeldReport(t, held, queue.CloseSuperseded) // 貼る直前（送る前）に出ている
 			g.AcceptDispatch(ref)
 			release()
 		}},

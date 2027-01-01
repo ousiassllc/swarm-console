@@ -87,7 +87,7 @@ func (s *Scheduler) FlushHeldReports() {
 	}
 }
 
-// supersedeHeldLocked は paneID に次の作業を入れる前に、通知を置いている対象を外して、通知を出す待ちに移す（Issue #261）。wait_timeout を出したあとの対象も外す（送っている間に自動クローズが決めて、前の作業の通知を重ねないように）。ほかの対象は、受理されるまで残す（送れなかったら自動クローズの対象のまま）。変わったら true。
+// supersedeHeldLocked は paneID に次の作業を入れる前に、通知を置いている対象を外して、通知を出す待ちに移す（Issue #261）。wait_timeout を出したあとの対象も外す（送っている間に自動クローズが決めて、前の作業の通知を重ねないように）。ほかの対象は、受理されるまで残す（送れなかったら自動クローズの対象のまま）。順番待ちは予約したとき、手の dispatch は貼る直前（BeforeDispatch）に呼ぶ。変わったら true。
 func (s *Scheduler) supersedeHeldLocked(paneID string) bool {
 	return s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return c.Pane == paneID && (c.Held != nil || c.TimedOut) })
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -13,7 +14,8 @@ import (
 )
 
 // SendFunc は予約済みの 1 件を実際に送る処理（tmux の操作）。ロックの外で呼ばれる。
-// accepted は omp が指示を受け取ったか（Ops.Dispatch の accepted）。送れなかったときは err を返す。
+// accepted は omp が指示を受け取ったか（Ops.Dispatch の accepted）。送れなかったときは err を返す。受理されたか決められなければ ErrUnconfirmed。
+// c.Confirm なら貼らずに、前に送った指示が受理されたかだけを確かめる。
 type SendFunc func(ctx context.Context, c Claim) (accepted bool, err error)
 
 // CloseFunc はペインを閉じる処理（pane_close と同じ経路。ClosePane）。閉じられなかったときは err を返す。
@@ -54,14 +56,22 @@ func ClosePane(o pane.Ops) CloseFunc {
 // Run は c を send で送り、結果をロックの中で反映する。送る前に「送り始めた」ことを保存する（再起動のとき、送ったか分からない依頼を二重に送らないため）。受理された → 一覧から外し、重複判定用の記録（作業中）を持つ。
 // 受理されなかった（accepted: false）→ ペインを closePane で閉じて 1 回だけ再送する（回数は保存し、再起動でも戻らない）。
 // 再送も受理されない・閉じられない・送れない → failed（予約を解除し、次の待ちを流せるようにする）。
+// 受理されたか決められない（ErrUnconfirmed）→ starting のまま持ち、画面が読めたら確かめ直す（failed ではないので accepted は true）。
 // 返す err は send のエラーそのもの（受理されなかっただけなら nil、accepted は false）。closePane が nil なら再送しない。
 func (s *Scheduler) Run(ctx context.Context, c Claim, send SendFunc, closePane CloseFunc) (accepted bool, err error) {
+	if c.Confirm {
+		return s.confirm(ctx, c, send, closePane)
+	}
 	s.FlushHeldReports() // このペインの前の作業の置いた通知は、指示文を送る前に出す（Issue #261）
 	if err := s.markSending(c); err != nil {
 		s.requeue(c)
 		return false, err
 	}
 	accepted, err = send(ctx, c)
+	if errors.Is(err, ErrUnconfirmed) {
+		s.holdUnconfirmed(c)
+		return true, nil
+	}
 	if err == nil && accepted {
 		s.markAccepted(c)
 		return true, nil
@@ -102,6 +112,9 @@ func (s *Scheduler) resend(ctx context.Context, c Claim, send SendFunc, closePan
 	c.Entry.Resends = MaxResends   // 送る側に、もう送り直さない回だと伝える
 	accepted, err := send(ctx, c)
 	switch {
+	case errors.Is(err, ErrUnconfirmed):
+		s.holdUnconfirmed(c)
+		return true, nil
 	case err != nil:
 		s.Fail(c, string(apperr.As(err).Code))
 		return false, err
@@ -171,18 +184,26 @@ func (s *Scheduler) requeue(c Claim) {
 
 // markAccepted は c を一覧から外し、作業中として重複判定用に残す（accepted 後）。
 func (s *Scheduler) markAccepted(c Claim) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.acceptClaimLocked(c)
+}
+
+func (s *Scheduler) acceptClaimLocked(c Claim) {
 	if c.PaneState == agent.StateShell && c.Entry.NoteGiven { // 起動した。queue_get の note も、ペインのメモと同じく起動の引数が勝つ
 		c.Entry.Note = tasknote.WithStart(c.Entry.Note, agent.StartOptions{Model: c.Entry.Model, Thinking: c.Entry.Thinking})
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.acceptLocked(&c.Entry, c.Ref.ID, c.Ref.Pos)
+	at := c.sentAt
+	if at.IsZero() {
+		at = s.clk.Now()
+	}
+	s.acceptLocked(&c.Entry, c.Ref.ID, c.Ref.Pos, at)
 }
 
-// acceptLocked は e を一覧から外し、受理済みの記録（作業中）に移す。e は entries の要素でもよい（先に必要な項目を写す）。
-func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string) {
+// acceptLocked は e を一覧から外し、受理済みの記録（作業中）に移す。e は entries の要素でもよい（先に必要な項目を写す）。at は受理した時刻。
+func (s *Scheduler) acceptLocked(e *Entry, paneID, panePos string, at time.Time) {
 	a := active{
-		Key: e.Key(), QueueID: e.ID, Session: e.Session, Pane: paneID, PanePos: panePos, AcceptedAt: s.clk.Now(),
+		Key: e.Key(), QueueID: e.ID, Session: e.Session, Pane: paneID, PanePos: panePos, AcceptedAt: at,
 		Repo: e.Repo, Skill: e.Skill, Issues: slices.Clone(e.Issues), PR: e.PR, Title: e.Title, NoAutoClose: e.NoAutoClose, NotifyID: e.NotifyID,
 		Cwd: e.Cwd, PluginDir: e.PluginDir,
 	}

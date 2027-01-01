@@ -110,6 +110,7 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	if err != nil {
 		return toolkit.Result{}, err
 	}
+	args.BeforePaste = func() { e.Queue.BeforeDispatch(ref) } // 前の作業の置いた通知は、検証が通って貼る直前に出す
 	res, err := e.Ops.Dispatch(ctx, ref, args)
 	if err == nil && (res.Accepted || res.Unknown) {
 		// 受理された（確かめきれないものを含む）ら、そのペインの前の依頼の自動クローズの対象を外す（手で流した作業は対象にしない）。

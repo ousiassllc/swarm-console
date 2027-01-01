@@ -216,6 +216,10 @@ type DispatchArgs struct {
 	// DiscardUndelivered は、送れなかった（受理していない根拠がある）ときに、idle を確かめて入力欄の指示を捨てる。
 	// 順番待ちの再送のあと（もう送り直さない回）で使う（Issue #258）。
 	DiscardUndelivered bool
+	// Confirm は貼らずに、前の Dispatch が受理を確かめきれなかった同じ Text を確かめ直す（DispatchResult.Undecided のあと）。
+	Confirm bool
+	// BeforePaste は検証が通り、指示文を貼る直前に 1 回呼ぶ（何も送らずに断ったときは呼ばない）。nil なら何もしない。
+	BeforePaste func()
 }
 
 // DispatchResult は dispatch の結果。メモの保存は呼び出し側（tools）が行う。

@@ -62,17 +62,18 @@ type Scheduler struct {
 	holdLimit time.Duration                                             // Options.HoldLimit
 	recovered func(context.Context, string, map[string]json.RawMessage) // Options.Recovered
 
-	flushMu    sync.Mutex // FlushHeldReports の直列化（mu より先に取る）
-	mu         sync.Mutex
-	entries    []*Entry              // 作った順。waiting・starting・failed
-	active     []active              // 受理済み（ペインが作業中）の重複判定用
-	closable   []closable            // 受理したペインが idle に戻った依頼（自動クローズの対象。ペインごとに 1 件）
-	plugins    pluginpane.Records    // plugin_dir つきで起動して idle にいるペイン（Issue #203。ペインごとに 1 件）
-	pending    []pendingReport       // 決める前に対象から外れた、置いていた pane.idle_report の出す待ち（FlushHeldReports が出す）
-	dedicated  dedicatedpane.Records // 専用のペイン（Issue #234。流す先に選ばない・自動クローズしない）
-	reserved   map[string]string     // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
-	restored   []string              // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
-	dispatched uint64                // 通常の dispatch の予約が解けた回数（lockFresh が、その前の古いスナップショットで空きを選ばない）
+	flushMu     sync.Mutex // FlushHeldReports の直列化（mu より先に取る）
+	mu          sync.Mutex
+	entries     []*Entry               // 作った順。waiting・starting・failed
+	active      []active               // 受理済み（ペインが作業中）の重複判定用
+	closable    []closable             // 受理したペインが idle に戻った依頼（自動クローズの対象。ペインごとに 1 件）
+	plugins     pluginpane.Records     // plugin_dir つきで起動して idle にいるペイン（Issue #203。ペインごとに 1 件）
+	pending     []pendingReport        // 決める前に対象から外れた、置いていた pane.idle_report の出す待ち（FlushHeldReports が出す）
+	dedicated   dedicatedpane.Records  // 専用のペイン（Issue #234。流す先に選ばない・自動クローズしない）
+	reserved    map[string]string      // ペイン ID → 予約の持ち主（queue_id。通常の dispatch は dispatchOwner）
+	unconfirmed map[string]unconfirmed // ペイン ID → 受理を確かめきれていない依頼（starting のまま予約を持つ）
+	restored    []string               // queue.json から読んだ starting の queue_id（Reconcile が 1 度だけ片付ける）
+	dispatched  uint64                 // 通常の dispatch の予約が解けた回数（lockFresh が、その前の古いスナップショットで空きを選ばない）
 
 	wake chan struct{} // 待ちを流せるかもしれない変化があった印（容量 1。まとめて 1 回）
 }
@@ -97,7 +98,7 @@ func New(opts Options) (*Scheduler, error) {
 	}
 	s := &Scheduler{
 		clk: opts.Clock, log: opts.Logger, panes: opts.Panes, events: opts.Events, path: opts.Path, exclude: opts.Exclude, holdLimit: cmp.Or(opts.HoldLimit, DefaultHoldLimit),
-		newID: opts.NewID, write: opts.Write, recovered: opts.Recovered, reserved: map[string]string{}, wake: make(chan struct{}, 1),
+		newID: opts.NewID, write: opts.Write, recovered: opts.Recovered, reserved: map[string]string{}, unconfirmed: map[string]unconfirmed{}, wake: make(chan struct{}, 1),
 	}
 	if s.clk == nil {
 		s.clk = clock.Real{}
@@ -260,6 +261,7 @@ func (s *Scheduler) expireLocked() bool {
 // （closable）に移す（shell に戻った・消えたものは移さない。閉じるものが無い）。自動クローズの対象のうち、別のペインになったものも外す。
 // 書き込みを伴うので、読むだけのツール（queue_list・queue_get。/report にも出る）からは呼ばない。
 func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
+	s.acceptUnconfirmedLocked(snap)
 	changed := s.expireLocked()
 	keptActive := s.active[:0]
 	for _, a := range s.active {
@@ -282,17 +284,4 @@ func (s *Scheduler) refreshLocked(snap *pane.Snapshot) {
 	if changed {
 		s.saveBestEffortLocked()
 	}
-}
-
-func (s *Scheduler) entryLocked(id string) (*Entry, int) {
-	for i, e := range s.entries {
-		if e.ID == id {
-			return e, i
-		}
-	}
-	return nil, -1
-}
-
-func (s *Scheduler) removeLocked(i int) {
-	s.entries = append(s.entries[:i], s.entries[i+1:]...)
 }

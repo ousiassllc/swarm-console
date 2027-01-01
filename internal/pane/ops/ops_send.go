@@ -88,6 +88,11 @@ func (o *Operator) pasteLocked(ctx context.Context, ref pane.Ref, text string) (
 	if ad, err = o.adapterFor(p); err != nil {
 		return res, p, nil, start, err
 	}
+	if p.State == agent.StateIdle {
+		if err := o.clearDraft(ctx, p, ad); err != nil {
+			return res, p, nil, start, err
+		}
+	}
 	start = o.deps.Clock.Now()
 	d, err := o.pasteAndAccept(ctx, p.ID, ad, p.AgentPID, text, p.State, o.deps.Cfg.AcceptTimeout, false)
 	if err != nil {

@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -58,6 +59,7 @@ func (o *Operator) closePane(ctx context.Context, ref pane.Ref) (pane.CloseResul
 		if err := o.discardDraft(ctx, p.ID, ad); err != nil {
 			return res, err
 		}
+		o.drafts.forget(p.ID)
 		exit := ad.ExitCommand()
 		if err := o.typeLine(ctx, p.ID, exit); err != nil {
 			return res, err
@@ -132,6 +134,9 @@ func (o *Operator) waitShell(ctx context.Context, p pane.PaneState) error {
 	return nil
 }
 
+// errMenuUnconfirmed は貼り付けの確認メニューが閉じていると確かめられなかったこと（画面が読めない・閉じない）。
+var errMenuUnconfirmed = errors.New("貼り付けの確認メニューが閉じたことを確かめられません")
+
 // closeAttempts は cd ~ と clear で入力欄を片付ける回数の上限（1 回やり直す。Issue #193）。
 const closeAttempts = 2
 
@@ -146,17 +151,15 @@ func (o *Operator) clearInput(ctx context.Context, id string) error {
 
 // discardDraft はエージェントの入力欄に残った文字を、送らずに捨てる（C-c 1 回。omp・claude・codex とも入力欄を空にする）。
 // 残したまま終了コマンドを打つと、残った指示に /exit が付いて送信され、作業が動き出す（Issue #259）。
-// 貼り付けの確認メニューが開いていれば、C-c はメニューに効くので、先に閉じる。
+// 貼り付けの確認メニューが開いていれば、C-c はメニューに効くので、先に閉じる。画面が読めるまで待ち、メニューが無いと確かめられなければ
+// C-c を送らずエラーにする（入力欄に残ったまま終了コマンドを打たない）。
 func (o *Operator) discardDraft(ctx context.Context, id string, ad agent.Adapter) error {
-	if pm, ok := ad.(agent.PasteMenu); ok {
-		if _, rd := o.look(ctx, id, ad); pm.PasteMenuOpen(agent.NewScreen(rd.Lines)) {
-			if err := o.sendKeys(ctx, id, pm.PasteMenuClose().Name); err != nil {
-				return err
-			}
-			if err := o.sleep(ctx, fixedWait); err != nil {
-				return err
-			}
-		}
+	closed, err := o.closePasteMenu(ctx, id, ad, o.deps.Clock.Now().Add(o.deps.Cfg.AcceptTimeout))
+	if err != nil {
+		return err
+	}
+	if !closed {
+		return apperr.Wrap(apperr.TmuxError, errMenuUnconfirmed, "reason", "paste_menu_unconfirmed")
 	}
 	if err := o.sendKeys(ctx, id, "C-c"); err != nil {
 		return err
