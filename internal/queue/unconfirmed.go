@@ -41,7 +41,7 @@ func (s *Scheduler) acceptUnconfirmedLocked(snap *pane.Snapshot) {
 	}
 }
 
-// Reconfirm は snap で idle と読めた未確認の依頼を返す。呼び出し側が Run に渡すと、会話の記録で確かめ直し、送れていなければ再送か failed にする。
+// Reconfirm は snap で idle と読めた未確認の依頼を返す。呼び出し側が Run に渡すと、貼り直さずに確かめ直し、送れていない根拠があれば再送か failed、確かめきれなければ受理済みにする。
 // 作業中と読めたものは受理済みに、shell に戻った・消えたものは failed（not_accepted）にする。まだ読めないものは持ち続ける。
 func (s *Scheduler) Reconfirm(snap *pane.Snapshot) []Claim {
 	s.mu.Lock()
@@ -70,7 +70,8 @@ func (s *Scheduler) Reconfirm(snap *pane.Snapshot) []Claim {
 	return again
 }
 
-// confirm は未確認だった c を、貼り直さずに確かめる。まだ確かめられなければ、もう一度持つ。送れていなければ、受理されなかったときと同じく再送する。
+// confirm は未確認だった c を、貼り直さずに確かめる。まだ確かめられなければ、もう一度持つ。送れていない根拠があれば、受理されなかったときと同じく再送する。
+// idle でも根拠が無いものは send が accepted を返し、受理済みとして持つ（二重に実行させない。Issue #258）。
 func (s *Scheduler) confirm(ctx context.Context, c Claim, send SendFunc, closePane CloseFunc) (bool, error) {
 	accepted, err := send(ctx, c)
 	switch {

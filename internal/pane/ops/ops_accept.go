@@ -16,7 +16,7 @@ type delivery struct {
 	pasted   bool // 本文の全部を貼り終えた
 	accepted bool // 受理を確かめた（画面か、会話の記録）
 	unknown  bool // Enter は送ったが、受理したかどうかを確かめきれなかった（失敗ではない。Issue #258）
-	// notDelivered は unknown のうち、待ちの終わりに idle で、会話の記録（使えるとき）にも無い。
+	// notDelivered は unknown のうち、待ちの終わりに idle で、送れていない根拠があること（会話の記録に無い・Enter のあとずっと画面が読めて作業中にならなかった・入力欄に残っている）。
 	notDelivered bool
 	state        agent.State // unknown のとき、待ちの終わりに読んだ状態
 }
@@ -57,8 +57,10 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 	keyErr := o.sendKeys(ctx, id, "Enter")
 	wasWorking := prior == agent.StateWorking || prior == agent.StateStalled
 	resends, seen := 0, false
+	blind := false // Enter のあと、画面が読めない間があった（その間に受理して終えたかもしれない）
 	d.accepted, err = o.waitFor(ctx, max(deadline.Sub(o.deps.Clock.Now()), 0), pollStep, func(ctx context.Context) bool {
 		st, rd := o.look(ctx, id, ad)
+		blind = blind || st == agent.StateUnknown
 		if st == agent.StateWorking && (!wasWorking || o.landed(ad, rd, text, firstEnter)) {
 			seen = true
 			return true
@@ -66,7 +68,7 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 		now := o.deps.Clock.Now()
 		if now.Sub(lastProbe) >= enterRetryStep {
 			lastProbe = now
-			if o.recorded(ctx, id, ad, pid, text, since) {
+			if found, _ := o.recorded(ctx, id, ad, pid, text, since); found {
 				return true
 			}
 		}
@@ -93,10 +95,12 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 		o.deps.Unaccepted.Mark(id, firstEnter)
 	}
 	if !d.accepted {
-		d.state = o.settledState(ctx, id) // 覚えたあとに読むので、ログに作業の跡があれば idle にならない
-		d.accepted = o.recorded(ctx, id, ad, pid, text, since)
+		var gap bool
+		d.state, gap = o.settledState(ctx, id) // 覚えたあとに読むので、ログに作業の跡があれば idle にならない
+		var readable bool
+		d.accepted, readable = o.recorded(ctx, id, ad, pid, text, since)
 		d.unknown = !d.accepted
-		d.notDelivered = d.unknown && d.state == agent.StateIdle
+		d.notDelivered = d.unknown && d.state == agent.StateIdle && (readable || (!blind && !gap) || o.leftInInput(ctx, id, ad, text))
 	}
 	if resends > 0 {
 		o.logResendOutcome(id, resends, o.deps.Clock.Now().Sub(firstEnter), d.accepted, keyErr != nil)
@@ -114,22 +118,22 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 // settleWindow は受理待ちの終わりに状態を読めなかったとき、読めるまで取り直す上限（1 回の失敗で不明と決めない。Issue #258）。
 const settleWindow = 3 * time.Second
 
-// settledState は id の状態。読めなければ settleWindow まで取り直す。
-func (o *Operator) settledState(ctx context.Context, id string) agent.State {
-	st := agent.StateUnknown
+// settledState は id の状態。読めなければ settleWindow まで取り直す。gap は読めない回があったか。
+func (o *Operator) settledState(ctx context.Context, id string) (st agent.State, gap bool) {
 	_, _ = o.waitFor(ctx, settleWindow, refreshStep, func(ctx context.Context) bool {
 		st = o.stateOf(ctx, id)
+		gap = gap || st == agent.StateUnknown
 		return st != agent.StateUnknown
 	})
-	return st
+	return st, gap
 }
 
-// recorded は、会話の記録に since 以降のユーザーの指示として text があるか（agent.ReactionProbe。omp）。
+// recorded は、会話の記録に since 以降のユーザーの指示として text があるか（found）と、記録を読めて「無い」ことも根拠にできるか（readable）（agent.ReactionProbe。omp）。
 // 画面の描き直しが遅れる・止まる高負荷でも、受理したことを読める。pid が 0（shell から起動した直後）はスナップショットを取り直して探す。
-func (o *Operator) recorded(ctx context.Context, id string, ad agent.Adapter, pid int, text string, since time.Time) bool {
+func (o *Operator) recorded(ctx context.Context, id string, ad agent.Adapter, pid int, text string, since time.Time) (found, readable bool) {
 	rp, ok := ad.(agent.ReactionProbe)
 	if !ok || !screencheck.Distinctive(text) {
-		return false
+		return false, false
 	}
 	if pid == 0 {
 		if snap, err := o.reg.Refresh(ctx); err == nil {
@@ -139,10 +143,11 @@ func (o *Operator) recorded(ctx context.Context, id string, ad agent.Adapter, pi
 		}
 	}
 	if pid == 0 {
-		return false
+		return false, false
 	}
 	basis := rp.Reaction(pid, since, text).Basis
-	return basis == agent.BasisUserMessage || basis == agent.BasisUserMessageNoAns
+	found = basis == agent.BasisUserMessage || basis == agent.BasisUserMessageNoAns
+	return found, basis != agent.BasisRecordUnreadable && basis != agent.BasisUnsupported
 }
 
 // input は text を入力欄へ載せる（Enter は送らない）。sent は 1 文字でも入力欄へ送ったか。

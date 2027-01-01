@@ -178,6 +178,7 @@ type Key struct {
 
 // 任意のインターフェース（アダプタが Adapter に加えて実装する）：
 //   PasteMenu・Submitter・Toggler・WorkProbe・TurnProbe・ReactionProbe（omp。Issue #120）・OutcomeProbe・JobProbe（omp。自動クローズ。Issue #177）、
+//   InputReader（omp・claude・codex。Issue #258）：入力欄に載っている文字。送ったはずの指示が残っているかを確かめる。
 //   Native（omp。Issue #121）：tern の画面（TSP）のペインを会話の記録から読む。
 type Native interface {
     NativeTitle(title string) bool                           // pane_title が tern の画面か（omp は "tsp;" で始まる）

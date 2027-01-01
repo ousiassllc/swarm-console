@@ -229,8 +229,8 @@ type DispatchResult struct {
 	Accepted bool
 	// Unknown は Enter を送ったが受理を確かめきれなかったこと（Accepted は false。失敗とは扱わない。Issue #258）。
 	Unknown bool
-	// NotDelivered は Unknown のうち、待ちの終わりに画面が idle と読め、会話の記録（使えるとき）にも指示が無いこと
-	// （送れていない根拠がある。順番待ちは受理されなかったものとして扱う）。
+	// NotDelivered は Unknown のうち、画面が idle で、送れていない根拠があること（会話の記録を読めて指示が無い・Enter のあとずっと画面が読めて
+	// 作業中にならなかった・入力欄に指示が残っている）。順番待ちは受理されなかったものとして扱う。
 	NotDelivered bool
 	Started      bool
 	// Sent は指示文を実際に貼り付けて Enter を送ったか。呼び出し側はこれでメモの保存と sent を決める

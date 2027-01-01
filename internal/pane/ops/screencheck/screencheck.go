@@ -122,6 +122,21 @@ func OnScreen(lines []string, text string) bool {
 	return false
 }
 
+// InInput は、入力欄の文字 input に text が残っているか（折り返しを吸収するため空白を除いて比べる）。
+// 末尾 30 字が input の末尾と一致すること。別の文にも含まれうる短い text（Distinctive でない）は、全体が一致すること。
+func InInput(input, text string) bool {
+	in, want := squash(input), squash(text)
+	if !Distinctive(text) {
+		return want != "" && in == want
+	}
+	if rs := []rune(want); len(rs) > 30 {
+		want = string(rs[len(rs)-30:])
+	}
+	return strings.HasSuffix(in, want)
+}
+
+func squash(s string) string { return strings.Join(strings.Fields(s), "") }
+
 // recordMinRunes は、会話の記録を受理の根拠にする本文の最小の長さ（空白を除いた文字数）。
 // 記録との照合は部分一致なので、短い本文（"y" など）は別の指示にも含まれる。短い本文は画面だけで確かめる。
 const recordMinRunes = 16
