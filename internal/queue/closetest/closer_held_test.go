@@ -30,7 +30,7 @@ func (g *closeRig) hold(t *testing.T) queue.Target {
 }
 
 // wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる。
-// 中身（要点）は置いたときのまま。
+// wait_timeout は中身が置いたときのまま。superseded は状態を superseded にして完了と読めないようにし、置いたときの要点は HeldSummary に分ける。
 func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string) {
 	t.Helper()
 	rs := g.Sink.idleReports()
@@ -41,8 +41,16 @@ func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string
 	if r.Closed || r.CloseReason != reason || r.QueueID != held.QueueID || !r.AcceptedAt.Equal(held.AcceptedAt) {
 		t.Errorf("closed = %v, reason = %q, queue_id = %q (want %q)", r.Closed, r.CloseReason, r.QueueID, held.QueueID)
 	}
-	if r.Summary != reportsummary.FromBytes([]byte(doneReport)) || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
+	held0 := reportsummary.FromBytes([]byte(doneReport))
+	wantSummary, wantHeld := held0, (*reportsummary.Summary)(nil)
+	if reason == queue.CloseSuperseded {
+		wantSummary, wantHeld = reportsummary.Summary{OK: true, Status: "superseded"}, &held0
+	}
+	if r.Summary != wantSummary || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
 		t.Errorf("summary = %+v, report_path = %q, idle = %v", r.Summary, r.ReportPath, r.IdleSince)
+	}
+	if (r.HeldSummary == nil) != (wantHeld == nil) || (wantHeld != nil && *r.HeldSummary != *wantHeld) {
+		t.Errorf("held_summary = %+v, want %+v", r.HeldSummary, wantHeld)
 	}
 	if r.Session != "0" || r.Pane != closePane || r.PaneLocal != closePane || r.PaneID != "%1" || r.Repo != "o/r" || r.Skill != "issue-sweep" || r.Title != "t" {
 		t.Errorf("report = %+v", r)

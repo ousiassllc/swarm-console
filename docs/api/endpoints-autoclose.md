@@ -36,7 +36,7 @@
 
 出さずに置いた回は、決める前に対象から外れても出ないまま消さない。置いたときに読んだ要点・最終報告のパス・入力待ちを見始めた時刻を `queue.json` の対象に残し、次のときは閉じずに、`closed: false` の件を出す（再起動をまたいでも出す）。
 
-- `close_reason: "superseded"`：決める前に対象から外れた（順番待ちの次の依頼・手で流した `dispatch` がそのペインに入る、ペインが `shell` になった・消えた、別のエージェント・tmux サーバーになった）。1 回だけ出す。`status`・`summary` は置いたときに読んだ要点のまま（その作業の完了通知はこの 1 件。`queue_id`・`close_reason` で前の作業のものと分かる。Issue #261）。次の依頼・手の `dispatch` では、ペインを予約した時点（指示文を送る前）に送信箱へ入れる。`event_id` は決めたときと同じ値。送りは非同期なので、受け手が応答せず再送になったときは、次の作業が始まったあとに届くことがある（前の作業のものかは `queue_id` で見分ける）。
+- `close_reason: "superseded"`：決める前に対象から外れた（順番待ちの次の依頼・手で流した `dispatch` が受理された、ペインが `shell` になった・消えた、別のエージェント・tmux サーバーになった）。1 回だけ出す。次の依頼・手の `dispatch` では、ペインを予約した時点（指示文を送る前）に送信箱へ入れる（Issue #261）。送りは非同期なので、受け手が応答せず再送になったときは、次の作業が始まったあとに届くことがある（前の作業のものかは `status`・`queue_id` で見分ける）。置いたときの「完了」などはもう言えないので、`status`・`summary.status` は `"superseded"`（ほかの要点は空）にし、置いたときに読んだ要点は `held_summary`（`summary` と同じ形）に分ける。`event_id` は決めたときと同じ値。
 - ペインが `working`・`asking`・`stalled` になっただけ（omp の再開など）では、置いた通知を出さず、対象にも残す。動いている間は待つ上限（次項）に数えない。`idle` に戻ったら上限を数え直し、次の入力待ちで出す通知（`done`・`status_pending` など）が、その依頼の 1 件になる（`superseded` を出してから、もう 1 件出すことにならない）。再起動をまたいでも変わらない。
 - `close_reason: "wait_timeout"`：置いてから `[ops] autoclose_hold_limit`（既定 5 分）たっても決まらない（ジョブ行が残る・`idle` が続かないなど）。置いた通知を、置いたときの要点のまま出すが、対象からは外さず、閉じてよくなれば閉じる（閉じている最中は触らない）。そのあとに自動クローズが決めた通知（`closed: true`・`done` など）は、`wait_timeout` の件とは別の `event_id` で出す（受け手が捨てない）。`wait_timeout` の `event_id` は、この続きが無いときと同じ値。
 
@@ -59,7 +59,8 @@
 |------|------|
 | `queue_id` | `dispatch_task` の依頼。対象でないペイン（手で `dispatch` したペインを含む）は `""` |
 | `note.accepted_via` | 受理の経路（`task`・`manual`。無ければ `""`）。`note` の形を固定するので、メモが無くても常に出す |
-| `status` | 要点の状態行（`summary.status` と同じ。読めない・無いときは `""`） |
+| `status` | 要点の状態行（`summary.status` と同じ。読めない・無いときは `""`。`superseded` の件は `"superseded"`） |
+| `held_summary` | `close_reason` が `superseded` の件だけ。置いたときに読んだ要点（`summary` と同じ形）。ほかの件には出さない |
 | `closed` | 閉じたか |
 | `close_reason` | `done`（閉じた）・`status_pending`・`status_failed`・`status_missing`・`status_unknown`・`unobservable`（ジョブ行を読めないエージェント）・`archive_report_failed`・`archive_note_failed`・`close_failed`・`superseded`（決める前に対象から外れた）・`wait_timeout`（置いてから 5 分たっても決まらない。閉じずに通知だけ出す）・`not_target` |
 | `report_archive`・`note_archive` | 閉じる前に控えを置いたパス（サーバーが組み立てたものだけ）。閉じなかったとき・メモが無いときは `""` |

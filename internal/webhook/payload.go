@@ -59,6 +59,9 @@ type Payload struct {
 	NoteArchive   string `json:"note_archive"`
 	// NoteArchived は pane_close の note_archived と同じ意味（閉じたとき、メモを履歴へ移したか）。閉じなかった・メモが無い・移せなかったときは false。
 	NoteArchived bool `json:"note_archived"`
+	// HeldSummary は close_reason が superseded のときだけ出す、出さずに置いたときに読んだ要点。そのとき summary・status は superseded で、
+	// 置いたときの「完了」などは読み取れない（もう言えないので）。ほかの件には出さない。
+	HeldSummary *reportsummary.Summary `json:"held_summary,omitempty"`
 }
 
 // CloseNotTarget は自動クローズの対象でないペインの pane.idle_report の close_reason。
