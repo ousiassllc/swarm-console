@@ -6,13 +6,14 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/render"
+	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
 
 // Issue #224 確かめ方 1: skill: pr-flow と pr を付けた dispatch_task が受け付けられ、PR 番号と旗つきの指示が omp に届く。
 // 旗は comment の 1 行目から command に写る（--fix・--post-comments・--merge の順）。comment 全文は末尾の条件にも残る。
 func TestPRFlowSentWithPRAndFlags(t *testing.T) {
-	e := newEnv(t, allFree())
-	res := e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"head":"`+hexSHA+`","comment":"--merge --fix --post-comments\n補足の条件"`))
+	e := newEnv(t, taskenv.AllFree())
+	res := e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":12,"head":"`+hexSHA+`","comment":"--merge --fix --post-comments\n補足の条件"`))
 	if res["accepted"] != true || res["pane"] != "T1" {
 		t.Fatalf("応答 = %v", res)
 	}
@@ -22,7 +23,7 @@ func TestPRFlowSentWithPRAndFlags(t *testing.T) {
 		Profile: "pr-flow-merge", ExtraRules: []string{"--merge --fix --post-comments", "補足の条件"},
 		Profiles: *e.Deps.Profiles, ReportDir: e.Cfg.ReportDir, Pos: "T1",
 	})
-	sent := e.ops.last().Text
+	sent := e.Rec.Last().Text
 	if err != nil || sent != want {
 		t.Errorf("sent = %q\nwant %q (err=%v)", sent, want, err)
 	}
@@ -77,25 +78,25 @@ func TestPRFlowInvalidArgs(t *testing.T) {
 		{"base あり", `"skill":"pr-flow","pr":1,"base":"main"`, "base"},
 		{"--base を comment に", `"skill":"pr-flow","pr":1,"comment":"--base main"`, "comment"},
 	}
-	e := newEnv(t, allFree())
+	e := newEnv(t, taskenv.AllFree())
 	for _, c := range cases {
-		_, err := e.call(t, "dispatch_task", e.task(c.extra))
-		if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != c.field {
+		_, err := e.Call(t, "dispatch_task", e.Task(c.extra))
+		if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != c.field {
 			t.Errorf("%s: field = %v, want %s", c.name, d["field"], c.field)
 		}
 	}
-	if e.ops.total() != 0 || len(e.list(t)) != 0 {
-		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
+	if e.Rec.Total() != 0 || len(e.List(t)) != 0 {
+		t.Errorf("送信 %d 件・一覧 %d 件", e.Rec.Total(), len(e.List(t)))
 	}
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":1`)) // pr だけなら通る
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":1`)) // pr だけなら通る
 }
 
 // pr は pr-flow と merge-closeout だけのもの。ほかの skill に付けると、今までどおり invalid_args。
 func TestPROnOtherSkillsStillInvalid(t *testing.T) {
-	e := newEnv(t, allFree())
+	e := newEnv(t, taskenv.AllFree())
 	for _, extra := range []string{`"skill":"issue-sweep","issues":[1],"pr":2`, `"skill":"code-review","pr":2`, `"skill":"pr-batch","prs":[1],"pr":2`} {
-		_, err := e.call(t, "dispatch_task", e.task(extra))
-		if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "pr" {
+		_, err := e.Call(t, "dispatch_task", e.Task(extra))
+		if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != "pr" {
 			t.Errorf("%s: field = %v", extra, d["field"])
 		}
 	}
@@ -110,13 +111,13 @@ func TestPRFlowWithoutMergeStaysForbidden(t *testing.T) {
 		`--fix\n--merge`, `よろしく\n--merge`, "--merge-all", "--Merge", "--merge=true", "--mergeしない", "--merge。", "--fix。 --merge",
 		"--fix --merge は付けない", "--merge は付けない", "--merge 以外は直さない", "--fix --post-comments --merge しないでね",
 	} {
-		e := newEnv(t, allFree())
+		e := newEnv(t, taskenv.AllFree())
 		extra := `"skill":"pr-flow","pr":5`
 		if comment != "" {
 			extra += `,"comment":"` + comment + `"`
 		}
-		e.must(t, "dispatch_task", e.task(extra))
-		sent := e.ops.last().Text
+		e.Must(t, "dispatch_task", e.Task(extra))
+		sent := e.Rec.Last().Text
 		if !strings.Contains(sent, commonNoMerge) || !strings.Contains(sent, "この PR をマージしない") {
 			t.Errorf("comment %q: マージ禁止が付いていない:\n%s", comment, sent)
 		}
@@ -131,9 +132,9 @@ func TestPRFlowWithoutMergeStaysForbidden(t *testing.T) {
 // --merge が 1 行目にあるときだけ、共通のマージ禁止の行が外れ、通常マージだけが許される（squash・rebase・--admin・--auto は使わない）。
 // 外した行にあった Issue の close・デプロイの禁止は残る。ほかの共通の条件も残る。
 func TestPRFlowWithMergeAllowsOnlyNormalMerge(t *testing.T) {
-	e := newEnv(t, allFree())
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":5,"head":"`+hexSHA+`","comment":"--merge"`))
-	sent := e.ops.last().Text
+	e := newEnv(t, taskenv.AllFree())
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":5,"head":"`+hexSHA+`","comment":"--merge"`))
+	sent := e.Rec.Last().Text
 	if strings.Contains(sent, "- マージ・Issue の close・デプロイはしない。\n") {
 		t.Errorf("--merge があるのに共通のマージ禁止が残っている:\n%s", sent)
 	}
@@ -158,9 +159,9 @@ func TestMergeFlagOnOtherSkillsDoesNotAllowMerge(t *testing.T) {
 		`"skill":"issue-sweep","issues":[1]`, `"skill":"refine-sweep"`, `"skill":"bug-fix-wt","issues":[1]`,
 		`"skill":"merge-sweep","prs":[1]`, `"skill":"code-review","issues":[1]`,
 	} {
-		e := newEnv(t, allFree())
-		e.must(t, "dispatch_task", e.task(extra+`,"comment":"--merge"`))
-		sent := e.ops.last().Text
+		e := newEnv(t, taskenv.AllFree())
+		e.Must(t, "dispatch_task", e.Task(extra+`,"comment":"--merge"`))
+		sent := e.Rec.Last().Text
 		if !strings.Contains(sent, "- マージ・Issue の close・デプロイはしない。\n") {
 			t.Errorf("%s: 共通のマージ禁止が外れた:\n%s", extra, sent)
 		}
@@ -177,37 +178,37 @@ func TestMergeFlagOnOtherSkillsDoesNotAllowMerge(t *testing.T) {
 
 // 順番待ち・重複判定・題・メモ・一覧で、対象の PR が分かる。重複の鍵は repo + skill + pr（旗・comment は見ない）。
 func TestPRFlowQueueIdentity(t *testing.T) {
-	e := newEnv(t, allWorking)
-	res := e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"comment":"--fix"`))
+	e := newEnv(t, taskenv.AllWorking)
+	res := e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":12,"comment":"--fix"`))
 	first := res["queue_id"].(string)
 	if res["state"] != "waiting" {
 		t.Fatalf("応答 = %v", res)
 	}
-	for _, it := range []map[string]any{e.list(t)[0], e.get(t, first)} {
+	for _, it := range []map[string]any{e.List(t)[0], e.Get(t, first)} {
 		if it["pr"] != float64(12) || it["skill"] != "pr-flow" || it["title"] != "swarm-console pr-flow PR #12" || it["issues"] != nil || it["prs"] != nil || it["head"] != nil {
 			t.Errorf("項目 = %v", it)
 		}
 	}
-	_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12,"head":"`+hexSHA+`","comment":"--merge"`))
-	if d := wantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != first || d["state"] != "waiting" {
+	_, err := e.Call(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":12,"head":"`+hexSHA+`","comment":"--merge"`))
+	if d := taskenv.WantErr(t, err, apperr.DuplicateRequest); d["queue_id"] != first || d["state"] != "waiting" {
 		t.Errorf("details = %v", d)
 	}
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":13`))
-	e.must(t, "dispatch_task", e.task(`"skill":"merge-closeout","pr":12,"head":"`+strings.Repeat("b", 40)+`"`))
-	if n := len(e.list(t)); n != 3 {
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":13`))
+	e.Must(t, "dispatch_task", e.Task(`"skill":"merge-closeout","pr":12,"head":"`+strings.Repeat("b", 40)+`"`))
+	if n := len(e.List(t)); n != 3 {
 		t.Errorf("一覧 = %d 件", n)
 	}
 }
 
 // 空きペインへ流れたとき、メモの items に対象の PR が入り、title がペインに付く。
 func TestPRFlowNoteAndTitle(t *testing.T) {
-	e := newEnv(t, allFree())
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":12`))
-	if title := e.ops.last().Title; title != "swarm-console pr-flow PR #12" {
+	e := newEnv(t, taskenv.AllFree())
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":12`))
+	if title := e.Rec.Last().Title; title != "swarm-console pr-flow PR #12" {
 		t.Errorf("title = %q", title)
 	}
-	e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":13,"title":"自分の題"`))
-	if title := e.ops.last().Title; title != "自分の題" {
+	e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":13,"title":"自分の題"`))
+	if title := e.Rec.Last().Title; title != "自分の題" {
 		t.Errorf("title = %q", title)
 	}
 }
@@ -229,9 +230,9 @@ func TestPRFlowMergeOnlyWhenFirstLineIsFlagsOnly(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			e := newEnv(t, allFree())
-			e.must(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":`+quote(c.comment)))
-			sent := e.ops.last().Text
+			e := newEnv(t, taskenv.AllFree())
+			e.Must(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":`+quote(c.comment)))
+			sent := e.Rec.Last().Text
 			if got := strings.Contains(sent, "gh pr merge --merge"); got != c.wantMerge {
 				t.Errorf("通常マージを許す文の有無 = %v, want %v:\n%s", got, c.wantMerge, sent)
 			}
@@ -247,14 +248,14 @@ func TestPRFlowMergeOnlyWhenFirstLineIsFlagsOnly(t *testing.T) {
 
 // 1 行目の --head <sha> が head 引数と違うときは invalid_args（field: head）。送らない。
 func TestPRFlowCommentHeadMustMatchHeadArg(t *testing.T) {
-	e := newEnv(t, allFree())
+	e := newEnv(t, taskenv.AllFree())
 	other := strings.Repeat("a", 40)
-	_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":"--merge --head `+other+`"`))
-	if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "head" {
+	_, err := e.Call(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":"--merge --head `+other+`"`))
+	if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != "head" {
 		t.Errorf("field = %v", d["field"])
 	}
-	if e.ops.total() != 0 || len(e.list(t)) != 0 {
-		t.Errorf("送信 %d 件・一覧 %d 件", e.ops.total(), len(e.list(t)))
+	if e.Rec.Total() != 0 || len(e.List(t)) != 0 {
+		t.Errorf("送信 %d 件・一覧 %d 件", e.Rec.Total(), len(e.List(t)))
 	}
 }
 
@@ -262,13 +263,13 @@ func TestPRFlowCommentHeadMustMatchHeadArg(t *testing.T) {
 // --head の値が head 引数と同じなら今までどおり通る。
 func TestPRFlowCommentHeadWithoutHeadArgIsRejected(t *testing.T) {
 	for _, comment := range []string{"--head " + hexSHA, "--fix --head " + hexSHA, "--merge --head " + hexSHA} {
-		e := newEnv(t, allFree())
-		_, err := e.call(t, "dispatch_task", e.task(`"skill":"pr-flow","pr":6,"comment":`+quote(comment)))
-		if d := wantErr(t, err, apperr.InvalidArgs); d["field"] != "head" {
+		e := newEnv(t, taskenv.AllFree())
+		_, err := e.Call(t, "dispatch_task", e.Task(`"skill":"pr-flow","pr":6,"comment":`+quote(comment)))
+		if d := taskenv.WantErr(t, err, apperr.InvalidArgs); d["field"] != "head" {
 			t.Errorf("comment %q: field = %v", comment, d["field"])
 		}
-		if e.ops.total() != 0 || len(e.list(t)) != 0 {
-			t.Errorf("comment %q: 送信 %d 件・一覧 %d 件", comment, e.ops.total(), len(e.list(t)))
+		if e.Rec.Total() != 0 || len(e.List(t)) != 0 {
+			t.Errorf("comment %q: 送信 %d 件・一覧 %d 件", comment, e.Rec.Total(), len(e.List(t)))
 		}
 	}
 	cmd, profile := queued(t, `"skill":"pr-flow","pr":6,"head":"`+hexSHA+`","comment":"--head `+hexSHA+`"`)

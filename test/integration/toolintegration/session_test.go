@@ -1,4 +1,4 @@
-package integration
+package toolintegration
 
 import (
 	"context"
