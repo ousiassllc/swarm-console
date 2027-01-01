@@ -45,8 +45,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Install tmux
@@ -58,7 +58,7 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.12
       - name: Linterly
@@ -150,7 +150,7 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0 # 全タグ（最新の版）と main の先頭
@@ -167,7 +167,7 @@ jobs:
       contents: read
       actions: read # gh run list（コミットの CI 結果）
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
@@ -186,11 +186,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: Build
@@ -202,7 +202,7 @@ jobs:
             -ldflags "-s -w -X main.version=${TAG}" \
             -o "dist/swarm-console_${TAG}_linux_amd64" ./cmd/swarm-console
           (cd dist && sha256sum "swarm-console_${TAG}_linux_amd64" > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release
           path: dist/
@@ -214,7 +214,7 @@ jobs:
     permissions:
       contents: write # このジョブだけ。タグもここで作る
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release
           path: dist

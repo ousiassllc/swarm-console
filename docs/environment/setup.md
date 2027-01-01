@@ -144,3 +144,4 @@ Claude Code・Codex からの実接続（機能要件 AC-1・AC-2、NFR-TEST-10�
 | 1.12 | 2026-11-02 | `go.mod` の `go` をパッチ版まで最新に保つ決まりと、上げたときの `govulncheck ./...` 確認を追加（setup-ci.md・setup.md）。`go` を 1.26.10 へ更新 | Issue #67 |
 | 1.13 | 2026-11-02 | `make check` の先頭を CI の `Build` ステップと同じ `go build ./...` にした（`make build` は呼ばない。Makefile・setup-quality.md・README も同じ） | Issue #40 |
 | 1.14 | 2026-11-27 | 「MCP クライアントの実接続を確かめる」を追加（検証用サーバーの立て方・Claude Code と Codex の確かめ方） | Issue #151・#152・#153 |
+| 1.15 | 2027-01-01 | `ci.yml`・`release.yml` の action を Node.js 24 で動く版に上げた（`checkout@v5`・`setup-go@v6`・`golangci-lint-action@v9`・`upload-artifact@v6`・`download-artifact@v7`。Node.js 20 の非推奨の警告を消す） | Issue #257 の作業 |
