@@ -129,9 +129,9 @@ type Rig struct {
 	Clk  *clock.Fake
 	Path string
 	Sink *sink
-	// Exclude は reopen で Scheduler に渡す、自動クローズの対象から外すペイン（config の [autoclose]）。
+	// Exclude は Reopen で Scheduler に渡す、自動クローズの対象から外すペイン（config の [autoclose]）。
 	Exclude func(session, local string) bool
-	// HoldLimit は reopen で Scheduler に渡す、置いた通知を待つ上限（config の [ops] autoclose_hold_limit）。0 は既定。
+	// HoldLimit は Reopen で Scheduler に渡す、置いた通知を待つ上限（config の [ops] autoclose_hold_limit）。0 は既定。
 	HoldLimit time.Duration
 }
 

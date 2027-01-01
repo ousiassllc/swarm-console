@@ -49,10 +49,10 @@ const DoneReport = "## 要点\n- 状態: 完了\n- やったこと: 実装した
 // NewCloseRig は既定の CloseRig。
 func NewCloseRig(t *testing.T) *CloseRig { return NewCloseRigHold(t, 0) }
 
-// NewCloseRigHold は置いた通知を待つ上限（[ops] autoclose_hold_limit）を hold にした closeRig（0 は既定）。
+// NewCloseRigHold は置いた通知を待つ上限（[ops] autoclose_hold_limit）を hold にした CloseRig（0 は既定）。
 func NewCloseRigHold(t *testing.T, hold time.Duration) *CloseRig { return NewCloseRigFor(t, hold, "") }
 
-// NewCloseRigFor は通知先 ID（Entry.NotifyID。Issue #195）が notifyID の依頼を受理した closeRig。
+// NewCloseRigFor は通知先 ID（Entry.NotifyID。Issue #195）が notifyID の依頼を受理した CloseRig。
 func NewCloseRigFor(t *testing.T, hold time.Duration, notifyID string) *CloseRig {
 	t.Helper()
 	e := Entry("issue-sweep", 172)
@@ -60,7 +60,7 @@ func NewCloseRigFor(t *testing.T, hold time.Duration, notifyID string) *CloseRig
 	return NewCloseRigEntry(t, hold, e)
 }
 
-// NewCloseRigEntry は依頼 e を受理した closeRig。
+// NewCloseRigEntry は依頼 e を受理した CloseRig。
 func NewCloseRigEntry(t *testing.T, hold time.Duration, e queue.Entry) *CloseRig {
 	t.Helper()
 	r := newRigHold(t, map[string]agent.State{ClosePane: agent.StateShell}, hold)
@@ -146,7 +146,7 @@ func (g *CloseRig) Pass(t *testing.T) {
 	}
 }
 
-// IdleFor は受理から finishedAt に idle になり、そこから d 後のスナップショットで 1 回確かめる（idle を 2 回見る）。
+// IdleFor は受理から FinishedAt に idle になり、そこから d 後のスナップショットで 1 回確かめる（idle を 2 回見る）。
 func (g *CloseRig) IdleFor(t *testing.T, d time.Duration) {
 	t.Helper()
 	g.SetState(FinishedAt, agent.StateIdle)
