@@ -56,7 +56,8 @@ const (
 func Card(title string, body []string, form []agent.FormQuestion) (card agent.Card, ok, isForm bool) {
 	rows, scrolled := inlineRows(body)
 	if !isInline(rows) {
-		return agent.Card{}, false, false
+		card, ok = tailCard(title, rows, scrolled, form)
+		return card, ok, ok
 	}
 	q, ok := parseInline(title, rows, scrolled)
 	if !ok {
@@ -154,6 +155,11 @@ type inlineQuestion struct {
 	card agent.Card
 	// head は選択肢の並びより上の行をつないだもの（質問文の突き合わせ用）。
 	head string
+	// above は選択肢の並びのすぐ上に続く字下げの行（1 行目が画面の外にある、前の選択肢の続き）。
+	above string
+	// next は選択肢の並びより下の最初の閉じた質問の行。last は閉じた質問が無く Submit の行が映っていること。
+	next string
+	last bool
 	// clippedTop・clippedBottom は、スクロールで選択肢の上・下が隠れているかもしれないこと。
 	clippedTop, clippedBottom bool
 }
@@ -182,7 +188,13 @@ func parseInline(title string, rows []string, scrolled bool) (inlineQuestion, bo
 	q := inlineQuestion{
 		card:       agent.Card{Question: paragraphAbove(rows, span.start), Inline: info},
 		head:       strings.Join(rows[lastFolded(rows, span.start):span.start], " "),
+		above:      continuationAbove(rows, span.start),
 		clippedTop: scrolled && (span.start == 0 || isContinuation(rows[span.start-1])),
+	}
+	if after := foldedQuestions(rows[span.end:], inlineSpan{}); len(after) > 0 {
+		q.next = after[0].Text
+	} else {
+		q.last = slices.ContainsFunc(rows[span.end:], func(r string) bool { return strings.TrimSpace(r) == "Submit" })
 	}
 	c := &q.card
 	other := span.other
@@ -213,6 +225,15 @@ func parseInline(title string, rows []string, scrolled bool) (inlineQuestion, bo
 		}
 	}
 	return q, true
+}
+
+// continuationAbove は at の行のすぐ上に続く字下げの行をつないだもの。
+func continuationAbove(rows []string, at int) string {
+	from := at
+	for from > 0 && isContinuation(rows[from-1]) {
+		from--
+	}
+	return strings.Join(rows[from:at], " ")
 }
 
 // lastFolded は at の行より上の、最後の閉じた質問の行の次の位置（無ければ 0）。

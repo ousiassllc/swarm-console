@@ -2,21 +2,11 @@ package ops
 
 import (
 	"context"
-	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
-)
-
-// pickAttempts はカーソル合わせの最大試行回数（最初の 1 回＋再試行 2 回。FR-ASK）。
-const pickAttempts = 3
-
-// カーソルを動かすキーを送ったあと、画面に反映されるのを待つ上限と、画面を取り直す間隔。
-// omp は入力のあと描き直すまでに少し間があり、直後に読むと動く前のカーソルが読める。
-const (
-	cursorSettle = time.Second
-	cursorStep   = 50 * time.Millisecond
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/askcard"
 )
 
 // PickAsk は質問カードの n 番を選ぶ（text なら「その他」に text を入れる）。カーソルが合わないまま Enter は送らない。
@@ -41,20 +31,27 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 	if err != nil {
 		return pane.PickResult{}, err
 	}
-	ad = pane.BindForm(ad, pane.ReadForm(ad, pane.Reading{}, p.AgentPID))
-	card, rd, identified, err := o.openCard(ctx, p.ID, ad)
+	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
+	ad = pane.BindForm(ad, form)
+	// Submit の段には開いている質問が無い。1 問のフォームならその質問へ戻り、複数のフォームはどの質問に答えるか決まらないので断る。
+	back := 0
+	if len(form) == 1 {
+		back = 1
+	}
+	card, rd, identified, err := o.openCard(ctx, p.ID, ad, back)
 	if err != nil {
 		return pane.PickResult{}, err
 	}
 	if !identified { // 呼ぶ側はどの質問に答えるか分からない。表示は戻したので、ask_card を読み直せる。
-		return pane.PickResult{}, offscreenError()
+		return pane.PickResult{}, askcard.OffscreenError()
 	}
 	if rd.Native {
 		return o.pickNative(ctx, p, ad, *card, rd, n, text)
 	}
-	picked, err := o.answerCard(ctx, p.ID, ad, *card, pane.PickAnswer{N: n, Text: text})
+	j := askcard.Journal{Inline: card.Inline != nil}
+	picked, err := o.answerCard(ctx, p.ID, ad, *card, pane.PickAnswer{N: n, Text: text}, &j)
 	if err != nil {
-		return pane.PickResult{}, err
+		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
 	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
 	if err != nil {
@@ -65,26 +62,28 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 
 // answerCard は画面のカード card の質問に a で答える（カーソル合わせ → 複数選択ならチェック → Enter、または「その他」への貼り付けと Enter）。
 // カーソルが合わないまま Enter は送らない。選んだ選択肢（text のときは nil）を返す。次の画面（閉じた・次の質問・Submit）を待つのは呼び出し側。
-func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, card agent.Card, a pane.PickAnswer) (*agent.Option, error) {
-	target, picked, err := pickTarget(&card, a.N, a.Text)
+func (o *Operator) answerCard(ctx context.Context, id string, ad agent.Adapter, card agent.Card, a pane.PickAnswer, j *askcard.Journal) (*agent.Option, error) {
+	target, picked, err := askcard.Target(&card, a.N, a.Text)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkInline(card, a.Text != ""); err != nil {
+	if err := askcard.CheckInline(card, a.Text != ""); err != nil {
 		return nil, err
 	}
 	if card.Inline != nil && card.Inline.Multi {
-		return o.answerInlineMulti(ctx, id, ad, card, a, picked)
+		return o.answerInlineMulti(ctx, id, ad, card, a, picked, j)
 	}
-	if err := o.reachCursor(ctx, id, ad, card, target, a.Text != ""); err != nil {
+	if _, err := o.nav(id, ad).Reach(ctx, card, target, a.Text != ""); err != nil {
 		return nil, err
 	}
 	if a.Text == "" {
 		if err := o.checkOption(ctx, id, ad, a.N); err != nil {
 			return nil, err
 		}
+		j.Picked(card, a.N)
 		return picked, o.sendKeys(ctx, id, "Enter")
 	}
+	j.Typed(card)
 	return nil, o.submitCustom(ctx, id, ad, a.Text, card)
 }
 
@@ -106,10 +105,10 @@ func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter,
 		return apperr.New(apperr.TmuxError)
 	} else if len(keys) == 0 {
 		return nil
-	} else if err := o.sendKeys(ctx, id, keyNames(keys)...); err != nil {
+	} else if err := o.sendKeys(ctx, id, askcard.KeyNames(keys)...); err != nil {
 		return err
 	}
-	checked, err := o.waitFor(ctx, cursorSettle, cursorStep, func(ctx context.Context) bool {
+	checked, err := o.waitFor(ctx, askcard.Settle, askcard.Step, func(ctx context.Context) bool {
 		keys, ok := toggle(ctx)
 		return ok && len(keys) == 0
 	})
@@ -120,14 +119,6 @@ func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter,
 		return apperr.New(apperr.CursorMismatch, "target", n, "reason", "not_checked")
 	}
 	return nil
-}
-
-func keyNames(keys []agent.Key) []string {
-	names := make([]string, len(keys))
-	for i, k := range keys {
-		names[i] = k.Name
-	}
-	return names
 }
 
 // awaitCardClosed は、選んだ Enter のあとにカードが閉じるまで待つ（上限 accept_timeout）。閉じたら true。
@@ -166,75 +157,9 @@ func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adap
 	return closed && !nextQuestion, nil
 }
 
-// pickTarget は目標のカーソル番号と、選んだ選択肢（text のときは nil）を決める。
-// 「その他」は Options に含まれず、カーソルは len(Options)+1 になる（agent.ParseCard の約束）。
-func pickTarget(c *agent.Card, n int, text string) (target int, picked *agent.Option, err error) {
-	if text != "" {
-		if !c.AllowsCustom {
-			return 0, nil, apperr.New(apperr.CustomNotAllowed)
-		}
-		return len(c.Options) + 1, nil, nil
-	}
-	if n < 1 || n > len(c.Options) {
-		return 0, nil, apperr.New(apperr.OptionOutOfRange, "n", n, "options", len(c.Options))
-	}
-	opt := c.Options[n-1]
-	return n, &opt, nil
-}
-
-// reachCursor はキー列を送ってカーソルが target に合うまで確かめる（最大 pickAttempts 回）。合わなければ cursor_mismatch。
-// キーを送った直後の画面はまだ描き直されていないことがあるので、合うまで cursorSettle の間だけ画面を取り直して待つ。
-// 待たずに読み取って「動いていない」と決めつけ、同じ差分のキーを重ねて送ると、カーソルが行き過ぎて合わなくなる（Issue #20）。
-func (o *Operator) reachCursor(ctx context.Context, id string, ad agent.Adapter, card agent.Card, target int, custom bool) error {
-	for range pickAttempts {
-		var keys []agent.Key
-		var err error
-		if custom {
-			keys, err = ad.CustomKeys(card)
-		} else {
-			keys, err = ad.PickKeys(card, target)
-		}
-		if err != nil {
-			return apperr.As(err)
-		}
-		if len(keys) > 0 {
-			if err := o.sendKeys(ctx, id, keyNames(keys)...); err != nil {
-				return err
-			}
-		}
-		var captureErr error
-		var unread []string // 最後に取った画面がカードとして読めなければ、その行
-		matched, err := o.waitFor(ctx, cursorSettle, cursorStep, func(ctx context.Context) bool {
-			text, err := o.deps.Tmux.Capture(ctx, id, pane.CaptureLines)
-			if err != nil {
-				captureErr = err
-				return true
-			}
-			lines := pane.SplitLines(text)
-			c, ok := ad.ParseCard(agent.NewScreen(lines))
-			unread = nil
-			if !ok {
-				unread = lines
-				return false
-			}
-			card = c // 合わなければ、次の試行はいま読めたカーソルからの差分で送る
-			return c.Cursor == target
-		})
-		if captureErr != nil {
-			return pane.TmuxError(captureErr)
-		}
-		if err != nil {
-			return err
-		}
-		if matched {
-			return nil
-		}
-		// 選択肢が画面の外へ出たら、今のカーソルが分からないまま同じキーを重ねない。
-		if pane.OffscreenCard(ad, unread) != nil {
-			return offscreenError("target", target)
-		}
-	}
-	return apperr.New(apperr.CursorMismatch, "target", target)
+// nav はペイン id の質問カードの操作。
+func (o *Operator) nav(id string, ad agent.Adapter) askcard.Nav {
+	return askcard.Nav{ID: id, Ad: ad, Reg: o.reg, Tmux: o.deps.Tmux, Wait: o.waitFor}
 }
 
 // submitCustom は、カード card の「その他」を選んだ状態で text を貼り付けて Enter を送る。

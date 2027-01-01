@@ -17,8 +17,8 @@ const (
 	descAskCard = "ペインの質問カード（質問・選択肢・カーソル・自由入力の可否）を返す。質問中でなければ {\"asking\":false}。" +
 		"質問が複数のフォームは、全問（questions: 質問ごとの文・選択肢・おすすめ・複数選択か・自由入力の可否）と、画面に開いている質問の番号（current）も返す。" +
 		"omp の html フォーム（◉/○・☑/☐ と Submit）は、開いている質問の multi・selected（いま選ばれている番号）と、questions の answered（回答が入っているか。最初から選ばれている質問も含む）も返す。" +
-		"カードが長くスクロールして開いている質問の選択肢が画面の外にあるときは、asking: true のまま blocked: \"offscreen\"・cursor: 0 を返す。" +
-		"1 問のフォームは question・options を会話の記録から返し、複数の質問のフォームは question が空・options が空（全問は questions）。"
+		"カードが長くスクロールして選択肢が画面の外にあっても、question・options は会話の記録から全部返す（カーソルが画面から分からなければ cursor: 0）。そのまま ask_pick で答えられる。" +
+		"複数の質問のフォームで、開いている質問が画面から決まらないときだけ、blocked: \"offscreen\"・question が空・options が空（全問は questions）。"
 	descReportRead = "ペインの最終報告ファイル（<位置>.md）を読む。ファイルがなければ {\"exists\":false}。" +
 		"あれば、先頭の「## 要点」ブロックを読んだ summary（ok・what_done・result・ask・next・truncated。読めなければ ok: false と error）も返す。"
 	descHostStatus = "サーバーの負荷・CPU 数・CPU 使用率・メモリ・スワップ・ディスク（使用率つき）・tmux セッションの有無・" +

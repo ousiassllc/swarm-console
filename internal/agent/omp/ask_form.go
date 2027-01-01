@@ -10,6 +10,7 @@ var _ interface {
 	agent.AskAnswers
 	agent.FormBinder
 	agent.OffscreenReader
+	agent.FormSubmit
 } = (*adapter)(nil)
 
 // BindForm は ParseCard・ToggleKeys が form と突き合わせて読むアダプタを返す（agent.FormBinder。Issue #242）。

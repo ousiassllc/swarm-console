@@ -119,7 +119,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
 | `custom_not_allowed` | `text` を受け付けないカード | `ask_pick` |
-| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって読めない）など。`answers` のときは `details.question`（質問の番号） | `ask_pick` |
+| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって確かめられない）・`at_submit`（カーソルが `Submit` の行にある質問が複数のフォームに `n`・`text` だけで答えた）など。`answers` のときは `details.question`（質問の番号）。途中で答えを戻したときは `details.restored`（戻せなければ `false` と `details.left`） | `ask_pick` |
 | `confirm_required` | `confirm: true` がない | `send_escape` |
 | `forbidden_control_char` | 貼り付け本文に許可しない制御文字 | `send_text`・`dispatch` |
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
@@ -251,3 +251,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.65 | 2026-12-28 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `impl`（`comment` の実装内容だけ）と `resolve-conflicts`（`pr` だけ）を足す。どちらも profile `fix`。重複の鍵は `impl` が `comment` のハッシュ、`resolve-conflicts` が `pr`。機能要件は functional-report.md FR-DIS-11・15・33 と functional.md FR-R11・FR-O11、functional-webhook.md FR-STATE-15 | Issue #254 |
 | 1.66 | 2027-01-01 | endpoints-pane.md `panes_status`：`tmux_unavailable` を返すのは、`list-panes` の一時的な失敗を 3 回まで呼び直しても読めないときだけ（サーバーが居ないなどは変えない） | Issue #260 |
 | 1.67 | 2027-01-01 | endpoints-autoclose.md §5.9：次の依頼・手の `dispatch` で外れる置いた `pane.idle_report` は、指示文を送る前に出す（本文の形は変えない） | Issue #261 |
+| 1.68 | 2027-01-01 | endpoints-ask.md：画面に収まらない html フォームも `ask_card` が質問文と全選択肢を返し、`ask_pick` が番号・文章・複数選択で答える。`Submit` の段からの回答、途中で断ったときの印の戻し（`details.restored`・`left`）、`cursor_mismatch` の `at_submit` を追加 | Issue #257 |

@@ -115,15 +115,15 @@ func squash(s string) string {
 	}, s)
 }
 
-// limitForm は form を上限（質問 20・選択肢 20・question 1000 字・label 300 字）で切る。切ったら truncated。
-func limitForm(form []agent.FormQuestion) (out []agent.FormQuestion, truncated bool) {
+// limitForm は form を上限（質問 20・選択肢 20・question qMax 字・label labelMax 字）で切る。切ったら truncated。
+func limitForm(form []agent.FormQuestion, qMax, labelMax int) (out []agent.FormQuestion, truncated bool) {
 	if len(form) > formMax {
 		form, truncated = form[:formMax], true
 	}
 	out = make([]agent.FormQuestion, len(form))
 	for i, q := range form {
 		var t bool
-		q.Question, t = TruncateRunes(q.Question, cardQMax)
+		q.Question, t = TruncateRunes(q.Question, qMax)
 		truncated = truncated || t
 		opts := q.Options
 		if len(opts) > cardOptMax {
@@ -131,7 +131,7 @@ func limitForm(form []agent.FormQuestion) (out []agent.FormQuestion, truncated b
 		}
 		q.Options = make([]agent.Option, len(opts))
 		for j, o := range opts {
-			o.Label, t = TruncateRunes(o.Label, cardLabelMax)
+			o.Label, t = TruncateRunes(o.Label, labelMax)
 			truncated = truncated || t
 			q.Options[j] = o
 		}
