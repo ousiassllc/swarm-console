@@ -10,7 +10,8 @@ Nefos Hub（リポジトリ・バイナリ名は swarm-console）は MCP（Strea
 - [API 仕様：ツール呼び出し](endpoints-toolcalls.md)：§5.1 のうち `pane_tool_calls`・`pane_tool_output`（Issue #227）
 - [API 仕様：ペインへテキストを送る](endpoints-send.md)：§5 ツール：§5.2 操作する のうち `send_text`
 - [API 仕様：サーバーの状態・メモ](endpoints-state.md)：§5 ツール：§5.3 サーバーの状態、§5.4 メモ
-- [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§5.7 `dispatch_task`、§6 prompts と resources、§7 上限一覧
+- [API 仕様：レポート・指示・prompts・上限](endpoints-report.md)：§5 ツール：§5.5 `report`、§5.6 `dispatch`、§6 prompts と resources、§7 上限一覧
+- [API 仕様：dispatch_task](endpoints-task.md)：§5 ツール：§5.7 `dispatch_task`
 - [API 仕様：順番待ちのツール](endpoints-queue.md)：§5.7 のうち、スイープの待ち・`plugin_dir`・`queue_list`・`queue_get`・`queue_move_front`・`sweep_status`・`queue_cancel`・順番待ちの自動消化・イベント・保存
 - [API 仕様：自動クローズ](endpoints-autoclose.md)：§5 ツール：§5.8 自動クローズ・§5.9 閉じたあとの `pane.idle_report`
 - [API 仕様：通知先](endpoints-notify.md)：§5 ツール：§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret`、§5.11 `dispatch_task` の `notify_id`
@@ -250,3 +251,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.64 | 2026-12-28 | endpoints-report.md §5.7：`dispatch_task` に `note`（`note_set` と同じ項目。`repo` はサーバー、`items`・その他は呼び出し側が勝ち、起動時の `model`・`thinking` 引数は `note` より優先）。endpoints-queue.md：`note` を渡した依頼は `queue_get`・`queue_list` に `note` を出し、受理後の作業中は `queue_list` の `accepted` と `queue_get`（`state: working`）で引ける。endpoints-notify.md §5.11：`note.from` と `notify_id` の違い | Issue #253 |
 | 1.65 | 2026-12-28 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `impl`（`comment` の実装内容だけ）と `resolve-conflicts`（`pr` だけ）を足す。どちらも profile `fix`。重複の鍵は `impl` が `comment` のハッシュ、`resolve-conflicts` が `pr`。機能要件は functional-report.md FR-DIS-11・15・33 と functional.md FR-R11・FR-O11、functional-webhook.md FR-STATE-15 | Issue #254 |
 | 1.66 | 2027-01-01 | endpoints-notify.md §5.10（Issue #262）：通知先ごとの `Authorization` のトークン。`notify_add` の `token`（任意）、`notify_set_secret` の `token`（`secret`・`token` は渡した方だけを書き換え、1 つ以上が必須）、`notify_add`・`notify_list`・`notify_set_secret` の応答に `has_token`。トークンは書き込み専用で、値はどの応答・ログにも出ない。ヘッダーは `[webhook] token` と同じ形で、トークンが無い送り先には付けない | Issue #262 |
+| 1.67 | 2027-01-01 | 300 行の上限のため、endpoints-report.md の §5.7 を endpoints-task.md へ移動。内容の変更なし | Issue #257 |

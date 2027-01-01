@@ -1,4 +1,4 @@
-// fakeagent は omp・Claude Code・Codex の画面を実画面サンプルで再現する擬似エージェント（コンポーネント設計 §6.1）。
+// fakeagent は omp・Claude Code・Codex の画面を実画面サンプルで再現する擬似エージェント（コンポーネント設計 §6.1。docs/components/testing.md）。
 //
 // 使い方:
 //

@@ -1,6 +1,6 @@
 # API 仕様：順番待ちのツール・スイープの待ち・plugin_dir
 
-[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task` と順番待ちのうち、スイープの待ち（Issue #199）・`plugin_dir`（Issue #203）・`queue_list`・`queue_get`・`queue_move_front`（Issue #201）・`pane_reserve`（Issue #234）・`sweep_status`（Issue #200）・`queue_cancel`・順番待ちの自動消化・イベント・保存を定める。`dispatch_task` 本体は [API 仕様：レポート・指示](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) にある。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
+[API 仕様](endpoints.md) の続き。§5.7 `dispatch_task` と順番待ちのうち、スイープの待ち（Issue #199）・`plugin_dir`（Issue #203）・`queue_list`・`queue_get`・`queue_move_front`（Issue #201）・`pane_reserve`（Issue #234）・`sweep_status`（Issue #200）・`queue_cancel`・順番待ちの自動消化・イベント・保存を定める。`dispatch_task` 本体は [API 仕様：レポート・指示](endpoints-task.md#57-dispatch_task-と順番待ちissue-177) にある。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
 ## 5. ツール（続き）
 
@@ -25,7 +25,7 @@
 
 引数なし。許可セッションの依頼を順番待ちの並び（作った順。`front: true`・`queue_move_front` で先頭へ入れた依頼は `waiting` の先頭側）で `{"queue": [...]}` に入れて返す。1 件は `queue_id`・`position`（`starting` を先に、そのあとに `waiting` を流れる順に数えた順番。1 から。`failed` は付かない。先頭へ入れた依頼も `starting` は追い越さない）・`queued_at`（RFC 3339）・`repo`・`skill`・`issues`（Issue 番号のある依頼だけ。`merge-closeout`・`pr-batch`・`merge-sweep`・`pr-flow`・`resolve-conflicts` と、`impl`、`issues` を省略した `bug-fix-wt`・`refine-sweep`・調査系のような Issue 番号の無い依頼ではキーが無い）または `pr`（`pr-flow`・`resolve-conflicts`）または `pr`＋`head`（`merge-closeout`）または `prs`（`pr-batch`）・`title`・`state`・`held_by`（止められている `waiting` のスイープ系の依頼だけ。前の依頼の `queue_id`。無ければ出さない）。`state` は `waiting`・`starting`（予約から受理まで）・`failed` だけで、受理された依頼は載らない（ペインの `state` が `working`）。`comment` 全文は載せない。
 
-`note` を渡した依頼（Issue #253）は、各項目に `note`（[`dispatch_task` の `note`](endpoints-report.md#57-dispatch_task-と順番待ちissue-177) を重ねた項目）が付く。受理されて作業中の間は、`queue` とは別の配列 `accepted`（受理した順。無ければ配列ごと省く）に `queue_id`・`queued_at`・`repo`・`skill`・`issues` または `pr`・`head`・`prs`・`title`・`state: "working"`・`pane`・`note` を出す。記録を持つのは、受理したペインが `idle`・`shell` に戻る・消えるまで。`note` の無い依頼の出力は変わらない。
+`note` を渡した依頼（Issue #253）は、各項目に `note`（[`dispatch_task` の `note`](endpoints-task.md#57-dispatch_task-と順番待ちissue-177) を重ねた項目）が付く。受理されて作業中の間は、`queue` とは別の配列 `accepted`（受理した順。無ければ配列ごと省く）に `queue_id`・`queued_at`・`repo`・`skill`・`issues` または `pr`・`head`・`prs`・`title`・`state: "working"`・`pane`・`note` を出す。記録を持つのは、受理したペインが `idle`・`shell` に戻る・消えるまで。`note` の無い依頼の出力は変わらない。
 
 #### `queue_get`（`/report`・`/ops`）
 
