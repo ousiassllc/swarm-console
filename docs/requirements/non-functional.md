@@ -15,7 +15,7 @@
 | NFR-PERF-6 | メモリ | 常駐 100 MB 以内 | ペインのハッシュ・直近画面のみ保持 |
 | NFR-PERF-7 | 取得量の上限 | `pane_tail` は最大 200 行・20,000 字。`report_read` は 20,000 字 | 上限を超えたら `truncated: true` |
 
-高負荷ホストで動かすため、tmux コマンドにはそれぞれ 3 秒のタイムアウトを付け、ペインごとの呼び出しを並列にしすぎない（同時 8 まで）。
+高負荷ホストで動かすため、tmux コマンドにはそれぞれ 3 秒のタイムアウトを付け、ペインごとの呼び出しを並列にしすぎない（同時 8 まで）。ペインの一覧（`list-panes`）だけは、一時的な失敗を合わせて 3 回まで呼ぶ（`panes_status` が一時的な不調で `tmux_unavailable` にならないように。P-153）。
 
 ## 2. セキュリティ
 
@@ -171,3 +171,4 @@
 | 1.40 | 2026-12-12 | NFR-SEC-7：`sweep_status` が実行する `git rev-parse --git-common-dir`（読み取りだけの 1 コマンド）を例外に足す。NFR-SEC-21（`plugin_dir` の検査と `.sweep/` の読み取りの範囲）・NFR-TEST-23（スイープの待ち・`front`・`plugin_dir`・`sweep_status` の確かめ）を追加 | Issue #199〜#203 |
 | 1.41 | 2026-12-15 | NFR-TEST-23：`merge-sweep` を確かめの対象に足す（FR-DIS-29。Issue #216） | Issue #216 |
 | 1.42 | 2026-12-17 | NFR-TEST-23：`pr-flow` を確かめの対象に足す（FR-DIS-30。Issue #224） | Issue #224 |
+| 1.43 | 2027-01-01 | §1：`list-panes` の一時的な失敗は 3 回まで呼ぶ（P-153） | Issue #260 |

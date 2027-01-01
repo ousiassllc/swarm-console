@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 )
@@ -39,7 +40,7 @@ func (c *Client) ListPanes(ctx context.Context, sessions []string) ([]PaneInfo, 
 	}
 	f.WriteString(tok)
 
-	out, err := c.run(ctx, subListPanes, "", "-a", "-F", f.String())
+	out, err := c.runRetry(ctx, subListPanes, "-a", "-F", f.String())
 	if err != nil {
 		return nil, err
 	}
@@ -65,6 +66,29 @@ func (c *Client) ListPanes(ctx context.Context, sessions []string) ([]PaneInfo, 
 		panes = append(panes, p)
 	}
 	return panes, nil
+}
+
+// 読み取りを一時的な失敗で呼び直すときの、呼ぶ回数の上限と間隔（Issue #260）。
+const (
+	readAttempts   = 3
+	readRetryDelay = 200 * time.Millisecond
+)
+
+// runRetry は run を、一時的な失敗（errTransient・1 回の上限の超過）のあいだ readAttempts 回まで呼ぶ。
+// 何度実行しても結果が変わらない読み取りのサブコマンドにだけ使う（send-keys などは二重に送るので使わない）。
+func (c *Client) runRetry(ctx context.Context, sub string, args ...string) (string, error) {
+	for attempt := 1; ; attempt++ {
+		out, err := c.run(ctx, sub, "", args...)
+		transient := errors.Is(err, errTransient) || errors.Is(err, context.DeadlineExceeded)
+		if !transient || attempt == readAttempts {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-time.After(readRetryDelay):
+		}
+	}
 }
 
 // parseRecord は listFields の順に並んだ値を PaneInfo にする。
