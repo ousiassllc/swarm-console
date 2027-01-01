@@ -53,7 +53,6 @@ func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bo
 	if len(visible) == 0 {
 		return locateOther(q, form)
 	}
-	type hit struct{ idx, offset int }
 	var hits []hit
 	for i, f := range form {
 		if f.Multi != q.card.Inline.Multi {
@@ -68,17 +67,8 @@ func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bo
 			}
 		}
 	}
-	if len(hits) > 1 { // 同じ選択肢の質問が複数。選択肢の上に質問文があるもの（複数あれば長いもの）に絞る
-		head := squash(q.head)
-		hits = slices.DeleteFunc(hits, func(h hit) bool {
-			want := squash(form[h.idx].Question)
-			return want == "" || !strings.Contains(head, want)
-		})
-		longest := 0
-		for _, h := range hits {
-			longest = max(longest, len(squash(form[h.idx].Question)))
-		}
-		hits = slices.DeleteFunc(hits, func(h hit) bool { return len(squash(form[h.idx].Question)) < longest })
+	if len(hits) > 1 {
+		hits = narrow(q, form, hits)
 	}
 	if len(hits) != 1 {
 		return 0, 0, false
@@ -87,37 +77,33 @@ func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bo
 }
 
 // locateOther は「その他」の行だけが映っている（上の選択肢がカードより長い・画面の上へ送られた）ときの質問を返す。offset は選択肢の数。
-// 1 問のフォームはその質問。複数なら、下に映る次の質問の 1 つ前（下に Submit が映れば最後）か、すぐ上の続きの行が最後の選択肢の終わりになる質問。
+// narrow で 1 つに決まらなければ、すぐ上の続きの行が最後の選択肢の終わりになる質問。
 func locateOther(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bool) {
 	if !q.card.AllowsCustom {
 		return 0, 0, false
 	}
-	idx = -1
-	switch {
-	case len(form) == 1:
-		idx = 0
-	case q.next != "":
-		next := squash(q.next)
-		for i := 1; i < len(form); i++ {
-			if want := squash(form[i].Question); want != "" && strings.HasPrefix(next, want) {
-				if idx >= 0 {
-					return 0, 0, false
-				}
-				idx = i - 1
-			}
-		}
-	case q.last:
-		idx = len(form) - 1
-	default:
-		i, _, found := endingWith(form, q.above, func(i, n int) bool { return n == len(form[i].Options)-1 })
-		if found {
-			idx = i
+	var hits []hit
+	for i, f := range form {
+		if f.Multi == q.card.Inline.Multi {
+			hits = append(hits, hit{i, len(f.Options)})
 		}
 	}
-	if idx < 0 || form[idx].Multi != q.card.Inline.Multi {
+	if len(hits) > 1 {
+		hits = narrow(q, form, hits)
+	}
+	if len(hits) > 1 {
+		i, _, found := endingWith(form, q.above, func(i, n int) bool {
+			return n == len(form[i].Options)-1 && slices.Contains(hits, hit{i, n + 1})
+		})
+		if !found {
+			return 0, 0, false
+		}
+		return i, len(form[i].Options), true
+	}
+	if len(hits) != 1 {
 		return 0, 0, false
 	}
-	return idx, len(form[idx].Options), true
+	return hits[0].idx, hits[0].offset, true
 }
 
 // endingWith は文言が tail で終わる選択肢（質問 idx の n 番目。0 始まり）を返す。keep が真のものから 1 つに決まらなければ ok=false。

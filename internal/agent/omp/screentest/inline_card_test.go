@@ -2,7 +2,9 @@ package screentest_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/agent/agenttest"
@@ -177,5 +179,33 @@ func TestBoundCardPrefersLongerQuestion(t *testing.T) {
 	form := []agent.FormQuestion{question("Deploy", false, "Yes", "No"), question("Deploy?", false, "Yes", "No")}
 	if c, ok := bind(t, form).ParseCard(s); !ok || c.Current != 2 {
 		t.Errorf("card = %+v ok=%v, want current 2", c, ok)
+	}
+}
+
+// 次の質問も Submit も映らない画面は、途中から映る質問文の終わりで決める。終わりまで同じ質問だけなら決めない。
+func TestBoundCardByQuestionTail(t *testing.T) {
+	rows := []string{"must we keep it for the second sample", "release?", "❯ ○ Yes", "  ○ No", "  ○ Other: type your own"}
+	lines := []string{"╭─ Ask · 0 of 3 answered " + strings.Repeat("─", 54) + "╮"}
+	for i, r := range rows {
+		bar := "│"
+		if i == 0 {
+			bar = "█"
+		}
+		lines = append(lines, "│ "+r+strings.Repeat(" ", 75-utf8.RuneCountInString(r))+bar+" │")
+	}
+	s := agent.Screen{Lines: append(lines, "╰"+strings.Repeat("─", 78)+"╯")}
+	form := func(ends ...string) []agent.FormQuestion {
+		var qs []agent.FormQuestion
+		for _, e := range ends {
+			qs = append(qs, question("A long introduction. And "+e, false, "Yes", "No"))
+		}
+		return qs
+	}
+	second := "must we keep it for the second sample release?"
+	if c, ok := bind(t, form("must we keep it for the first sample release?", second, "drop it?")).ParseCard(s); !ok || c.Current != 2 {
+		t.Errorf("card = %+v ok=%v, want current 2", c, ok)
+	}
+	if c, ok := bind(t, form("first, "+second, second, "drop it?")).ParseCard(s); ok && c.Current != 0 {
+		t.Errorf("決まらないはずの質問を決めた: %+v", c)
 	}
 }

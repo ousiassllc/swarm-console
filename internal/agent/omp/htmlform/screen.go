@@ -157,9 +157,11 @@ type inlineQuestion struct {
 	head string
 	// above は選択肢の並びのすぐ上に続く字下げの行（1 行目が画面の外にある、前の選択肢の続き）。
 	above string
-	// next は選択肢の並びより下の最初の閉じた質問の行。last は閉じた質問が無く Submit の行が映っていること。
-	next string
-	last bool
+	// prev は選択肢の並びより上の最後の、next は下の最初の閉じた質問の行。nextCut は next の続きが画面の下に隠れているかもしれないこと。
+	// last は下に閉じた質問が無く Submit の行が映っていること。
+	prev, next string
+	nextCut    bool
+	last       bool
 	// clippedTop・clippedBottom は、スクロールで選択肢の上・下が隠れているかもしれないこと。
 	clippedTop, clippedBottom bool
 }
@@ -191,8 +193,13 @@ func parseInline(title string, rows []string, scrolled bool) (inlineQuestion, bo
 		above:      continuationAbove(rows, span.start),
 		clippedTop: scrolled && (span.start == 0 || isContinuation(rows[span.start-1])),
 	}
-	if after := foldedQuestions(rows[span.end:], inlineSpan{}); len(after) > 0 {
-		q.next = after[0].Text
+	if before := foldedQuestions(rows[:span.start], inlineSpan{}); len(before) > 0 {
+		q.prev = before[len(before)-1].Text
+	}
+	if at := slices.IndexFunc(rows[span.end:], inlineFoldedRE.MatchString); at >= 0 {
+		var end int
+		q.next, end = foldedText(rows, span.end+at)
+		q.nextCut = scrolled && end == len(rows)
 	} else {
 		q.last = slices.ContainsFunc(rows[span.end:], func(r string) bool { return strings.TrimSpace(r) == "Submit" })
 	}
@@ -236,16 +243,6 @@ func continuationAbove(rows []string, at int) string {
 	return strings.Join(rows[from:at], " ")
 }
 
-// lastFolded は at の行より上の、最後の閉じた質問の行の次の位置（無ければ 0）。
-func lastFolded(rows []string, at int) int {
-	for i := at - 1; i >= 0; i-- {
-		if inlineFoldedRE.MatchString(rows[i]) {
-			return i + 1
-		}
-	}
-	return 0
-}
-
 // paragraphAbove は at の行の上の、直近の空行でない段落（質問文。見出しのすぐ下の説明も含む）。閉じた質問の行までは遡らない。
 func paragraphAbove(rows []string, at int) string {
 	var para []string
@@ -264,25 +261,4 @@ func paragraphAbove(rows []string, at int) string {
 	}
 	slices.Reverse(para)
 	return JoinWrapped(para...)
-}
-
-// foldedQuestions は開いている質問の選択肢（open）の外にある、閉じた質問の行。
-func foldedQuestions(rows []string, open inlineSpan) []agent.FoldedQuestion {
-	var out []agent.FoldedQuestion
-	for i := 0; i < len(rows); i++ {
-		if i >= open.start && i < open.end {
-			continue
-		}
-		m := inlineFoldedRE.FindStringSubmatch(rows[i])
-		if m == nil {
-			continue
-		}
-		text := []string{m[2]}
-		for i+1 < len(rows) && strings.HasPrefix(rows[i+1], "  ") && strings.TrimSpace(rows[i+1]) != "" && !strings.HasPrefix(rows[i+1], "   ") {
-			i++
-			text = append(text, strings.TrimSpace(rows[i]))
-		}
-		out = append(out, agent.FoldedQuestion{Text: JoinWrapped(text...), Answered: m[1] == "✓"})
-	}
-	return out
 }
