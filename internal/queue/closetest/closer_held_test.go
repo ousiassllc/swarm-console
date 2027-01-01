@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autoclose"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
@@ -161,7 +162,7 @@ func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 func TestSettleReportUsesCurrentTimedOut(t *testing.T) {
 	g := newCloseRig(t)
 	armed := false
-	g.closer = g.newCloser(func(o *queue.CloserOptions) {
+	g.closer = g.newCloser(func(o *autoclose.CloserOptions) {
 		o.ReadReport = func(path string, limit int) ([]byte, time.Time, bool, error) {
 			if armed {
 				armed = false

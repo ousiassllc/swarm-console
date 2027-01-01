@@ -1,10 +1,12 @@
-package queue
+package autoclose
 
 import (
 	"context"
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/ousiassllc/swarm-console/internal/queue"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -17,7 +19,7 @@ var errNoteNotArchived = errors.New("queue: メモの控えを確かめられま
 
 // closeOne は t のペインを予約し、最新の状態で条件を確かめ直してから、控えを取って閉じる。
 // 順番は 最終報告の控え → メモの控え → 両方そろったのを確かめる → pane_close。どれかが失敗したら閉じず、closed: false と理由を通知する。
-func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
+func (c *Closer) closeOne(ctx context.Context, t queue.Target, pr *progress) {
 	release, ok := c.s.BeginClose(t)
 	if !ok { // 新しい依頼が受理された・別の予約が入った
 		return
@@ -38,7 +40,7 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 	v := c.judge(ctx, fresh, t, p)
 	switch {
 	case v.wait != "":
-		pr.judgeAfter = c.s.clk.Now().Add(judgeInterval)
+		pr.judgeAfter = c.s.Clock().Now().Add(judgeInterval)
 		c.log.Info("自動クローズの条件を満たしていません（取り直し）", "queue_id", t.QueueID, "pane", p.LocalPos(), "why", v.wait)
 		return
 	case v.keep != "":
@@ -47,15 +49,15 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 	}
 
 	note, _ := c.notes.Get(p.ID)
-	res, err := c.archiver.Archive(ctx, archive.Request{PaneID: p.ID, Pos: t.PanePos, QueueID: t.QueueID, At: c.s.clk.Now(), Note: note})
+	res, err := c.archiver.Archive(ctx, archive.Request{PaneID: p.ID, Pos: t.PanePos, QueueID: t.QueueID, At: c.s.Clock().Now(), Note: note})
 	if err == nil && note != nil && res.Note == "" {
 		err = &archive.Error{Stage: archive.StageNote, Err: errNoteNotArchived}
 		c.discard(t, res)
 	}
 	if err != nil {
-		v.keep = CloseArchiveReport
+		v.keep = queue.CloseArchiveReport
 		if ae := (*archive.Error)(nil); errors.As(err, &ae) && ae.Stage == archive.StageNote {
-			v.keep = CloseArchiveNote
+			v.keep = queue.CloseArchiveNote
 		}
 		c.fail(ctx, t, v.keep, err)
 		c.settle(t, p, pr, v, archive.Result{}, false, false)
@@ -65,12 +67,12 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 	cres, err := c.close(ctx, pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos(), ReportArchive: res.Report})
 	if err != nil {
 		c.discard(t, res)
-		if workingLate(err) { // 取り直したあとに動き出した。失敗ではない（作業中になったので、対象からも外れる）
+		if queue.WorkingLate(err) { // 取り直したあとに動き出した。失敗ではない（作業中になったので、対象からも外れる）
 			pr.idleSince = time.Time{}
 			c.log.Info("自動クローズの直前にペインが動き出したため、閉じませんでした", "queue_id", t.QueueID, "pane", p.LocalPos())
 			return
 		}
-		v.keep = CloseFailed
+		v.keep = queue.CloseFailed
 		c.fail(ctx, t, v.keep, err)
 		c.settle(t, p, pr, v, archive.Result{}, false, false)
 		return
@@ -79,12 +81,12 @@ func (c *Closer) closeOne(ctx context.Context, t Target, pr *progress) {
 		// 閉じたあと。控え（.note.json）は取れているので閉じた扱いのまま、履歴へ移せなかったことだけを残す。
 		c.log.Warn("自動クローズで閉じたペインのメモを履歴へ移せませんでした（控えは archive/ にあります）", "queue_id", t.QueueID, "pane", p.LocalPos(), "note_archive", res.Note)
 	}
-	v.keep = CloseDone
+	v.keep = queue.CloseDone
 	c.settle(t, p, pr, v, res, true, cres.NoteArchived)
 }
 
 // discard は閉じなかったときに、作った控えを消す（元の最終報告とメモは残っているので、控えを溜めない）。
-func (c *Closer) discard(t Target, res archive.Result) {
+func (c *Closer) discard(t queue.Target, res archive.Result) {
 	if err := c.archiver.Discard(res); err != nil {
 		c.log.Warn("閉じなかったペインの控えを消せませんでした", "queue_id", t.QueueID, "err", err)
 	}
@@ -92,25 +94,25 @@ func (c *Closer) discard(t Target, res archive.Result) {
 
 // settle は閉じるかどうかを決めた t を自動クローズの対象から外し、pane.idle_report を 1 回だけ出す。
 // 決める前に対象から外れていた（置いていた通知は FlushHeldReports が出す）ときは出さない。
-func (c *Closer) settle(t Target, p *pane.PaneState, pr *progress, v verdict, res archive.Result, closed, noteArchived bool) {
+func (c *Closer) settle(t queue.Target, p *pane.PaneState, pr *progress, v verdict, res archive.Result, closed, noteArchived bool) {
 	delete(c.progress, t.Pane)
 	afterTimeout, ok := c.s.Settle(t)
 	if !ok {
 		return
 	}
-	r := Report{
-		Event: Event{
+	r := queue.Report{
+		Event: queue.Event{
 			QueueID: t.QueueID, NotifyID: t.NotifyID, Session: t.Session, Pane: p.ReportPos(), PaneLocal: p.LocalPos(), PaneID: p.ID,
-			Repo: t.Repo, Skill: t.Skill, Issues: slices.Clone(t.Issues), PR: t.PR, Title: t.Title, At: c.s.clk.Now(),
+			Repo: t.Repo, Skill: t.Skill, Issues: slices.Clone(t.Issues), PR: t.PR, Title: t.Title, At: c.s.Clock().Now(),
 		},
 		AcceptedAt: t.AcceptedAt, IdleSince: pr.idleSince, Closed: closed, CloseReason: v.keep,
 		Summary: v.summary, ReportPath: v.reportPath, Note: p.Note, ReportArchive: res.Report, NoteArchive: res.Note, NoteArchived: noteArchived, AfterTimeout: afterTimeout,
 	}
-	c.s.events.IdleReport(r)
+	c.s.Events().IdleReport(r)
 }
 
 // fail は控え・close の失敗を残す。ログ（理由・コード）と、ペインのメモのログ（固定の文。パスや本文は書かない）。
-func (c *Closer) fail(ctx context.Context, t Target, reason string, err error) {
+func (c *Closer) fail(ctx context.Context, t queue.Target, reason string, err error) {
 	c.log.Warn("自動クローズできませんでした", "queue_id", t.QueueID, "pane", t.PanePos, "reason", reason,
 		"code", string(apperr.As(err).Code), "err", err)
 	text := "自動クローズしませんでした（" + reason + "）。pane_close で手で閉じてください"

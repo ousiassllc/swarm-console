@@ -23,6 +23,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ousiassllc/swarm-console/internal/cli"
 	"github.com/ousiassllc/swarm-console/internal/notifycli"
 	"github.com/ousiassllc/swarm-console/internal/pair"
 )
@@ -62,9 +63,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "serve":
 		err = runServe(ctx, args[1:], stderr)
 	case "setup":
-		err = runSetup(ctx, args[1:], stdout, stderr, os.Stdin, os.Stdout, os.Getenv("TERM"))
+		err = cli.Setup(ctx, args[1:], stdout, stderr, os.Stdin, os.Stdout, os.Getenv("TERM"))
 	case "token":
-		err = runToken(args[1:], stdout, stderr)
+		err = cli.Token(args[1:], stdout, stderr)
 	case "notify":
 		err = notifycli.Run(args[1:], stdout, stderr)
 	case "pair":
@@ -85,37 +86,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return int(code)
 	case errors.Is(err, flag.ErrHelp):
 		return 0
-	case errors.Is(err, errSilent):
+	case errors.Is(err, cli.ErrSilent):
 		return 1
-	case errors.Is(err, errUsage), errors.Is(err, pair.ErrUsage), errors.Is(err, notifycli.ErrUsage):
+	case errors.Is(err, cli.ErrUsage), errors.Is(err, pair.ErrUsage), errors.Is(err, notifycli.ErrUsage):
 		_, _ = fmt.Fprintf(stderr, "%v\n%s", err, usage)
 		return 2
 	}
 	_, _ = fmt.Fprintf(stderr, "エラー: %v\n", err)
 	return 1
-}
-
-// errSilent は理由を表示済みで、終了コード 1 で終わる印。
-var errSilent = errors.New("終了")
-
-// errUsage は引数の誤り（使い方を添えて終了コード 2）。
-var errUsage = errors.New("引数が正しくありません")
-
-func usageError(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", errUsage, fmt.Sprintf(format, a...))
-}
-
-// parseFlags は fs の flag と位置引数を、順序によらず読む（`token add NAME --scope ops` も `--scope ops NAME` も可）。
-func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
-	var positional []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		if fs.NArg() == 0 {
-			return positional, nil
-		}
-		positional = append(positional, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
 }

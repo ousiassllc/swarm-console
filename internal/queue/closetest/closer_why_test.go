@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autoclose"
 )
 
 // 閉じなかった理由（why）は、serve の既定のログレベル（INFO）で見える。DEBUG 止まりだと、完了したのに閉じないペインの原因が分からない。
 func TestAutoCloseLogsWhyAtInfo(t *testing.T) {
 	g := newCloseRig(t)
 	var buf bytes.Buffer
-	g.closer = g.newCloser(func(o *queue.CloserOptions) {
+	g.closer = g.newCloser(func(o *autoclose.CloserOptions) {
 		o.Logger = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	})
 	g.finish(t)

@@ -13,6 +13,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/destination"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
+	"github.com/ousiassllc/swarm-console/internal/webhook/watchledger"
 )
 
 // Options は Notifier の依存。Config・ReportDir・StatePath は必須で、残りは空なら既定。
@@ -53,14 +54,14 @@ type Notifier struct {
 	o Options
 
 	mu          sync.Mutex
-	entries     map[string]*entry     // キーは tmux のペイン ID
-	asked       map[string]string     // ペイン ID → いまの asking の回の event_id（pane.asking を作った回。asking でなくなったら消す）
-	outbox      map[string]*item      // キーは event_id
-	serverStart string                // 台帳に書いた tmux サーバーの起動時刻
-	watch       map[string]watchEntry // ペイン ID → 台帳に書いた、受理を確かめられなかった指示の見張り（pane.Unaccepted の写し。Issue #118）
-	absent      map[string]int        // ペイン ID → 続けてスナップショットに無かった回数（保存しない）
-	ctx         context.Context       // Start が決める。nil の間は送らず、待ちのままにする
-	closed      bool                  // wait が呼ばれた。以後は新しく送らない
+	entries     map[string]*entry            // キーは tmux のペイン ID
+	asked       map[string]string            // ペイン ID → いまの asking の回の event_id（pane.asking を作った回。asking でなくなったら消す）
+	outbox      map[string]*item             // キーは event_id
+	serverStart string                       // 台帳に書いた tmux サーバーの起動時刻
+	watch       map[string]watchledger.Entry // ペイン ID → 台帳に書いた、受理を確かめられなかった指示の見張り（pane.Unaccepted の写し。Issue #118）
+	absent      map[string]int               // ペイン ID → 続けてスナップショットに無かった回数（保存しない）
+	ctx         context.Context              // Start が決める。nil の間は送らず、待ちのままにする
+	closed      bool                         // wait が呼ばれた。以後は新しく送らない
 	wg          sync.WaitGroup
 }
 
@@ -95,7 +96,7 @@ func New(o Options) (*Notifier, error) {
 		// 台帳の見張りを引き継ぐ。サーバーの再起動のあとも、受理を確かめられなかった指示の作業が終わるのを見逃さない（Issue #118）。
 		ws := make(map[string]pane.Watch, len(led.Watch))
 		for id, w := range led.Watch {
-			ws[id] = w.toPane()
+			ws[id] = w.Watch()
 		}
 		o.Unaccepted.Restore(ws)
 	}

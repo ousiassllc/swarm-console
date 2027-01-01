@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
+	"github.com/ousiassllc/swarm-console/internal/webhook/watchledger"
 )
 
 // vanishAfter はペインが続けてこの回数スナップショットに無かったら、そのペインの回を捨てる（pane の消えた判定と同じ 2 回）。
@@ -26,7 +27,7 @@ func (n *Notifier) Observe(snap *pane.Snapshot) {
 			dirty = true
 		}
 	}
-	if n.syncWatchLocked() {
+	if watchledger.Sync(n.o.Unaccepted, n.watch) {
 		dirty = true
 	}
 	if dirty {
@@ -44,7 +45,7 @@ func (n *Notifier) syncServerLocked(start string) bool {
 		clear(n.entries)
 		clear(n.asked)
 		clear(n.absent)
-		n.dropWatchLocked()
+		watchledger.DropAll(n.o.Unaccepted, n.watch)
 	}
 	n.serverStart = start
 	return true
@@ -101,43 +102,6 @@ func (n *Notifier) trackLocked(snap *pane.Snapshot) bool {
 func (n *Notifier) untracked(id string) bool {
 	_, watched := n.watch[id]
 	return n.entries[id] == nil && n.asked[id] == "" && !watched
-}
-
-// dropWatchLocked は台帳の見張りをすべて捨てる（tmux サーバーが再起動して、ペイン ID が別のペインを指すようになったとき）。
-// Unaccepted のうち、台帳の記録そのもの（同じ Enter の時刻）だけを消し、再起動のあとに受けた新しい指示の記録は残す。
-func (n *Notifier) dropWatchLocked() {
-	if n.o.Unaccepted != nil {
-		for id, w := range n.watch {
-			n.o.Unaccepted.Drop(id, w.Enter)
-		}
-	}
-	clear(n.watch)
-}
-
-// syncWatchLocked は Unaccepted（操作とスナップショットの組み立てが書く）の見張りの記録を、台帳に書く写しへ取り込む。変わっていたら true。
-// 受理を確かめられなかった指示の記録がサーバーの再起動で消えないようにするため（Issue #118。P-108）。
-func (n *Notifier) syncWatchLocked() bool {
-	if n.o.Unaccepted == nil {
-		return false
-	}
-	cur := n.o.Unaccepted.Export()
-	if len(cur) == len(n.watch) {
-		same := true
-		for id, w := range cur {
-			if old, ok := n.watch[id]; !ok || !old.same(w) {
-				same = false
-				break
-			}
-		}
-		if same {
-			return false
-		}
-	}
-	clear(n.watch)
-	for id, w := range cur {
-		n.watch[id] = watchOf(w)
-	}
-	return true
 }
 
 // step は 1 ペインの回（pane.idle_report）と asking の回（pane.asking）を進める。台帳が変わったら true。

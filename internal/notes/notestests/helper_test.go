@@ -1,4 +1,5 @@
-package notes
+// Package notestests は internal/notes の公開の口（Store・Check）のテスト。
+package notestests
 
 import (
 	"context"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/clock"
+	"github.com/ousiassllc/swarm-console/internal/notes"
 )
 
 // テスト用の簡易検出器（本番は safety.DetectSecret を渡す）。
@@ -28,20 +30,20 @@ type env struct {
 	t    *testing.T
 	path string
 	clk  *clock.Fake
-	s    Store
+	s    notes.Store
 }
 
-func newEnv(t *testing.T, opts ...Option) *env {
+func newEnv(t *testing.T, opts ...notes.Option) *env {
 	t.Helper()
 	e := &env{t: t, path: filepath.Join(t.TempDir(), "data", "notes.json"), clk: clock.NewFake(t0)}
 	e.s = e.open(opts...)
 	return e
 }
 
-func (e *env) open(opts ...Option) Store {
+func (e *env) open(opts ...notes.Option) notes.Store {
 	e.t.Helper()
-	opts = append([]Option{WithSecretDetector(testDetector)}, opts...)
-	s, err := NewStore(e.path, e.clk, opts...)
+	opts = append([]notes.Option{notes.WithSecretDetector(testDetector)}, opts...)
+	s, err := notes.NewStore(e.path, e.clk, opts...)
 	if err != nil {
 		e.t.Fatalf("NewStore: %v", err)
 	}
@@ -64,7 +66,7 @@ func setOf(kv map[string]any) map[string]json.RawMessage {
 	return out
 }
 
-func (e *env) set(id string, kv map[string]any) *Note {
+func (e *env) set(id string, kv map[string]any) *notes.Note {
 	e.t.Helper()
 	n, err := e.s.Set(context.Background(), id, setOf(kv))
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/cardview"
 )
 
 // PickAnswers は質問フォームの質問に、先頭から順に answers で答えて Submit まで進める（Issue #185）。
@@ -43,7 +44,7 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 		return pane.PickResult{}, err
 	}
 	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
-	ad = pane.BindForm(ad, form)
+	ad = cardview.BindForm(ad, form)
 	card, rd, _, err := o.openCard(ctx, p.ID, ad) // 質問の順は answersOnScreen が 1 問目から確かめる
 	if err != nil {
 		return pane.PickResult{}, err
@@ -255,7 +256,7 @@ func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Ad
 	if err != nil {
 		return agent.Card{}, err
 	}
-	if !opened && pane.OffscreenCard(ad, last) != nil {
+	if !opened && cardview.OffscreenCard(ad, last) != nil {
 		return agent.Card{}, offscreenError()
 	}
 	if !opened || ended {

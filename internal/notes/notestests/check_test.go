@@ -1,10 +1,11 @@
-package notes
+package notestests
 
 import (
 	"encoding/json"
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/notes"
 )
 
 // Check は Set と同じ検証だけを行い、何も書かない（dispatch が送る前に使う）。
@@ -24,7 +25,7 @@ func TestCheckMatchesSetWithoutWriting(t *testing.T) {
 		{"秘密", map[string]json.RawMessage{"memo": secret}, apperr.SecretDetected},
 	}
 	for _, c := range cases {
-		err := Check(c.set, testDetector)
+		err := notes.Check(c.set, testDetector)
 		if c.code == "" {
 			if err != nil {
 				t.Errorf("%s: %v", c.name, err)
@@ -41,7 +42,7 @@ func TestCheckMatchesSetWithoutWriting(t *testing.T) {
 	if ids := e.s.ActiveIDs(); len(ids) != 0 {
 		t.Errorf("Check がメモを書いています: %v", ids)
 	}
-	if err := Check(map[string]json.RawMessage{"memo": secret}, nil); err != nil {
+	if err := notes.Check(map[string]json.RawMessage{"memo": secret}, nil); err != nil {
 		t.Errorf("detect が nil なら秘密検査は省くはずです: %v", err)
 	}
 }

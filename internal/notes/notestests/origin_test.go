@@ -1,4 +1,4 @@
-package notes
+package notestests
 
 import (
 	"context"
@@ -9,21 +9,22 @@ import (
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/notes"
 )
 
 // origin・started_by は from と別の項目で、部分更新と null 削除の決まりはほかの項目と同じ（FR-NOTE-4）。
 func TestOriginStartedByMergeAndNullDelete(t *testing.T) {
 	e := newEnv(t)
 	n := e.set("%12", map[string]any{"from": "ゆな（buddy-ai）", "origin": "agent", "started_by": "かな"})
-	if n.From != "ゆな（buddy-ai）" || n.Origin != OriginAgent || n.StartedBy != "かな" {
+	if n.From != "ゆな（buddy-ai）" || n.Origin != notes.OriginAgent || n.StartedBy != "かな" {
 		t.Fatalf("%+v", n)
 	}
 	n = e.set("%12", map[string]any{"next": "次"})
-	if n.Origin != OriginAgent || n.StartedBy != "かな" {
+	if n.Origin != notes.OriginAgent || n.StartedBy != "かな" {
 		t.Fatalf("別項目の更新で origin・started_by が消えた: %+v", n)
 	}
 	n = e.set("%12", map[string]any{"origin": "user"})
-	if n.Origin != OriginUser || n.StartedBy != "かな" || n.From != "ゆな（buddy-ai）" {
+	if n.Origin != notes.OriginUser || n.StartedBy != "かな" || n.From != "ゆな（buddy-ai）" {
 		t.Fatalf("origin だけが変わるはず: %+v", n)
 	}
 	n = e.set("%12", map[string]any{"origin": nil, "started_by": nil})
@@ -86,13 +87,13 @@ func TestOriginRejectsOtherValues(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := e.s.Set(context.Background(), "%1", setOf(c.set))
 			wantCode(t, err, apperr.InvalidArgs, c.field)
-			wantCode(t, Check(setOf(c.set), testDetector), apperr.InvalidArgs, c.field)
+			wantCode(t, notes.Check(setOf(c.set), testDetector), apperr.InvalidArgs, c.field)
 		})
 	}
 	if after, _ := os.ReadFile(e.path); string(before) != string(after) {
 		t.Fatal("拒否したのにファイルが変わった")
 	}
-	if n, _ := e.s.Get("%1"); n.Origin != OriginUser {
+	if n, _ := e.s.Get("%1"); n.Origin != notes.OriginUser {
 		t.Fatalf("origin が変わった: %+v", n)
 	}
 }
@@ -118,7 +119,7 @@ func TestSummariesCarryOriginStartedBy(t *testing.T) {
 	e.set("%2", map[string]any{"started_by": "かな"})
 	e.set("%3", map[string]any{"status": "要約に出ない項目だけ"})
 	sums := e.s.Summaries()
-	if want := (Summary{Origin: OriginAgent, StartedBy: "かな"}); !reflect.DeepEqual(sums["%1"], want) {
+	if want := (notes.Summary{Origin: notes.OriginAgent, StartedBy: "かな"}); !reflect.DeepEqual(sums["%1"], want) {
 		t.Fatalf("%+v", sums["%1"])
 	}
 	if _, ok := sums["%2"]; !ok {
@@ -145,7 +146,7 @@ func TestHistoryFilterOriginStartedBy(t *testing.T) {
 		e.set(s.id, s.set)
 		e.archive(s.id, "T1", "omp")
 	}
-	ids := func(f HistoryFilter) []string {
+	ids := func(f notes.HistoryFilter) []string {
 		got, total := e.s.History(f)
 		if total != len(got) {
 			t.Fatalf("total=%d len=%d", total, len(got))
@@ -157,30 +158,30 @@ func TestHistoryFilterOriginStartedBy(t *testing.T) {
 		return out
 	}
 	cases := []struct {
-		f    HistoryFilter
+		f    notes.HistoryFilter
 		want []string
 	}{
-		{HistoryFilter{Origin: "agent"}, []string{"%3", "%1"}},
-		{HistoryFilter{Origin: "user"}, []string{"%2"}},
-		{HistoryFilter{StartedBy: "かな"}, []string{"%1"}},
-		{HistoryFilter{StartedBy: "か"}, []string{}},
-		{HistoryFilter{Origin: "agent", StartedBy: "ゆな"}, []string{"%3"}},
-		{HistoryFilter{From: "ゆな", Origin: "agent"}, []string{"%1"}},
-		{HistoryFilter{From: "ゆな"}, []string{"%4", "%2", "%1"}},
-		{HistoryFilter{Origin: "owner"}, []string{}},
+		{notes.HistoryFilter{Origin: "agent"}, []string{"%3", "%1"}},
+		{notes.HistoryFilter{Origin: "user"}, []string{"%2"}},
+		{notes.HistoryFilter{StartedBy: "かな"}, []string{"%1"}},
+		{notes.HistoryFilter{StartedBy: "か"}, []string{}},
+		{notes.HistoryFilter{Origin: "agent", StartedBy: "ゆな"}, []string{"%3"}},
+		{notes.HistoryFilter{From: "ゆな", Origin: "agent"}, []string{"%1"}},
+		{notes.HistoryFilter{From: "ゆな"}, []string{"%4", "%2", "%1"}},
+		{notes.HistoryFilter{Origin: "owner"}, []string{}},
 	}
 	for _, c := range cases {
 		if got := ids(c.f); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v: got %v want %v", c.f, got, c.want)
 		}
 	}
-	got, _ := e.s.History(HistoryFilter{StartedBy: "かな"})
+	got, _ := e.s.History(notes.HistoryFilter{StartedBy: "かな"})
 	b, _ := json.Marshal(got[0])
 	if !strings.Contains(string(b), `"from":"ゆな","origin":"agent","started_by":"かな"`) {
 		t.Fatalf("履歴に 2 項目が残っていない: %s", b)
 	}
 	// 再読み込みしても残る
-	again, _ := e.open().History(HistoryFilter{Origin: "agent"})
+	again, _ := e.open().History(notes.HistoryFilter{Origin: "agent"})
 	if len(again) != 2 || again[1].StartedBy != "かな" {
 		t.Fatalf("%+v", again)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/queue"
+	"github.com/ousiassllc/swarm-console/internal/queue/autoclose"
 	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 )
 
@@ -187,7 +188,7 @@ func TestAutoCloseKeepsPaneOpenUnlessStatusDone(t *testing.T) {
 // ジョブ行を読めないエージェント（JobProbe を持たない）のペインは、閉じない（閉じないと決めて通知する）。
 func TestAutoCloseUnobservableAgentKeepsOpen(t *testing.T) {
 	g := newCloseRig(t)
-	g.closer = g.newCloser(func(o *queue.CloserOptions) { o.Adapters = map[string]agent.Adapter{} })
+	g.closer = g.newCloser(func(o *autoclose.CloserOptions) { o.Adapters = map[string]agent.Adapter{} })
 	g.finish(t)
 	g.idleFor(t, queue.IdleConfirm)
 	rs := g.Sink.idleReports()

@@ -15,6 +15,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/pane/panetest"
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/queue/archive"
+	"github.com/ousiassllc/swarm-console/internal/queue/autoclose"
 )
 
 const (
@@ -22,7 +23,7 @@ const (
 	closePane = "T1"
 )
 
-// fakeNotes は queue.NoteSource。メモと、残されたログの行を持つ。
+// fakeNotes は autoclose.NoteSource。メモと、残されたログの行を持つ。
 type fakeNotes struct {
 	mu   sync.Mutex
 	note *notes.Note
@@ -104,7 +105,7 @@ type closeRig struct {
 	notes    *fakeNotes
 	arch     *fakeArchiver
 	cl       *fakeClose
-	closer   *queue.Closer
+	closer   *autoclose.Closer
 	accepted time.Time
 	elapsed  time.Duration
 	entry    queue.Entry
@@ -150,15 +151,15 @@ func newCloseRigEntry(t *testing.T, hold time.Duration, e queue.Entry) *closeRig
 }
 
 // newCloser は g の部品で Closer を作り直す（opts で設定を足す）。
-func (g *closeRig) newCloser(edit func(*queue.CloserOptions)) *queue.Closer {
-	o := queue.CloserOptions{
+func (g *closeRig) newCloser(edit func(*autoclose.CloserOptions)) *autoclose.Closer {
+	o := autoclose.CloserOptions{
 		Scheduler: g.Scheduler, Panes: g.Reg, Adapters: map[string]agent.Adapter{"omp": g.probe}, ReportDir: g.dir,
 		Notes: g.notes, Close: g.cl.close, Archiver: g.arch,
 	}
 	if edit != nil {
 		edit(&o)
 	}
-	return queue.NewCloser(o)
+	return autoclose.NewCloser(o)
 }
 
 // accept は g.entry を T1 に流して受理させる（omp が起動して working になる）。

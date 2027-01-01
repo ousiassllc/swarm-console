@@ -64,7 +64,7 @@ graph TD
 
 ```
 swarm-console/
-├── cmd/swarm-console/        main.go（serve / setup / token add|revoke|list / pair / version [--check]）。setup.go は引数と TTY 判定だけ
+├── cmd/swarm-console/        main.go（serve / setup / token add|revoke|list / pair / version [--check]）。token・setup の引数と TTY 判定は `internal/cli`（`setup` の画面と保存は `internal/setup`）
 ├── internal/
 │   ├── config/               config.toml・profiles.toml の読み込み・検証・既定値
 │   │   └── tomledit/         config.toml の部分編集（値の範囲の置き換え・キーの追加。I/O なしの純関数）
@@ -79,16 +79,16 @@ swarm-console/
 │   │   ├── view/             読み取り系 15 ツールのハンドラと、resources が使う同じ本文の組み立て
 │   │   └── ops/              操作系 16 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`、`dispatch_task` は `ops/task*.go`（メモの組み立ては `internal/tasknote`）、`queue_cancel` は `ops/queue_cancel.go`、`queue_move_front` は `ops/queue_move_front.go`）
 │   ├── pane/                 ペイン台帳、位置解決、スナップショット、サンプラー、ロック、操作の実行
-│   │   ├── layout/           位置の命名と段ごとの列数の計算（`pane.NamePositions`・`pane.NameLocalPositions`・`pane.ComputeLayout` の本体。Linterly のディレクトリ上限のため分離。`pane` を import しない）
-│   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）
+│   │   ├── layout/           位置の命名と段ごとの列数の計算（`pane.NamePositions`・`pane.NameLocalPositions`・`pane.ComputeLayout` の本体。Linterly のディレクトリ上限のため分離。`pane` を import しない）。質問カードとフォームの整形は `cardview/`
+│   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）。ペインごとの排他は `panelock/`
 │   ├── agent/                Adapter インターフェース、レジストリ、共通ヘルパー
 │   │   ├── omp/
 │   │   │   ├── transcript/   会話の記録（セッションの jsonl）の末尾の読み取りと、`ask` ツールの引数の解析（tern の画面の土台。Issue #121）
 │   │   │   └── toolcalls/    会話の記録の、ツール呼び出し 1 件ごとの構造化（後ろ向きの読み取り。`pane_tool_calls`・`pane_tool_output`。Issue #227）
 │   │   ├── claude/
 │   │   └── codex/
-│   ├── queue/                `dispatch_task` の順番待ち・ペインの予約（`Scheduler`。`queue.json`）・自動消化（`autorun.Runner`）・再送・再起動時の整理・`dispatch_task` が受理して完了したペインの自動クローズ（`Closer`。状態行・入力待ち 2 回・ジョブ行。FR-DIS-13〜22）・同じ repo のスイープを 1 本ずつ流す待ち（`sweep.go`）・先頭への割り込み（`front`・`MoveFront`）・`plugin_dir` つきペインの記録（`plugin.go`）
-│   │   └── autorun/          順番待ちの自動消化（`Runner`。Linterly のディレクトリ上限のため分離）
+│   ├── queue/                `dispatch_task` の順番待ち・ペインの予約（`Scheduler`。`queue.json`）・自動消化（`autorun.Runner`）・再送・再起動時の整理・`dispatch_task` が受理して完了したペインの自動クローズ（`autoclose.Closer`。状態行・入力待ち 2 回・ジョブ行。FR-DIS-13〜22）・同じ repo のスイープを 1 本ずつ流す待ち（`sweep.go`）・先頭への割り込み（`front`・`MoveFront`）・`plugin_dir` つきペインの記録（`plugin.go`）
+│   │   └── autorun/          順番待ちの自動消化（`Runner`）。自動クローズは `autoclose/`（どちらも Linterly のディレクトリ上限のため分離）
 │   ├── sweepstatus/          `sweep_status`：スイープの作業フォルダのメインのリポジトリの `.sweep/`（`state.json`・`queue.txt`・`metrics.jsonl`）を読むだけの純粋な読み取り（`Read(ctx, cwd)`。FR-DIS-27）
 │   ├── notes/                メモ・履歴、検証、秘密検出
 │   ├── render/               report のテンプレート組み立てと、dispatch の指示文の組み立て（`profiles.toml` の条件から。テンプレートなし）
@@ -101,7 +101,7 @@ swarm-console/
 │   ├── selfupdate/           自己更新（ダウンロード・SHA256SUMS の検証・入れ替え・試運転と戻し。FR-UPD-11〜20）
 │   ├── reportsummary/        最終報告の先頭の `## 要点` ブロックのパース（`summary`。`report_read` と webhook の件を作るときが同じ関数を使う。FR-R4）
 │   ├── reportvalues/         レポートに足す値の収集（`omp usage --json`・`omp update --check` の実行と読み取り・間隔・最後の結果の保持。FR-REP-10〜18）
-│   ├── webhook/              ペインが working → idle になりレポートが書けた回ごと（pane.idle_report）・asking になった回ごと（pane.asking）・順番待ちの流れ始め／failed（queue.started・queue.failed）と自動クローズの判定（閉じたあとの pane.idle_report。`queuehook/`。対象のペインは `Options.Hold` で Notifier が件を作らない）の webhook 送信（回の台帳・本文・再送。FR-STATE-1〜16）。POST 1 回分（署名・認証ヘッダー・再送の間隔）は `transport/`、失敗の分類は `httpfail/`
+│   ├── webhook/              ペインが working → idle になりレポートが書けた回ごと（pane.idle_report）・asking になった回ごと（pane.asking）・順番待ちの流れ始め／failed（queue.started・queue.failed）と自動クローズの判定（閉じたあとの pane.idle_report。`queuehook/`。対象のペインは `Options.Hold` で Notifier が件を作らない）の webhook 送信（回の台帳・本文・再送。FR-STATE-1〜16）。POST 1 回分（署名・認証ヘッダー・再送の間隔）は `transport/`、失敗の分類は `httpfail/`、台帳の見張りの写しは `watchledger/`
 │   ├── apperr/               エラーコードと固定メッセージ（API 仕様 §3）
 │   └── app/                  配線（設定・アダプタ・tmux・pane・tools・mcpapi・server の組み立て）
 ├── templates/                report.ja.md・report.en.md（go:embed の既定。dispatch の指示文はテンプレートではなく `profiles.toml` の条件から `render` が組み立てる）

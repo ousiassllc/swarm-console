@@ -1,10 +1,11 @@
-package notes
+package notestests
 
 import (
 	"context"
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
+	"github.com/ousiassllc/swarm-console/internal/notes"
 )
 
 // Issue #180 追加の決定 C: accepted_via はサーバーだけが書く（MarkAccepted）。note_set（Set・Check）では書けず、
@@ -15,27 +16,27 @@ func TestMarkAccepted(t *testing.T) {
 	for _, set := range []map[string]any{{"accepted_via": "task"}, {"accepted_via": nil}} {
 		_, err := e.s.Set(ctx, "%1", setOf(set))
 		wantCode(t, err, apperr.InvalidArgs, "accepted_via")
-		wantCode(t, Check(setOf(set), nil), apperr.InvalidArgs, "accepted_via")
+		wantCode(t, notes.Check(setOf(set), nil), apperr.InvalidArgs, "accepted_via")
 	}
 	wantCode(t, e.s.MarkAccepted(ctx, "%1", "bot"), apperr.InvalidArgs, "accepted_via")
 	if _, ok := e.s.Get("%1"); ok {
 		t.Fatal("断った書き込みでメモができた")
 	}
 
-	if err := e.s.MarkAccepted(ctx, "%1", AcceptedViaManual); err != nil {
+	if err := e.s.MarkAccepted(ctx, "%1", notes.AcceptedViaManual); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.s.Summaries()["%1"]; got.AcceptedVia != AcceptedViaManual {
+	if got := e.s.Summaries()["%1"]; got.AcceptedVia != notes.AcceptedViaManual {
 		t.Fatalf("メモが無いペインの要約 = %+v", got)
 	}
 	e.set("%1", map[string]any{"repo": "o/r"})
-	if err := e.s.MarkAccepted(ctx, "%1", AcceptedViaTask); err != nil {
+	if err := e.s.MarkAccepted(ctx, "%1", notes.AcceptedViaTask); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := e.s.Get("%1"); n.AcceptedVia != AcceptedViaTask || n.Repo != "o/r" {
+	if n, _ := e.s.Get("%1"); n.AcceptedVia != notes.AcceptedViaTask || n.Repo != "o/r" {
 		t.Fatalf("上書きのあと = %+v", n)
 	}
-	if n, _ := e.open().Get("%1"); n == nil || n.AcceptedVia != AcceptedViaTask {
+	if n, _ := e.open().Get("%1"); n == nil || n.AcceptedVia != notes.AcceptedViaTask {
 		t.Fatalf("読み直したメモ = %+v", n)
 	}
 }
@@ -48,7 +49,7 @@ func TestSetNotifyTo(t *testing.T) {
 	for _, set := range []map[string]any{{"notify_to": "nd_0123456789abcdef"}, {"notify_to": nil}} {
 		_, err := e.s.Set(ctx, "%1", setOf(set))
 		wantCode(t, err, apperr.InvalidArgs, "notify_to")
-		wantCode(t, Check(setOf(set), nil), apperr.InvalidArgs, "notify_to")
+		wantCode(t, notes.Check(setOf(set), nil), apperr.InvalidArgs, "notify_to")
 	}
 	if err := e.s.SetNotifyTo(ctx, "%1", ""); err != nil {
 		t.Fatal(err)

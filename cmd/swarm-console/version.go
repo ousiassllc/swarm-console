@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/ousiassllc/swarm-console/internal/app"
+	"github.com/ousiassllc/swarm-console/internal/cli"
 	"github.com/ousiassllc/swarm-console/internal/updatecheck"
 )
 
@@ -25,12 +26,12 @@ func runVersion(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	fs := flag.NewFlagSet("version", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	check := fs.Bool("check", false, "GitHub Releases の最新版を 1 回確認する（入れ替えはしない）")
-	pos, err := parseFlags(fs, args)
+	pos, err := cli.ParseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 0 {
-		return usageError("version に位置引数は要りません")
+		return cli.UsageError("version に位置引数は要りません")
 	}
 	if _, err := fmt.Fprintln(stdout, version); err != nil {
 		return err
