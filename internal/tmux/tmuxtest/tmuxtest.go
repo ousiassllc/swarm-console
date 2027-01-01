@@ -121,6 +121,38 @@ func (s *Server) WaitForText(id, substr string) string {
 	return s.WaitFor(id, func(screen string) bool { return strings.Contains(screen, substr) })
 }
 
+// FlakyBinary は、サブコマンド sub の最初の fail 回だけ sh の failure を実行し、ほかは本物の tmux に渡す
+// 実行ファイルを作る。calls は sub が呼ばれた回数を返す。failure はテスト内の固定文字列だけを渡す。
+func FlakyBinary(tb testing.TB, sub string, fail int, failure string) (path string, calls func() int) {
+	tb.Helper()
+	tmuxBin, err := exec.LookPath("tmux")
+	if err != nil {
+		tb.Fatalf("tmux が見つかりません（NFR-TEST-8）: %v", err)
+	}
+	dir := tb.TempDir()
+	log := filepath.Join(dir, "calls")
+	path = filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\n" +
+		"for a in \"$@\"; do\n" +
+		"  if [ \"$a\" = '" + sub + "' ]; then\n" +
+		"    echo >>'" + log + "'\n" +
+		"    if [ \"$(wc -l <'" + log + "')\" -le " + strconv.Itoa(fail) + " ]; then " + failure + "; fi\n" +
+		"    break\n" +
+		"  fi\n" +
+		"done\n" +
+		"exec '" + tmuxBin + "' \"$@\"\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // テストで実行するスクリプト
+		tb.Fatal(err)
+	}
+	return path, func() int {
+		b, err := os.ReadFile(log) //nolint:gosec // 自分の一時ディレクトリのファイル
+		if err != nil && !os.IsNotExist(err) {
+			tb.Fatal(err)
+		}
+		return bytes.Count(b, []byte("\n"))
+	}
+}
+
 // close は専用サーバーを止め、残ったソケットファイルを消す（既定ソケットは対象外）。
 func (s *Server) close() {
 	path, _ := s.run("display-message", "-p", "#{socket_path}")

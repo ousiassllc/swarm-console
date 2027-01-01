@@ -13,6 +13,8 @@ type InlineCard struct {
 	// CustomFilled は「その他」の行に文字が入っていること。CustomChosen はそれが答えになっていること。
 	CustomFilled bool
 	CustomChosen bool
+	// HeadCut は開いている質問の上がスクロールで隠れていて、質問文が途中から映っているかもしれないこと。
+	HeadCut bool
 	// Fields は Submit までの欄の数（枠の見出しの `N of M answered` の M。見出しに無ければ 1）。
 	Fields int
 	// Partial は開いている質問の選択肢の一部がスクロールで隠れていること（Selected は映っている分だけ）。
@@ -23,6 +25,15 @@ type InlineCard struct {
 	Scrolled bool
 	// Offscreen は開いている質問の選択肢が画面の外にあって読めないこと（OffscreenReader の返すカードだけ）。
 	Offscreen bool
+	// Tail は、カーソルのある選択肢の 1 行目が画面の外にあって、続きの行だけが映っていること（Issue #257）。
+	// このとき Cursor は続きの文から決めたものなので、1 行目まで戻して確かめるまでは Enter・Space を送らない。
+	Tail bool
+}
+
+// FormSubmit は、omp の html フォームのカーソルが Submit の行にある（開いている質問が無い）画面を見分けるアダプタが、Adapter に加えて実装する。
+// この段からは Shift+Tab で前の質問へ戻れる（Issue #257）。
+type FormSubmit interface {
+	FormSubmitFocused(s Screen) bool
 }
 
 // OffscreenReader は、質問カードの中身がスクロールして ParseCard が読めない画面を見分けるアダプタが、Adapter に加えて実装する（omp。Issue #246）。

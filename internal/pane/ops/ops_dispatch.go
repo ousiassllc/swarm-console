@@ -23,10 +23,13 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 		return pane.DispatchResult{}, err
 	}
 	defer unlock()
+	if a.Confirm {
+		return o.confirmDelivery(ctx, p, ad, a.Text)
+	}
 	if err := allow(p, agent.StateShell, agent.StateIdle); err != nil {
 		return pane.DispatchResult{}, err
 	}
-	o.closed.forget(p.ID) // 新しいエージェントの作業を始める。前に閉じたときのメモの印は消す（pane_close の呼び直し判定。Issue #180）
+	o.closed.Forget(p.ID) // 新しいエージェントの作業を始める。前に閉じたときのメモの印は消す（pane_close の呼び直し判定。Issue #180）
 	res := pane.DispatchResult{}
 	window := o.deps.Cfg.AcceptTimeout
 	switch p.State {
@@ -37,6 +40,9 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 		// 起動済みのペインに起動時の指定は効かない。何も送らない。
 		if !a.Start.IsZero() {
 			return res, apperr.New(apperr.StartOptionsNA)
+		}
+		if err := o.clearDraft(ctx, p, ad); err != nil {
+			return res, err
 		}
 	case agent.StateShell:
 		if _, err := o.checkStartArgs(a.Agent, a.Cwd, a.Title); err != nil {
@@ -62,12 +68,28 @@ func (o *Operator) Dispatch(ctx context.Context, ref pane.Ref, a pane.DispatchAr
 	if _, err := pane.ArchiveReport(o.deps.FS, o.deps.Cfg.ReportDir, p.Pos, o.deps.Clock.Now()); err != nil {
 		o.deps.Logger.Warn("古い最終報告を archive へ移せませんでした", "pane", p.ID, "err", err)
 	}
-	sent, accepted, err := o.pasteAndAccept(ctx, p.ID, ad, a.Text, agent.StateIdle, window, true)
-	res.Sent = sent
+	pid := p.AgentPID
+	if res.Started {
+		pid = 0 // 起動したエージェントの pid は、まだスナップショットに無い
+	}
+	if a.BeforePaste != nil {
+		a.BeforePaste()
+	}
+	d, err := o.pasteAndAccept(ctx, p.ID, ad, pid, a.Text, agent.StateIdle, window, true)
+	res.Sent = d.sent
 	if err != nil {
+		if d.pasted { // 受理されなかった。エラーを返す前に、入力欄に残さない（貼り付けの途中の失敗は、次に貼る前に片付ける）
+			o.discardUndelivered(context.WithoutCancel(ctx), p.ID, ad)
+		}
 		return res, err
 	}
-	res.Accepted, res.OK = accepted, accepted
-	res.State = o.stateOf(ctx, p.ID)
+	res.Accepted, res.OK, res.Unknown, res.NotDelivered = d.accepted, d.accepted, d.unknown, d.notDelivered
+	// Enter を送っていない（確認メニューが閉じないなど）か、送れていない根拠があるときだけ捨てる。確かめきれないだけなら残す。
+	if a.DiscardUndelivered && d.sent && !d.accepted && (d.notDelivered || !d.unknown) {
+		o.discardUndelivered(context.WithoutCancel(ctx), p.ID, ad)
+	}
+	if res.State = d.state; !res.Unconfirmed() { // 確かめきれないときは、判断に使った状態を返す（読み直すと食い違う）
+		res.State = o.stateOf(ctx, p.ID)
+	}
 	return res, nil
 }

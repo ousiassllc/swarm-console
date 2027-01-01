@@ -17,27 +17,40 @@ import (
 func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		drop func(t *testing.T, g *closerig.CloseRig)
+		drop func(t *testing.T, g *closerig.CloseRig, held queue.Target)
 	}{
-		{"順番待ちの次の依頼が同じペインに流れた", func(t *testing.T, g *closerig.CloseRig) {
+		{"順番待ちの次の依頼が同じペインに流れた", func(t *testing.T, g *closerig.CloseRig, held queue.Target) {
 			sub := closerig.MustSubmit(t, g.Rig, closerig.Entry("issue-sweep", 173), true)
 			if sub.Claim == nil || sub.Claim.Ref.Pos != closerig.ClosePane {
 				t.Fatalf("次の依頼が idle の T1 に流れない: %+v", sub.Claim)
 			}
-			if ok, err := g.Run(context.Background(), *sub.Claim, closerig.NewSender(g.Rig).Send, nil); err != nil || !ok {
+			snd := closerig.NewSender(g.Rig)
+			send := func(ctx context.Context, c queue.Claim) (bool, error) {
+				g.WantHeldReport(t, held, queue.CloseSuperseded) // Issue #261: 指示文を送る時点で、もう出ている
+				return snd.Send(ctx, c)
+			}
+			if ok, err := g.Run(context.Background(), *sub.Claim, send, nil); err != nil || !ok {
 				t.Fatalf("Run = %v, %v", ok, err)
 			}
 		}},
-		{"ペインが閉じられた", func(_ *testing.T, g *closerig.CloseRig) {
+		{"ペインが閉じられた", func(_ *testing.T, g *closerig.CloseRig, _ queue.Target) {
 			g.SetState(closerig.FinishedAt+time.Second, agent.StateShell)
 		}},
-		{"別のエージェントになった", func(_ *testing.T, g *closerig.CloseRig) {
+		{"別のエージェントになった", func(_ *testing.T, g *closerig.CloseRig, _ queue.Target) {
 			g.Reg.Edit(closerig.ClosePane, func(p *pane.PaneState) { p.AgentPID = closerig.ClosePID + 1 })
 			g.SetState(closerig.FinishedAt+time.Second, agent.StateWorking)
 		}},
-		{"手で dispatch した", func(_ *testing.T, g *closerig.CloseRig) {
+		{"手で dispatch した", func(t *testing.T, g *closerig.CloseRig, held queue.Target) {
 			p, _ := g.Reg.Get().Find(closerig.ClosePane)
-			g.AcceptDispatch(pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos})
+			ref := pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos}
+			release, err := g.Guard(context.Background(), ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.BeforeDispatch(ref)
+			g.WantHeldReport(t, held, queue.CloseSuperseded) // 貼る直前（送る前）に出ている
+			g.AcceptDispatch(ref)
+			release()
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -46,7 +59,7 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 			g.SetState(closerig.FinishedAt, agent.StateIdle)
 			held := g.Hold(t)
 			g.Pass(t)
-			tc.drop(t, g)
+			tc.drop(t, g, held)
 			g.Pass(t)
 			g.WantHeldReport(t, held, queue.CloseSuperseded)
 			g.Clk.Advance(time.Hour)
@@ -59,8 +72,7 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 	}
 }
 
-// 指摘 1: 通知を置いてから HoldLimit たっても決まらない（ジョブ行が残る・idle が続かない）ときは、閉じずに対象から外し、
-// 置いていた通知を wait_timeout で出す（HoldLimit に届かない間は出さない）。対象からは外さず、閉じてよくなったら閉じて、その通知（closed: true）を続けて出す。
+// 指摘 1: 通知を置いてから HoldLimit たっても決まらない（ジョブ行が残る・idle が続かない）ときは、閉じずに対象から外し、置いていた通知を wait_timeout で出す（HoldLimit に届かない間は出さない）。対象からは外さず、閉じてよくなったら閉じて、その通知（closed: true）を続けて出す。
 func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -110,8 +122,7 @@ func TestHeldIdleReportIsSentAfterHoldLimit(t *testing.T) {
 	}
 }
 
-// Targets の写しを取ったあと、決める前に別の観測（webhook の snapshotFan など）が保留の上限を過ぎて TimedOut にしても、
-// 決めた通知は今の TimedOut で出す（写しの false のままだと、wait_timeout と同じ event_id で AfterTimeout=false の通知が出る）。
+// Targets の写しを取ったあと、決める前に別の観測（webhook の snapshotFan など）が保留の上限を過ぎて TimedOut にしても、決めた通知は今の TimedOut で出す（写しの false のままだと、wait_timeout と同じ event_id で AfterTimeout=false の通知が出る）。
 func TestSettleReportUsesCurrentTimedOut(t *testing.T) {
 	g := closerig.NewCloseRig(t)
 	armed := false

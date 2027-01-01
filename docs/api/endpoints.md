@@ -120,7 +120,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
 | `custom_not_allowed` | `text` を受け付けないカード | `ask_pick` |
-| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって読めない）など。`answers` のときは `details.question`（質問の番号） | `ask_pick` |
+| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって確かめられない）・`at_submit`（カーソルが `Submit` の行にある質問が複数のフォームに `n`・`text` だけで答えた）など。`answers` のときは `details.question`（質問の番号）。途中で答えを戻したときは `details.restored`（戻せなければ `false` と `details.left`） | `ask_pick` |
 | `confirm_required` | `confirm: true` がない | `send_escape` |
 | `forbidden_control_char` | 貼り付け本文に許可しない制御文字 | `send_text`・`dispatch` |
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
@@ -140,7 +140,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `manual_dispatch_forbidden` | `config.toml` の `[ops] manual_dispatch_clients` にないクライアントが `dispatch`（手動の投入）を呼んだ（Issue #180。P-132）。メッセージ `このクライアントは dispatch（手動の投入）を使えません。作業は dispatch_task で流してください`。`details` は `{"use": "dispatch_task"}`。引数の検証より前に断り、何も送らず、メモも書かない | `dispatch` |
 | `busy_timeout` | 同じペインの前の操作が `lock_timeout` 内に終わらない | 操作系全部 |
 | `exit_timeout` | `pane_close` の終了コマンドを送ったあと、`accept_timeout` と `start_timeout` の長いほう（既定 30 秒）の内にペインが `shell` へ戻らない（`details.state` は最後に見た状態。`cd ~` 以降は送っていない） | `pane_close` |
-| `tmux_error` | tmux の呼び出しに失敗 | 全部 |
+| `tmux_error` | tmux の呼び出しに失敗。`details.reason: "paste_menu_unconfirmed"` は、入力欄を片付ける前に貼り付けの確認メニューが無いと確かめられなかった（何も打っていない） | 全部 |
 | `internal` | 想定外のエラー | 全部 |
 
 ## 4. 共通の決まり
@@ -252,3 +252,17 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.65 | 2026-12-28 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `impl`（`comment` の実装内容だけ）と `resolve-conflicts`（`pr` だけ）を足す。どちらも profile `fix`。重複の鍵は `impl` が `comment` のハッシュ、`resolve-conflicts` が `pr`。機能要件は functional-report.md FR-DIS-11・15・33 と functional.md FR-R11・FR-O11、functional-webhook.md FR-STATE-15 | Issue #254 |
 | 1.66 | 2027-01-01 | endpoints-notify.md §5.10（Issue #262）：通知先ごとの `Authorization` のトークン。`notify_add` の `token`（任意）、`notify_set_secret` の `token`（`secret`・`token` は渡した方だけを書き換え、1 つ以上が必須）、`notify_add`・`notify_list`・`notify_set_secret` の応答に `has_token`。トークンは書き込み専用で、値はどの応答・ログにも出ない。ヘッダーは `[webhook] token` と同じ形で、トークンが無い送り先には付けない | Issue #262 |
 | 1.67 | 2027-01-01 | 300 行の上限のため、endpoints-report.md の §5.7 を endpoints-task.md へ移動。内容の変更なし | Issue #257 |
+| 1.68 | 2027-01-01 | endpoints-pane.md `panes_status`：`tmux_unavailable` を返すのは、`list-panes` の一時的な失敗を 3 回まで呼び直しても読めないときだけ（サーバーが居ないなどは変えない） | Issue #260 |
+| 1.69 | 2027-01-01 | endpoints-autoclose.md §5.9：次の依頼・手の `dispatch` で外れる置いた `pane.idle_report` は、指示文を送る前に出す（本文の形は変えない） | Issue #261 |
+| 1.70 | 2027-01-01 | endpoints-ask.md：画面に収まらない html フォームも `ask_card` が質問文と全選択肢を返し、`ask_pick` が番号・文章・複数選択で答える。`Submit` の段からの回答、途中で断ったときの印の戻し（`details.restored`・`left`）、`cursor_mismatch` の `at_submit` を追加 | Issue #257 |
+| 1.71 | 2027-01-01 | `send_text`・`dispatch`・`dispatch_task`：受理を確かめきれないときは `accepted: null`（失敗ではない。順番待ちは再送も `failed` もしない。ただし `idle` で会話の記録にも無いものは再送し、駄目なら `failed(not_accepted)`）。受理は会話の記録でも確かめ、高負荷では待ちを `start_timeout` まで延ばし、貼り付けの改行は LF で送る。`pane_close`：入力欄に残った文字を送らずに捨て、エラーに `details.note_archived` を付ける（decisions.md P-155・P-156） | Issue #258・#259 |
+| 1.72 | 2027-01-01 | `dispatch_task`：画面が読めず受理を決められない依頼は `starting` のまま持ち、読めたら確かめ直す。Enter の送信の失敗では受理を待って送り直し、残った指示は次に貼る前に片付ける。会話の記録で受理を確かめたペインは作業中と読む。`pane_close`：画面が読めるまで待ってから入力欄を片付ける（`details.reason: "paste_menu_unconfirmed"`）。`pane.idle_report`（`superseded`）：手の `dispatch` は貼る直前、順番待ちは `queue.started` より前に出す | Issue #258・#259・#261 の独立レビューの指摘 |
+| 1.73 | 2027-01-01 | endpoints-ask.md：`ask_pick` が途中で断ったときの戻しは、開いている質問と今の印を確かめてから行う。`details.form_closed`、`cursor_mismatch` の `not_submitted`（`Submit` の Enter が効かない）を追加。html フォームでないカードも `restored: false`・`left` を返す。画面の外の「その他」に文字が残っていれば `custom_filled` | Issue #257 |
+| 1.74 | 2027-01-01 | endpoints-ask.md：選択肢が同じ質問は、前後の質問の行・`Submit`・途中から映る質問文でも何問目かを決める。質問文だけが同じ次の質問にも `answers` で答える。`Enter` の送信がエラーでも届いていれば戻して `restored`・`left` を返す。endpoints-task.md・endpoints-send.md：`dispatch_task` が再送するのは送れていない根拠があるときだけ（会話の記録で確かめられない依頼は、入力欄に残っていると読めるとき） | Issue #257・#258 の最終レビューの指摘 |
+| 1.75 | 2027-01-01 | endpoints-ask.md：フォームが閉じうる Enter の送信がエラーのときは、戻すキーを送らず閉じるのを待つ | Issue #257 |
+| 1.76 | 2027-01-01 | endpoints-ask.md：質問文が途中から映って開いている質問が決まらないときは、`ask_card` は `blocked`、`ask_pick` は `offscreen` で断る | Issue #257 |
+| 1.77 | 2027-01-01 | endpoints-ask.md：断るのは、映る質問文から 1 問に決められないときだけ。選択肢の並びが合っても質問文が別の質問なら結び付けない | Issue #257 |
+| 1.78 | 2027-01-01 | endpoints-ask.md：見出しの下に説明がある質問が `blocked` になる残る制限を追記。選択肢の続きの行は開いている質問の判定に使わない | Issue #257 |
+| 1.79 | 2027-01-01 | endpoints-ask.md：下の次の質問・`Submit`・映る質問文の終わりから別の質問と分かる画面は結び付けない。残る制限の箇条書きの体裁を直した | Issue #257 |
+| 1.80 | 2027-01-01 | endpoints-ask.md：開いている質問と同じ語で始まる見出しの入力欄が前後にあると断る残る制限を追記 | Issue #257 |
+| 1.81 | 2027-01-01 | `dispatch`・`send_text`：前の指示が残っているかもしれないペインでも、入力欄に残っていると読めるときだけ C-c で片付けてから貼る | Issue #258 |

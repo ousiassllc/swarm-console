@@ -122,3 +122,16 @@ func (s *Scheduler) MoveFront(ctx context.Context, id string, visible func(sessi
 	}
 	return 0, apperr.New(apperr.NotFound, "field", "queue_id")
 }
+
+func (s *Scheduler) entryLocked(id string) (*Entry, int) {
+	for i, e := range s.entries {
+		if e.ID == id {
+			return e, i
+		}
+	}
+	return nil, -1
+}
+
+func (s *Scheduler) removeLocked(i int) {
+	s.entries = append(s.entries[:i], s.entries[i+1:]...)
+}

@@ -45,7 +45,7 @@ func (s *Scheduler) Reconcile(ctx context.Context) error {
 			if e.NoteGiven && e.ServerStart != "" && e.ServerStart == snap.ServerStart { // 別の tmux サーバーの同じ ID は別のペイン
 				notes[e.Pane] = cloneNote(e.Note)
 			}
-			s.acceptLocked(e, e.Pane, e.PanePos)
+			s.acceptLocked(e, e.Pane, e.PanePos, s.clk.Now())
 			continue
 		}
 		if ev, ok := s.failLocked(id, ref, ReasonInterrupted); ok {

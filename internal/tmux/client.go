@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -19,6 +20,10 @@ const DefaultTimeout = 3 * time.Second
 // ErrNoServer は tmux サーバーが動いていない（ソケットに繋がらない）ことを表す。
 // Client のエラーは *apperr.Error で、errors.Is(err, ErrNoServer) で判別できる。
 var ErrNoServer = errors.New("tmux サーバーが動いていません")
+
+// errTransient は呼び直せば通りうる失敗（サーバーが混んでいて接続できない・応答の途中で切れた・
+// プロセスを起動できない）を表す。1 回の上限の超過は context.DeadlineExceeded で判別する。
+var errTransient = errors.New("tmux が一時的に応答しません")
 
 // 許可するサブコマンド（NFR-SEC-7）。"-V" はバージョン表示。これ以外は実行しない。
 const (
@@ -123,11 +128,27 @@ func classify(ctx context.Context, sub string, err error, stderr string) error {
 	switch {
 	case ctx.Err() != nil:
 		return apperr.Wrap(apperr.TmuxError, fmt.Errorf("%s: %w", sub, ctx.Err()), "subcommand", sub)
+	case isTransient(err, msg): // 接続の失敗は isNoServer にも当たるので、先に見る
+		return apperr.Wrap(apperr.TmuxError, fmt.Errorf("%s: %w: %s", sub, errTransient, msg), "subcommand", sub)
 	case isNoServer(msg):
 		return apperr.Wrap(apperr.TmuxError, fmt.Errorf("%s: %w: %s", sub, ErrNoServer, msg), "subcommand", sub)
 	default:
 		return apperr.Wrap(apperr.TmuxError, fmt.Errorf("%s: %w: %s", sub, err, msg), "subcommand", sub)
 	}
+}
+
+// isTransient は失敗が一時的なものか。サーバーが居ない（ソケットが無い・誰も待っていない）と
+// tmux が無いは含まない。混んでいて接続を受けられないときは EAGAIN になる。
+func isTransient(err error, msg string) bool {
+	if errors.Is(err, syscall.EAGAIN) { // fork/exec の失敗
+		return true
+	}
+	for _, p := range []string{"(Resource temporarily unavailable)", "server exited unexpectedly", "lost server"} {
+		if strings.Contains(msg, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // isNoServer は tmux の標準エラーが「サーバーに繋がらない」を表すか。

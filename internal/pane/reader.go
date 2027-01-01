@@ -116,7 +116,11 @@ func (r *SnapshotRegistry) Card(ctx context.Context, ref Ref) (*agent.Card, erro
 	if c == nil {
 		return nil, nil
 	}
-	return cardview.Limit(cardview.WithForm(*c, form, rd.Native)), nil
+	card := cardview.WithForm(*c, form, rd.Native)
+	if cardview.Undetermined(card, form) {
+		card = cardview.Blocked(card)
+	}
+	return cardview.Limit(card), nil
 }
 
 // ReadForm は質問カードが出ているペインの、質問フォームの全問を返す（Issue #185）。読めなければ nil。

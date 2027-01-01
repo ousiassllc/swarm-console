@@ -13,6 +13,13 @@ type PasteMenu interface {
 	PasteMenuClose() Key
 }
 
+// InputReader は、画面の入力欄に載っている文字を読めるアダプタが、Adapter に加えて実装する（omp・claude・codex。Issue #258）。
+// 送ったはずの指示が入力欄に残っている（送れていない）ことを、画面で確かめるのに使う。
+type InputReader interface {
+	// InputText は画面の入力欄の文字（行は空白でつなぐ。薄い字の案内文も混ざる）と、貼り付けの印があるか。入力欄が読めなければ空と false。
+	InputText(s Screen) (text string, pasted bool)
+}
+
 // SlashTyper は、大きな貼り付けを `<pasted_content>` のような塊にまとめ、先頭の `/スキル名` をスラッシュコマンドとして展開しなくなるエージェントのアダプタが、
 // Adapter に加えて実装する（claude。Issue #213）。dispatch の指示文の 1 行目（/スキル名 引数…）は貼らずに入力として打ち、残りだけを貼る。
 // 打った 1 行目が先頭に残るので、貼った本文はそのスキルへの依頼（引数）として渡る。

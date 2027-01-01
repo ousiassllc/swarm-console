@@ -29,6 +29,7 @@ func bindInline(q inlineQuestion, form []agent.FormQuestion) (agent.Card, bool) 
 		c.Question = f.Question
 	}
 	c.Current = idx + 1
+	c.AllowsCustom = f.AllowsCustom
 	// 画面の番号（1 始まり）を全体の番号にする。「その他」のカーソルは len(Options)+1。
 	switch {
 	case c.Cursor > visible:
@@ -50,9 +51,8 @@ func bindInline(q inlineQuestion, form []agent.FormQuestion) (agent.Card, bool) 
 func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bool) {
 	visible := q.card.Options
 	if len(visible) == 0 {
-		return 0, 0, false
+		return locateOther(q, form)
 	}
-	type hit struct{ idx, offset int }
 	var hits []hit
 	for i, f := range form {
 		if f.Multi != q.card.Inline.Multi {
@@ -67,22 +67,89 @@ func locate(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bo
 			}
 		}
 	}
-	if len(hits) > 1 { // 同じ選択肢の質問が複数。選択肢の上に質問文があるもの（複数あれば長いもの）に絞る
-		head := squash(q.head)
-		hits = slices.DeleteFunc(hits, func(h hit) bool {
-			want := squash(form[h.idx].Question)
-			return want == "" || !strings.Contains(head, want)
-		})
-		longest := 0
-		for _, h := range hits {
-			longest = max(longest, len(squash(form[h.idx].Question)))
+	hits = narrow(q, form, hits) // 候補が 1 つでも、下の次の質問や Submit と食い違えば結び付けない
+	if len(hits) != 1 || contradicts(q, form, hits[0].idx) {
+		return 0, 0, false
+	}
+	return hits[0].idx, hits[0].offset, true
+}
+
+// locateOther は「その他」の行だけが映っている（上の選択肢がカードより長い・画面の上へ送られた）ときの質問を返す。offset は選択肢の数。
+// narrow で 1 つに決まらなければ、すぐ上の続きの行が最後の選択肢の終わりになる質問。
+func locateOther(q inlineQuestion, form []agent.FormQuestion) (idx, offset int, ok bool) {
+	if !q.card.AllowsCustom {
+		return 0, 0, false
+	}
+	var hits []hit
+	for i, f := range form {
+		if f.Multi == q.card.Inline.Multi {
+			hits = append(hits, hit{i, len(f.Options)})
 		}
-		hits = slices.DeleteFunc(hits, func(h hit) bool { return len(squash(form[h.idx].Question)) < longest })
+	}
+	hits = narrow(q, form, hits)
+	if len(hits) > 1 {
+		i, _, found := endingWith(form, q.above, func(i, n int) bool {
+			return n == len(form[i].Options)-1 && slices.Contains(hits, hit{i, n + 1})
+		})
+		if !found {
+			return 0, 0, false
+		}
+		return i, len(form[i].Options), true
 	}
 	if len(hits) != 1 {
 		return 0, 0, false
 	}
 	return hits[0].idx, hits[0].offset, true
+}
+
+// endingWith は文言が tail で終わる選択肢（質問 idx の n 番目。0 始まり）を返す。keep が真のものから 1 つに決まらなければ ok=false。
+func endingWith(form []agent.FormQuestion, tail string, keep func(idx, n int) bool) (idx, n int, ok bool) {
+	want := squash(RecommendedRE.ReplaceAllString(tail, ""))
+	if want == "" {
+		return 0, 0, false
+	}
+	hits := 0
+	for i, f := range form {
+		for j, o := range f.Options {
+			if keep(i, j) && strings.HasSuffix(squash(RecommendedRE.ReplaceAllString(o.Label, "")), want) {
+				idx, n = i, j
+				hits++
+			}
+		}
+	}
+	return idx, n, hits == 1
+}
+
+// tailOnly はスクロールしている枠に、選択肢の続きの行（字下げの行）だけが映っているか。カードより長い選択肢の終わりや途中の画面。
+func tailOnly(rows []string, scrolled bool) bool {
+	return scrolled && len(rows) > 0 && !slices.ContainsFunc(rows, func(r string) bool { return !isContinuation(r) })
+}
+
+// tailCard は、カーソルのある選択肢の終わりだけが映っている画面（omp は選んでいる行の下端を枠の下端に合わせる。Issue #257）を、
+// 続きの文で終わる選択肢が記録の全問の中で 1 つのときに、その選択肢にカーソルがあるカード（Inline.Tail）にする。
+func tailCard(title string, rows []string, scrolled bool, form []agent.FormQuestion) (agent.Card, bool) {
+	if !tailOnly(rows, scrolled) {
+		return agent.Card{}, false
+	}
+	i, n, ok := endingWith(form, strings.Join(rows, " "), func(int, int) bool { return true })
+	if !ok {
+		return agent.Card{}, false
+	}
+	f := form[i]
+	c := agent.Card{
+		Question: f.Question, Options: marked(f.Options), Cursor: n + 1, AllowsCustom: f.AllowsCustom, Current: i + 1,
+		Inline: &agent.InlineCard{Multi: f.Multi, Fields: fields(title), Scrolled: true, Partial: true, Tail: true},
+	}
+	return c, true
+}
+
+// marked は記録の選択肢の写しに、かっこ書きのおすすめを付ける。
+func marked(opts []agent.Option) []agent.Option {
+	out := slices.Clone(opts)
+	for i, o := range out {
+		out[i].Recommended = o.Recommended || agent.MarkedRecommended(o.Label)
+	}
+	return out
 }
 
 // sameRun は記録の選択肢 want と画面の選択肢 got が同じ並びか。空白は除いて比べる。cut なら、最後の 1 つは途中まで映っていてもよい。

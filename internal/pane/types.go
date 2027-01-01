@@ -169,9 +169,11 @@ type PickedAnswer struct {
 // SendResult は send_text の結果。Reaction・ReactionBasis は、すでに working・stalled のペインへ送ったときだけ入る（Issue #120）。
 // idle のペインへの送信は、これまでどおり working になったかだけで受理を決め、Reaction は空。
 type SendResult struct {
-	OK            bool
-	State         agent.State
-	Accepted      bool
+	OK       bool
+	State    agent.State
+	Accepted bool
+	// Unknown は Enter を送ったが受理を確かめきれなかったこと（Accepted は false。失敗とは扱わない。Issue #258）。
+	Unknown       bool
 	Chars         int
 	Reaction      agent.Reaction
 	ReactionBasis string
@@ -211,6 +213,13 @@ type DispatchArgs struct {
 	Text  string // 組み立て後の全文（8000 字以内・制御文字検証済み）
 	// Start は shell のペインを起動するときの model・thinking（検証済み。idle のペインに指定すると start_options_not_applicable）。
 	Start agent.StartOptions
+	// DiscardUndelivered は、送れなかった（受理していない根拠がある）ときに、idle を確かめて入力欄の指示を捨てる。
+	// 順番待ちの再送のあと（もう送り直さない回）で使う（Issue #258）。
+	DiscardUndelivered bool
+	// Confirm は貼らずに、前の Dispatch が受理を確かめきれなかった同じ Text を確かめ直す（DispatchResult.Undecided のあと）。
+	Confirm bool
+	// BeforePaste は検証が通り、指示文を貼る直前に 1 回呼ぶ（何も送らずに断ったときは呼ばない）。nil なら何もしない。
+	BeforePaste func()
 }
 
 // DispatchResult は dispatch の結果。メモの保存は呼び出し側（tools）が行う。
@@ -218,7 +227,12 @@ type DispatchResult struct {
 	OK       bool
 	State    agent.State
 	Accepted bool
-	Started  bool
+	// Unknown は Enter を送ったが受理を確かめきれなかったこと（Accepted は false。失敗とは扱わない。Issue #258）。
+	Unknown bool
+	// NotDelivered は Unknown のうち、画面が idle で、送れていない根拠があること（会話の記録を読めて指示が無い・Enter のあとずっと画面が読めて
+	// 作業中にならなかった・入力欄に指示が残っている）。順番待ちは受理されなかったものとして扱う。
+	NotDelivered bool
+	Started      bool
 	// Sent は指示文を実際に貼り付けて Enter を送ったか。呼び出し側はこれでメモの保存と sent を決める
 	// （スナップショットが古くて shell と見た idle のペインでも、貼ったなら true）。
 	Sent bool

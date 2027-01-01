@@ -2,15 +2,14 @@ package ops
 
 import (
 	"context"
-	"slices"
-	"strings"
+	"errors"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/notes"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/screencheck"
 )
 
 // 閉じる手順の名前（API 仕様 §5.2 の steps）。
@@ -20,16 +19,28 @@ const (
 	stepTitle = "title"
 )
 
-// promptSuffixes はシェルのプロンプトらしい行の末尾。❮ は tide（fish）の vi モード記号で、
-// key bindings の設定によっては通常の入力待ちでもこの記号になる。
-var promptSuffixes = []string{"$", "#", "%", ">", "❯", "❮", "➜", "»"}
-
 // Close はエージェントを終了してシェルを片付け、画面を確かめる。idle・shell のみ（P-19）。
 // 終了コマンドのあとは、ペインが shell に戻るまで待ってから cd ~ 以降を送る。closeWindow までに戻らなければ
 // cd ~ 以降を送らず exit_timeout を返す（エージェントへ cd ~ を入力しない。FR-O5）。
 // 最後の画面の確認も closeWindow まで待つ（高負荷で遅れても、閉じたなら ok: true で返す。Issue #187）。
 // 確かめられたときだけメモを履歴へ、最終報告を archive/ へ移す。
+// 失敗したときのエラーには details.note_archived（メモを履歴へ移したか）を付ける。false ならメモは移していない（Issue #259）。
 func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
+	res, err := o.closePane(ctx, ref)
+	if err == nil {
+		return res, nil
+	}
+	ae := apperr.As(err)
+	if ae.Details == nil {
+		ae.Details = map[string]any{}
+	}
+	start := o.serverStart(ctx)
+	ae.Details["note_archived"] = start != "" && o.closed.Archived(ref.ID, start)
+	return res, ae
+}
+
+// closePane は Close の本体。
+func (o *Operator) closePane(ctx context.Context, ref pane.Ref) (pane.CloseResult, error) {
 	unlock, p, err := o.begin(ctx, ref, true)
 	if err != nil {
 		return pane.CloseResult{}, err
@@ -40,11 +51,15 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 	}
 	res := pane.CloseResult{Steps: []string{}}
 	if p.State == agent.StateIdle {
-		o.closed.forget(p.ID) // エージェントが動いている。前に閉じたときの印は、このエージェントのメモのものではない
+		o.closed.Forget(p.ID) // エージェントが動いている。前に閉じたときの印は、このエージェントのメモのものではない
 		ad, err := o.adapterFor(p)
 		if err != nil {
 			return res, err
 		}
+		if err := o.discardDraft(ctx, p.ID, ad); err != nil {
+			return res, err
+		}
+		o.drafts.Forget(p.ID)
 		exit := ad.ExitCommand()
 		if err := o.typeLine(ctx, p.ID, exit); err != nil {
 			return res, err
@@ -80,7 +95,7 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 		var err error
 		clean, err = o.waitFor(ctx, o.closeWindow(), pollStep, func(ctx context.Context) bool {
 			text, err := o.deps.Tmux.Capture(ctx, p.ID, pane.CaptureLines)
-			return err == nil && o.promptOnly(pane.SplitLines(text))
+			return err == nil && screencheck.PromptOnly(pane.SplitLines(text), o.deps.Adapters)
 		})
 		if err != nil {
 			return res, err
@@ -119,6 +134,9 @@ func (o *Operator) waitShell(ctx context.Context, p pane.PaneState) error {
 	return nil
 }
 
+// errMenuUnconfirmed は貼り付けの確認メニューが閉じていると確かめられなかったこと（画面が読めない・閉じない）。
+var errMenuUnconfirmed = errors.New("貼り付けの確認メニューが閉じたことを確かめられません")
+
 // closeAttempts は cd ~ と clear で入力欄を片付ける回数の上限（1 回やり直す。Issue #193）。
 const closeAttempts = 2
 
@@ -126,6 +144,20 @@ const closeAttempts = 2
 // 続けて送る cd ~ と clear がそれにくっついて cd ~clear になる（Issue #193）。送ったあと 1 秒待つ。
 func (o *Operator) clearInput(ctx context.Context, id string) error {
 	if err := o.sendKeys(ctx, id, "C-c", "C-u"); err != nil {
+		return err
+	}
+	return o.sleep(ctx, fixedWait)
+}
+
+// discardDraft はエージェントの入力欄に残った文字を、送らずに捨てる（C-c 1 回。omp・claude・codex とも入力欄を空にする）。
+// 残したまま終了コマンドを打つと、残った指示に /exit が付いて送信され、作業が動き出す（Issue #259）。
+// 貼り付けの確認メニューが開いていれば、C-c はメニューに効くので、先に閉じる。画面が読めるまで待ち、メニューが無いと確かめられなければ
+// C-c を送らずエラーにする（入力欄に残ったまま終了コマンドを打たない）。
+func (o *Operator) discardDraft(ctx context.Context, id string, ad agent.Adapter) error {
+	if err := o.menuGone(ctx, id, ad); err != nil {
+		return err
+	}
+	if err := o.sendKeys(ctx, id, "C-c"); err != nil {
 		return err
 	}
 	return o.sleep(ctx, fixedWait)
@@ -159,10 +191,10 @@ func (o *Operator) archiveClosed(ctx context.Context, p pane.PaneState, reportAr
 	case err != nil:
 		o.deps.Logger.Warn("メモを履歴へ移せませんでした", "pane", p.ID, "err", err)
 	case moved:
-		o.closed.mark(p.ID, start)
+		o.closed.Mark(p.ID, start)
 		res.NoteArchived = true
 	default:
-		res.NoteArchived = start != "" && o.closed.archived(p.ID, start)
+		res.NoteArchived = start != "" && o.closed.Archived(p.ID, start)
 	}
 	moveReport := func() (bool, error) { return pane.ArchiveReport(o.deps.FS, o.deps.Cfg.ReportDir, p.Pos, now) }
 	if reportArchive != "" {
@@ -175,84 +207,14 @@ func (o *Operator) archiveClosed(ctx context.Context, p pane.PaneState, reportAr
 	}
 }
 
-// maxPromptLines は枠付きプロンプトとして認める最大の行数（fish・starship の 2〜3 行）。
-const maxPromptLines = 3
-
-// promptOnly は画面が「エージェントが消え、シェルのプロンプトだけ」か。
-// 非空行が 1 行以下で、あるならプロンプトらしい行（~ を含むか、$ # % > などで終わる）。
-// 複数行は、枠付きプロンプト（framedPrompt）だけ認める。
-func (o *Operator) promptOnly(lines []string) bool {
-	var nonBlank []string
-	for _, l := range lines {
-		if t := strings.TrimSpace(l); t != "" {
-			nonBlank = append(nonBlank, t)
-		}
+// menuGone は貼り付けの確認メニューが開いていれば閉じ、無いと読めるまで待つ（上限 accept_timeout）。確かめられなければ tmux_error。
+func (o *Operator) menuGone(ctx context.Context, id string, ad agent.Adapter) error {
+	closed, err := o.closePasteMenu(ctx, id, ad, o.deps.Clock.Now().Add(o.deps.Cfg.AcceptTimeout))
+	if err != nil {
+		return err
 	}
-	if len(nonBlank) > 1 && !framedPrompt(nonBlank) {
-		return false
+	if !closed {
+		return apperr.Wrap(apperr.TmuxError, errMenuUnconfirmed, "reason", "paste_menu_unconfirmed")
 	}
-	scr := agent.NewScreen(lines)
-	for _, ad := range o.deps.Adapters {
-		if ad != nil && ad.MatchScreen(scr) {
-			return false
-		}
-	}
-	if len(nonBlank) == 0 {
-		return true
-	}
-	if len(nonBlank) > 1 {
-		return true
-	}
-	l := nonBlank[0]
-	if strings.Contains(l, "~") {
-		return true
-	}
-	for _, s := range promptSuffixes {
-		if strings.HasSuffix(l, s) {
-			return true
-		}
-	}
-	return false
-}
-
-// framedPrompt は非空行（前後の空白は除去済み）が、1 つの枠付きプロンプトか。
-// 先頭行が上枠（╭┌╔┏）で始まり ~ を含み、末尾行が下枠（╰└╚┗）で始まって promptSuffixes のどれかで終わる。
-// 間の行は無いか、縦線（│├┃║）だけ。枠の中に出力があれば片付いていない。
-// tide の右の枠（tide_right_prompt_frame_enabled）のように、先頭行が ╮┐╗┓、末尾行が ╯┘╝┛ で終わって
-// 右端まで閉じていてもよい（両方そろったときだけ）。末尾行は閉じ括り（水平線・空白・╯┘╝┛）を除いた
-// 残りがプロンプトの記号で終わること。出力や入力が残っていれば記号で終わらず、片付いていない。
-func framedPrompt(nonBlank []string) bool {
-	n := len(nonBlank)
-	first, last := nonBlank[0], nonBlank[n-1]
-	if n > maxPromptLines || !startsWithAny(first, "╭┌╔┏") || !startsWithAny(last, "╰└╚┗") || !strings.Contains(first, "~") {
-		return false
-	}
-	closed := endsWithAny(first, "╮┐╗┓")
-	if closed != endsWithAny(last, "╯┘╝┛") {
-		return false
-	}
-	if closed {
-		last = strings.TrimRight(strings.TrimRight(last, "╯┘╝┛"), " ─━═")
-	}
-	if !slices.ContainsFunc(promptSuffixes, func(s string) bool { return strings.HasSuffix(last, s) }) {
-		return false
-	}
-	for _, l := range nonBlank[1 : n-1] {
-		if strings.Trim(l, "│├┃║ ") != "" {
-			return false
-		}
-	}
-	return true
-}
-
-// endsWithAny は s が set のどれかの文字で終わるか。
-func endsWithAny(s, set string) bool {
-	r, _ := utf8.DecodeLastRuneInString(s)
-	return r != utf8.RuneError && strings.ContainsRune(set, r)
-}
-
-// startsWithAny は s が set のどれかの文字で始まるか。
-func startsWithAny(s, set string) bool {
-	r, _ := utf8.DecodeRuneInString(s)
-	return r != utf8.RuneError && strings.ContainsRune(set, r)
+	return nil
 }

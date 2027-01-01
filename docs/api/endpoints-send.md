@@ -30,9 +30,23 @@
 {"ok": true, "state": "working", "accepted": true, "chars": 412, "sent": "## 追加の指示（…）\n…", "reaction": "acted", "reaction_basis": "user_message"}
 ```
 
-tmux の bracketed paste で貼り付け、1 秒待って Enter。貼り付けの確認メニュー（omp が設定 `paste.largeMenuThreshold`（既定 100）行以上を受けたときに開く。開いている間の Enter は依頼の送信にならずメニューの選択になる）が開いていれば、先に閉じるキー（omp は `Escape` = 「Paste inline」。本文は変わらない）を 1 回送り、閉じたのを画面で確かめてから Enter を送る。メニューを閉じる待ちと受理の待ちは 1 つの期限（1 秒のあと `accept_timeout`）を分け合う。画面が読めずメニューの有無が分からないとき、またはメニューが期限までに閉じなかったときは、Enter を送らず `{"ok": false, "accepted": false, "state": "unknown"}`（メニューが開いたままの画面は `unknown`。本文はメニューの中にあり、ツールからは復旧できないので、人が画面で閉じる）。メニューが開いていないときは `Escape` を送らない（作業中のエージェントを中断しないため）。入力欄が空になって `working` になったら `accepted: true`。`accept_timeout` 内に受理されなければ `{"ok": false, "accepted": false, "state": "idle"}`。Ctrl-C などの特別なキーは送れない。
+tmux の bracketed paste（`paste-buffer -p -r`。改行は LF のまま送る）で貼り付け、1 秒待って Enter。貼り付けの確認メニュー（omp が設定 `paste.largeMenuThreshold`（既定 100）行以上を受けたときに開く。開いている間の Enter は依頼の送信にならずメニューの選択になる）が開いていれば、先に閉じるキー（omp は `Escape` = 「Paste inline」。本文は変わらない）を 1 回送り、閉じたのを画面で確かめてから Enter を送る。メニューを閉じる待ちと受理の待ちは 1 つの期限（1 秒のあと `accept_timeout`）を分け合う。画面が読めずメニューの有無が分からないとき、またはメニューが期限までに閉じなかったときは、Enter を送らず `{"ok": false, "accepted": false, "state": "unknown"}`（メニューが開いたままの画面は `unknown`。本文はメニューの中にあり、ツールからは復旧できないので、人が画面で閉じる）。メニューが開いていないときは `Escape` を送らない（作業中のエージェントを中断しないため）。入力欄が空になって `working` になったら `accepted: true`。`accept_timeout` 内に受理されなければ `{"ok": false, "accepted": false, "state": "idle"}`。Ctrl-C などの特別なキーは送れない。
 
-Enter が効かないことがある（Issue #101。起動直後の omp は入力欄に本文を受けても送信を受け付けず、サーバーの負荷が高いと長引く）ため、Enter を送って 2 秒たっても画面が `idle` のまま（`working` になっていない = 送信されていない）なら、`accept_timeout` の期限の中で 2 秒おきに Enter を送り直す。画面が読めないとき（`unknown`）や `working`・`stalled` のままのときは送り直さない（作業中のエージェントに余計な Enter を送らない）。送り直した Enter が空の入力欄に届いても何も起きない。送り直しても期限までに受理されなければ、これまでどおり `{"ok": false, "accepted": false, "state": "idle"}`（`dispatch` も同じ）。決着の上限（1 秒 + `accept_timeout`）は変わらない。なお `dispatch` が `shell` のペインで omp を起動した直後（応答の `started: true`）は、起動した omp が画面に入力待ちを出したあとも初期化を続けて Enter を受け付けないことがあるため、受理を待つ上限を `accept_timeout` から `start_timeout`（既定 30 秒。`accept_timeout` のほうが長ければそちら）に延ばす（Issue #103。新しい設定は増やさない。起動済みの `idle` のペインへの `dispatch`・`send_text` は延ばさない）。この間も 2 秒おきの Enter の送り直しは続き、それでも受理されなければ今までどおり `ok: false`（決着の上限は 1 秒 + `start_timeout`）。Enter を送り直すたびに、ペイン・送り直した回数（`attempt`）・最初の Enter からの経過時間（`elapsed`）・読めた状態を `INFO` でログに残し、送り直したあとは結末（受理された `INFO`／受理を確かめられなかった `WARN`）と回数・経過時間を 1 行残す（Issue #103。依頼文・トークンは出さない。送り直さなかったときは何も出さない）。
+Enter が効かないことがある（Issue #101。起動直後の omp は入力欄に本文を受けても送信を受け付けず、サーバーの負荷が高いと長引く）ため、Enter を送って 2 秒たっても画面が `idle` のまま（`working` になっていない = 送信されていない）なら、`accept_timeout` の期限の中で 2 秒おきに Enter を送り直す。画面が読めないとき（`unknown`）や `working`・`stalled` のままのときは送り直さない（作業中のエージェントに余計な Enter を送らない）。送り直した Enter が空の入力欄に届いても何も起きない。 送り直しの時点で貼り付けの確認メニューが遅れて開いていたら、Enter の代わりに閉じるキーを送る。
+
+##### 受理の確かめ方と `accepted: null`（Issue #258）
+
+受理は、画面が `working` になったこと、または会話の記録（omp のセッションの jsonl）に貼った文がユーザーの指示として入ったことで確かめる（画面の描き直しが遅れる・番がすぐ終わるときも読める）。画面が `working` にならず記録だけで確かめたペインは、画面が `idle` のまま止まっていても、記録が番の途中なら `working` と読む。受理を待つ上限は `accept_timeout`（終わりに画面が読めなければ、さらに 3 秒まで読み直す）。ただしホストが高負荷（1 分の load average が CPU 数を超える）なら、`start_timeout` との長いほう（既定 30 秒）まで延ばす。
+
+| 応答 | 意味 |
+|------|------|
+| `ok: true`・`accepted: true` | 受理を確かめた |
+| `ok: false`・`accepted: null` | Enter は送ったが、上限までに受理を確かめられなかった（不明）。失敗ではない。実際は受理して作業していることがあるので、送り直さず `pane_tail` で確かめる（入力欄に本文が残っていれば、`pane_close` と、次の `send_text`・`dispatch`（ペインが `idle` のとき）はそれを送らずに捨てる） |
+| `ok: false`・`accepted: false` | Enter を送らなかった（確認メニューが閉じない・画面が読めない）。指示は送られていない（本文は入力欄に残ることがある） |
+
+順番待ち（`dispatch_task`）だけは、`accepted: null` のうち送れていない根拠があるものを受理されなかったものとして扱う（[§5.7](endpoints-task.md)）。
+
+**残る制限**：会話の記録を読めないエージェント（claude・codex）と、起動直後で記録がまだ無い omp、空白を除いて 16 字未満の短い本文は、画面だけで確かめる。画面が遅れ続ければ `accepted: null` になる。順番待ちは、画面が読めない間があったこれらの依頼を、入力欄に指示か貼り付けの印が残っていると読めるときだけ送れていないと判断する。
 
 ##### 追加の指示の組み立て（`task`。Issue #120）
 

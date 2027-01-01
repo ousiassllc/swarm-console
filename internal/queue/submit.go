@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
@@ -16,6 +17,9 @@ type Claim struct {
 	Entry     Entry
 	Ref       pane.Ref
 	PaneState agent.State // 予約したときのペインの状態（shell なら起動してから送る）
+	Confirm   bool        // 送り直さず、前に送った指示が受理されたかだけを確かめる（Reconfirm が返したもの）
+
+	sentAt time.Time // 受理を確かめきれなかった送信が終わった時刻（あとで受理と分かったときの AcceptedAt）
 }
 
 // Submission は Submit の結果。
@@ -64,6 +68,7 @@ func (s *Scheduler) Submit(ctx context.Context, e Entry, wait bool) (Submission,
 	sub := Submission{Entry: ne.clone(), Position: s.positionLocked(id), Claim: claim}
 	s.mu.Unlock()
 	if claim != nil {
+		s.FlushHeldReports() // 前の作業の置いた通知は、次の作業の queue.started より前に出す（Issue #261）
 		s.events.Started(eventOf(&claim.Entry, claim.Ref, claim.Entry.QueuedAt))
 	} else {
 		s.Kick() // 先に流せる別の待ちがあれば、それを流してもらう
@@ -89,6 +94,7 @@ func (s *Scheduler) ClaimNext(ctx context.Context) (*Claim, error) {
 	}
 	s.mu.Unlock()
 	if claim != nil {
+		s.FlushHeldReports() // Submit と同じ
 		s.events.Started(eventOf(&claim.Entry, claim.Ref, s.clk.Now()))
 	}
 	return claim, nil
@@ -142,6 +148,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 	}
 	e.State, e.Pane, e.PanePos, e.PaneLocal, e.ServerStart = StateStarting, p.ID, p.ReportPos(), p.LocalPos(), snap.ServerStart
 	s.reserved[p.ID] = e.ID
+	s.supersedeHeldLocked(p.ID)
 	return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 }
 
@@ -221,9 +228,9 @@ func (s *Scheduler) positionsLocked() map[string]int {
 }
 func (s *Scheduler) positionLocked(id string) int { return s.positionsLocked()[id] } // failed は 0
 
-// Guard は、queue_id を持たない通常の dispatch（ペイン指定）が使うペインを予約する。
-// そのペインがすでに予約中（starting）・dispatch_task が受理して作業中なら invalid_state（何も予約しない）。
+// Guard は、queue_id を持たない通常の dispatch（ペイン指定）が使うペインを予約する。そのペインがすでに予約中（starting）・dispatch_task が受理して作業中なら invalid_state（何も予約しない）。
 // ペインの実際の状態（working など shell・idle 以外）は、このあとの Ops.Dispatch が取り直して invalid_state にする。
+// 前の依頼の自動クローズの対象と置いた通知は、ここでは外さない（何も送らずに断ることがある。貼る直前に BeforeDispatch で外す）。
 // 返す release は送信のあとに必ず呼ぶ（何度呼んでもよい）。受理されたペインは次のスナップショットで working になるので、記録は残さない。
 func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), err error) {
 	snap, err := s.panes.Current(ctx)
@@ -253,4 +260,14 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 		s.mu.Unlock()
 		s.Kick() // 通常の dispatch が終わってペインの予約が解けた。待ちを流せるかもしれない
 	}), nil
+}
+
+// BeforeDispatch は、Guard で予約したペインに指示文を貼る直前に呼ぶ。前の作業の置いた通知を、次の作業が入る前に出す（Issue #261）。
+func (s *Scheduler) BeforeDispatch(ref pane.Ref) {
+	s.mu.Lock()
+	if s.supersedeHeldLocked(ref.ID) {
+		s.saveBestEffortLocked()
+	}
+	s.mu.Unlock()
+	s.FlushHeldReports()
 }

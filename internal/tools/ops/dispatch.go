@@ -36,7 +36,7 @@ type dispatchArgs struct {
 type dispatchJSON struct {
 	OK        bool   `json:"ok"`
 	State     string `json:"state"`
-	Accepted  bool   `json:"accepted"`
+	Accepted  *bool  `json:"accepted"` // 受理を確かめきれなかったとき null
 	Started   bool   `json:"started"`
 	Sent      string `json:"sent"`
 	NoteSaved bool   `json:"note_saved"`
@@ -110,9 +110,10 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	if err != nil {
 		return toolkit.Result{}, err
 	}
+	args.BeforePaste = func() { e.Queue.BeforeDispatch(ref) } // 前の作業の置いた通知は、検証が通って貼る直前に出す
 	res, err := e.Ops.Dispatch(ctx, ref, args)
-	if err == nil && res.Accepted {
-		// 受理されたら、そのペインの前の依頼の自動クローズの対象を外す（手で流した作業は対象にしない）。
+	if err == nil && (res.Accepted || res.Unknown) {
+		// 受理された（確かめきれないものを含む）ら、そのペインの前の依頼の自動クローズの対象を外す（手で流した作業は対象にしない）。
 		// 予約を解く前に記録し、そのあいだに dispatch_task が同じペインを取る隙間を作らない。
 		e.Queue.AcceptDispatch(ref)
 	}
@@ -120,8 +121,8 @@ func (e *env) dispatch(ctx context.Context, c auth.Client, raw json.RawMessage) 
 	if err != nil {
 		return toolkit.Result{}, apperr.As(err)
 	}
-	out := dispatchJSON{OK: res.OK, State: string(res.State), Accepted: res.Accepted, Started: res.Started}
-	if res.Accepted {
+	out := dispatchJSON{OK: res.OK, State: string(res.State), Accepted: acceptedValue(res.Accepted, res.Unknown), Started: res.Started}
+	if res.Accepted || res.Unknown {
 		e.markAccepted(ctx, ref.ID, notes.AcceptedViaManual)
 	}
 	// 送信が行われたのは、指示文を実際に貼ったとき（Ops が事実で埋める）。

@@ -1,4 +1,4 @@
-package ops
+package queuetool
 
 import (
 	"context"
@@ -8,6 +8,13 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/queue"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 )
+
+const descQueueMoveFront = "順番待ちの waiting の依頼を、waiting の先頭（dispatch_task の front: true で入れた依頼よりも前）へ移す（応答は ok: true・queue_id・position）。" +
+	"走っている依頼・starting は追い越さない（position は starting のあと）。同じ repo のスイープに止められている依頼（held_by）は、先頭へ移しても前のスイープが終わるまで流れない。" +
+	"starting・failed・受理済み（作業中）は invalid_state（state と、あれば pane）。無い queue_id は not_found。"
+
+// MoveFront はツール queue_move_front。
+func MoveFront(e *toolkit.Env) toolkit.Tool { return (&env{e}).queueMoveFrontTool() }
 
 type queueMoveFrontArgs struct {
 	QueueID *string `json:"queue_id"`

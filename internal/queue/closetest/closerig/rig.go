@@ -104,15 +104,29 @@ func layout(session string, states map[string]agent.State) *pane.Snapshot {
 type sink struct {
 	mu      sync.Mutex
 	reports []queue.Report
+	order   []string
 }
 
-func (*sink) Started(queue.Event) {}
-func (*sink) Failed(queue.Event)  {}
+// Started は出た順だけを記録する。
+func (s *sink) Started(queue.Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.order = append(s.order, "started")
+}
+
+// Order は queue.started（started）と pane.idle_report（idle_report）が出た順。
+func (s *sink) Order() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.order...)
+}
+func (*sink) Failed(queue.Event) {}
 
 func (s *sink) IdleReport(r queue.Report) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reports = append(s.reports, r)
+	s.order = append(s.order, "idle_report")
 }
 
 // IdleReports は自動クローズが出した通知（閉じた・閉じなかった）。
