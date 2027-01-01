@@ -72,6 +72,8 @@ func (s *Scheduler) HoldsIdleReport(snap *pane.Snapshot, p *pane.PaneState, h He
 
 // FlushHeldReports は決める前に外れた対象の置いた pane.idle_report を出してから、待ちを消す（間で落ちても次の起動で出す。event_id は同じ）。
 func (s *Scheduler) FlushHeldReports() {
+	s.flushMu.Lock() // 2 つの呼び出し（自動クローズと送る側）が同じ待ちを出して、後ろの待ちまで消さないように直列にする
+	defer s.flushMu.Unlock()
 	s.mu.Lock()
 	list := slices.Clone(s.pending)
 	s.mu.Unlock()
@@ -84,6 +86,13 @@ func (s *Scheduler) FlushHeldReports() {
 		s.pending = slices.Delete(s.pending, 0, len(list)) // 足すのは後ろだけで、消すのはここだけ
 		s.saveBestEffortLocked()
 	}
+}
+
+// supersedeHeldLocked は paneID に次の作業を入れる前に、通知を置いている対象を外して、通知を出す待ちに移す（Issue #261）。
+// wait_timeout を出したあとの対象も外す（送っている間に自動クローズが決めて、前の作業の通知を重ねないように）。
+// ほかの対象は、受理されるまで残す（送れなかったら自動クローズの対象のまま）。変わったら true。
+func (s *Scheduler) supersedeHeldLocked(paneID string) bool {
+	return s.releaseClosableLocked(CloseSuperseded, func(c closable) bool { return c.Pane == paneID && (c.Held != nil || c.TimedOut) })
 }
 
 // dropClosableLocked は paneID の対象を外す（そのペインで新しい作業が始まった）。変わったら true。

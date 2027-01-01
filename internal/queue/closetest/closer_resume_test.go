@@ -31,7 +31,7 @@ func TestHeldIdleReportIsKeptWhilePaneResumes(t *testing.T) {
 			g.setState(finishedAt+time.Hour+time.Minute+queue.IdleConfirm, agent.StateIdle)
 			g.pass(t)
 			rs := g.Sink.idleReports()
-			if g.cl.count() != 1 || len(rs) != 1 || !rs[0].Closed || rs[0].CloseReason != queue.CloseDone || rs[0].QueueID != held.QueueID || rs[0].HeldSummary != nil {
+			if g.cl.count() != 1 || len(rs) != 1 || !rs[0].Closed || rs[0].CloseReason != queue.CloseDone || rs[0].QueueID != held.QueueID {
 				t.Fatalf("再開のあとの通知 = %+v, 閉じた = %v", rs, g.cl.closed)
 			}
 		})

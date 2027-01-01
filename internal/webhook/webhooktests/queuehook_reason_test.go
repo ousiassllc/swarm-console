@@ -5,20 +5,17 @@ import (
 	"testing"
 
 	"github.com/ousiassllc/swarm-console/internal/queue"
-	"github.com/ousiassllc/swarm-console/internal/reportsummary"
 	"github.com/ousiassllc/swarm-console/internal/webhook/queuehook"
 )
 
-// N1: 決める前に対象から外れた（superseded）通知は、状態（status・summary.status）を superseded にして完了と読めないようにし、
-// 置いたときの要点は held_summary に分ける。ほかの通知には held_summary を付けない。
-func TestAutoCloseSupersededIdleReportDoesNotReadAsDone(t *testing.T) {
+// N1: 決める前に対象から外れた（superseded）通知は、その作業の完了通知として置いたときの要点のまま出し、
+// queue_id と close_reason で前の作業のものと分かる。held_summary は付けない（Issue #261）。
+func TestAutoCloseSupersededIdleReportKeepsHeldSummary(t *testing.T) {
 	r := newReceiver(t, "KEY-QS-0000", "TOK-QS-0000")
 	g := newRig(t, r.target(3))
 	sink := queuehook.New(g.n, nil)
 	rep := queueReport(queueID("5"))
-	held := rep.Summary
 	rep.Closed, rep.CloseReason, rep.ReportArchive, rep.NoteArchive = false, queue.CloseSuperseded, "", ""
-	rep.Summary, rep.HeldSummary = reportsummary.Summary{OK: true, Status: queue.CloseSuperseded}, &held
 	sink.IdleReport(rep)
 	hits := waitHits(t, r, 1)
 	g.drain()
@@ -27,11 +24,10 @@ func TestAutoCloseSupersededIdleReportDoesNotReadAsDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum, _ := m["summary"].(map[string]any)
-	hs, _ := m["held_summary"].(map[string]any)
-	if m["close_reason"] != "superseded" || m["closed"] != false || m["status"] != "superseded" || sum["status"] != "superseded" || sum["what_done"] != "" || sum["result"] != "" {
-		t.Errorf("status・summary が完了と読める・違う: %v", m)
+	if m["close_reason"] != "superseded" || m["closed"] != false || m["queue_id"] != queueID("5") || m["status"] != "完了" || sum["status"] != "完了" || sum["result"] != "PR #1" || sum["what_done"] != "実装" {
+		t.Errorf("前の作業の完了通知になっていない: %v", m)
 	}
-	if hs["status"] != "完了" || hs["result"] != "PR #1" || hs["what_done"] != "実装" {
+	if _, ok := m["held_summary"]; ok {
 		t.Errorf("held_summary = %v", m["held_summary"])
 	}
 }

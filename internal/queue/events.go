@@ -51,7 +51,7 @@ const (
 	CloseArchiveReport = "archive_report_failed" // 最終報告の控えが取れなかった
 	CloseArchiveNote   = "archive_note_failed"   // メモの控えが取れなかった（メモがあるのに控えが無いときも）
 	CloseFailed        = "close_failed"          // pane_close が失敗した
-	CloseSuperseded    = "superseded"            // 置いた通知を決める前に対象から外れた（次の依頼・手の dispatch・shell・消えた・別のペイン。動き出しただけでは出さない）。開けたまま
+	CloseSuperseded    = "superseded"            // 置いた通知を決める前に対象から外れた（次の依頼を送る前・手の dispatch の前・shell・消えた・別のペイン。動き出しただけでは出さない）。中身は置いたときの要点のまま
 	CloseWaitTimeout   = "wait_timeout"          // 置いた通知を保留の上限（Options.HoldLimit）たっても決められない（ジョブ行が残る・idle が続かない）。通知だけ出し、対象には残す
 )
 
@@ -72,8 +72,7 @@ type Report struct {
 	// NoteArchived は pane_close の note_archived と同じ意味（閉じたときの pane_close が、メモを履歴へ移したか）。
 	// 閉じなかったとき・メモが無いとき・履歴へ移せなかったときは false（Issue #183）。
 	NoteArchived bool
-	HeldSummary  *reportsummary.Summary // superseded のときだけ、置いたときの要点（そのとき Summary は状態 superseded の空の要点。完了と読めない）
-	AfterTimeout bool                   // wait_timeout の通知を出したあとの通知（event_id を変える）
+	AfterTimeout bool // wait_timeout の通知を出したあとの通知（event_id を変える）
 }
 
 // HeldReport は webhook が置いた pane.idle_report の中身。決める前に外れたら、これで出す（最終報告は次の dispatch で移るので、置いた時点の要点を持つ）。
@@ -95,14 +94,9 @@ type pendingReport struct {
 
 func (p *pendingReport) report() Report {
 	h := p.Held
-	r := Report{Event: Event{QueueID: p.QueueID, NotifyID: p.NotifyID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
+	return Report{Event: Event{QueueID: p.QueueID, NotifyID: p.NotifyID, Session: p.Session, Pane: p.PanePos, PaneLocal: h.PaneLocal, PaneID: p.Pane, Repo: p.Repo,
 		Skill: p.Skill, Issues: slices.Clone(p.Issues), PR: p.PR, Title: p.Title, At: p.DroppedAt}, AcceptedAt: p.AcceptedAt,
 		IdleSince: h.IdleSince, CloseReason: p.Reason, Summary: h.Summary, ReportPath: h.ReportPath, Note: h.Note}
-	if p.Reason == CloseSuperseded { // 置いたときの「完了」はもう言えない。要点は HeldSummary に分ける
-		held := h.Summary
-		r.Summary, r.HeldSummary = reportsummary.Summary{OK: true, Status: CloseSuperseded}, &held
-	}
-	return r
 }
 
 // EventSink は Scheduler が状態を切り替えたときに呼ぶ通知の出口。呼び出しはロックの外で行う。

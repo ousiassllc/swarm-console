@@ -291,3 +291,4 @@ stateDiagram-v2
 | 1.61 | 2026-12-18 | functional-report.md FR-DIS-30：`pr-flow` の旗の語の区切りは半角スペースとタブだけ（全角スペースは区切りにしない）。1 行目の `--head <sha>` が `head` 引数と違う・`head` 引数が無ければ `invalid_args` | Issue #226 |
 | 1.62 | 2026-12-18 | §4.1 に FR-R14（`pane_tool_calls`・`pane_tool_output`。`omp` のツール呼び出しの構造化。秘密の伏せ字・切り詰め・`unsupported_agent`） | Issue #227 |
 | 1.63 | 2026-12-28 | FR-R11・FR-R12・FR-O11 と functional-report.md FR-DIS-32（新規）：`dispatch_task` の `note`（`from`・`started_by`・`items`・`next` など）を受理したペインのメモと `queue_get`・`queue_list` に載せる。FR-DIS-16：自動消化の型名を `autorun.Runner` に直す。§3.3〜§3.5（webhook）を 1 ファイル 300 行の上限のため functional-webhook.md に分けた | Issue #253 |
+| 1.64 | 2027-01-01 | FR-STATE-16・functional-report.md FR-DIS-22：置いた `pane.idle_report` が外れるときは、置いたときの要点のまま、次の作業の指示文を送る前に出す | Issue #261 |

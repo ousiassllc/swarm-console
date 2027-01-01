@@ -57,6 +57,7 @@ func ClosePane(o pane.Ops) CloseFunc {
 // 再送も受理されない・閉じられない・送れない → failed（予約を解除し、次の待ちを流せるようにする）。
 // 返す err は send のエラーそのもの（受理されなかっただけなら nil、accepted は false）。closePane が nil なら再送しない。
 func (s *Scheduler) Run(ctx context.Context, c Claim, send SendFunc, closePane CloseFunc) (accepted bool, err error) {
+	s.FlushHeldReports() // このペインの前の作業の置いた通知は、指示文を送る前に出す（Issue #261）
 	if err := s.markSending(c); err != nil {
 		s.requeue(c)
 		return false, err

@@ -62,6 +62,7 @@ type Scheduler struct {
 	holdLimit time.Duration                                             // Options.HoldLimit
 	recovered func(context.Context, string, map[string]json.RawMessage) // Options.Recovered
 
+	flushMu    sync.Mutex // FlushHeldReports の直列化（mu より先に取る）
 	mu         sync.Mutex
 	entries    []*Entry              // 作った順。waiting・starting・failed
 	active     []active              // 受理済み（ペインが作業中）の重複判定用

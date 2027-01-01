@@ -142,6 +142,7 @@ func (s *Scheduler) claimLocked(snap *pane.Snapshot, only string) *Claim {
 	}
 	e.State, e.Pane, e.PanePos, e.PaneLocal, e.ServerStart = StateStarting, p.ID, p.ReportPos(), p.LocalPos(), snap.ServerStart
 	s.reserved[p.ID] = e.ID
+	s.supersedeHeldLocked(p.ID)
 	return &Claim{Entry: e.clone(), Ref: pane.Ref{ID: p.ID, Pos: p.ReportPos(), Local: p.LocalPos()}, PaneState: p.State}
 }
 
@@ -230,6 +231,7 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 	if err != nil {
 		return nil, apperr.Wrap(apperr.Internal, err)
 	}
+	defer s.FlushHeldReports() // 前の作業の置いた通知は、指示文を送る前に出す（ロックを離したあとに走る）
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshLocked(snap)
@@ -246,6 +248,9 @@ func (s *Scheduler) Guard(ctx context.Context, ref pane.Ref) (release func(), er
 		}
 	}
 	s.reserved[ref.ID] = dispatchOwner
+	if s.supersedeHeldLocked(ref.ID) {
+		s.saveBestEffortLocked()
+	}
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
 		delete(s.reserved, ref.ID)

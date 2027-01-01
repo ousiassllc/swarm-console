@@ -30,7 +30,7 @@ func (g *closeRig) hold(t *testing.T) queue.Target {
 }
 
 // wantHeldReport は置いていた通知が、閉じずに reason で 1 回だけ出たことを確かめる。
-// wait_timeout は中身が置いたときのまま。superseded は状態を superseded にして完了と読めないようにし、置いたときの要点は HeldSummary に分ける。
+// 中身（要点）は置いたときのまま。
 func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string) {
 	t.Helper()
 	rs := g.Sink.idleReports()
@@ -41,16 +41,8 @@ func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string
 	if r.Closed || r.CloseReason != reason || r.QueueID != held.QueueID || !r.AcceptedAt.Equal(held.AcceptedAt) {
 		t.Errorf("closed = %v, reason = %q, queue_id = %q (want %q)", r.Closed, r.CloseReason, r.QueueID, held.QueueID)
 	}
-	held0 := reportsummary.FromBytes([]byte(doneReport))
-	wantSummary, wantHeld := held0, (*reportsummary.Summary)(nil)
-	if reason == queue.CloseSuperseded {
-		wantSummary, wantHeld = reportsummary.Summary{OK: true, Status: "superseded"}, &held0
-	}
-	if r.Summary != wantSummary || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
+	if r.Summary != reportsummary.FromBytes([]byte(doneReport)) || r.ReportPath != g.reportPath() || !r.IdleSince.Equal(g.accepted.Add(finishedAt)) {
 		t.Errorf("summary = %+v, report_path = %q, idle = %v", r.Summary, r.ReportPath, r.IdleSince)
-	}
-	if (r.HeldSummary == nil) != (wantHeld == nil) || (wantHeld != nil && *r.HeldSummary != *wantHeld) {
-		t.Errorf("held_summary = %+v, want %+v", r.HeldSummary, wantHeld)
 	}
 	if r.Session != "0" || r.Pane != closePane || r.PaneLocal != closePane || r.PaneID != "%1" || r.Repo != "o/r" || r.Skill != "issue-sweep" || r.Title != "t" {
 		t.Errorf("report = %+v", r)
@@ -65,25 +57,37 @@ func (g *closeRig) wantHeldReport(t *testing.T, held queue.Target, reason string
 func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		drop func(t *testing.T, g *closeRig)
+		drop func(t *testing.T, g *closeRig, held queue.Target)
 	}{
-		{"順番待ちの次の依頼が同じペインに流れた", func(t *testing.T, g *closeRig) {
+		{"順番待ちの次の依頼が同じペインに流れた", func(t *testing.T, g *closeRig, held queue.Target) {
 			sub := mustSubmit(t, g.rig, entry("issue-sweep", 173), true)
 			if sub.Claim == nil || sub.Claim.Ref.Pos != closePane {
 				t.Fatalf("次の依頼が idle の T1 に流れない: %+v", sub.Claim)
 			}
-			if ok, err := g.Run(context.Background(), *sub.Claim, newSender(g.rig).send, nil); err != nil || !ok {
+			snd := newSender(g.rig)
+			send := func(ctx context.Context, c queue.Claim) (bool, error) {
+				g.wantHeldReport(t, held, queue.CloseSuperseded) // Issue #261: 指示文を送る時点で、もう出ている
+				return snd.send(ctx, c)
+			}
+			if ok, err := g.Run(context.Background(), *sub.Claim, send, nil); err != nil || !ok {
 				t.Fatalf("Run = %v, %v", ok, err)
 			}
 		}},
-		{"ペインが閉じられた", func(_ *testing.T, g *closeRig) { g.setState(finishedAt+time.Second, agent.StateShell) }},
-		{"別のエージェントになった", func(_ *testing.T, g *closeRig) {
+		{"ペインが閉じられた", func(_ *testing.T, g *closeRig, _ queue.Target) { g.setState(finishedAt+time.Second, agent.StateShell) }},
+		{"別のエージェントになった", func(_ *testing.T, g *closeRig, _ queue.Target) {
 			g.Reg.edit(closePane, func(p *pane.PaneState) { p.AgentPID = closePID + 1 })
 			g.setState(finishedAt+time.Second, agent.StateWorking)
 		}},
-		{"手で dispatch した", func(_ *testing.T, g *closeRig) {
+		{"手で dispatch した", func(t *testing.T, g *closeRig, held queue.Target) {
 			p, _ := g.Reg.get().Find(closePane)
-			g.AcceptDispatch(pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos})
+			ref := pane.Ref{ID: p.ID, Pos: p.Pos, Local: p.Pos}
+			release, err := g.Guard(context.Background(), ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.wantHeldReport(t, held, queue.CloseSuperseded) // 予約した時点（送る前）に出ている
+			g.AcceptDispatch(ref)
+			release()
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,7 +96,7 @@ func TestHeldIdleReportIsSentWhenSuperseded(t *testing.T) {
 			g.setState(finishedAt, agent.StateIdle)
 			held := g.hold(t)
 			g.pass(t)
-			tc.drop(t, g)
+			tc.drop(t, g, held)
 			g.pass(t)
 			g.wantHeldReport(t, held, queue.CloseSuperseded)
 			g.Clk.Advance(time.Hour)
