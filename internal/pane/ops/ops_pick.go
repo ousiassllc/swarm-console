@@ -56,7 +56,7 @@ func (o *Operator) PickAsk(ctx context.Context, ref pane.Ref, n int, text string
 		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
 	j.Entered = true
-	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
+	closed, err := o.awaitCardClosed(ctx, p.ID, ad, *card)
 	if err != nil {
 		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
@@ -141,7 +141,7 @@ func (o *Operator) checkOption(ctx context.Context, id string, ad agent.Adapter,
 //
 // 上限まで待っても、Submit の行のまま（Submit の Enter が効かない）か html フォームの同じ質問のままなら、cursor_mismatch（reason: not_submitted）。
 // 呼び出し側が Restore で付けた印を戻す。
-func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adapter, question string) (bool, error) {
+func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adapter, card agent.Card) (bool, error) {
 	sub, _ := ad.(agent.Submitter)
 	submitted := false
 	nextQuestion := false
@@ -164,8 +164,8 @@ func (o *Operator) awaitCardClosed(ctx context.Context, id string, ad agent.Adap
 			return sendErr != nil
 		}
 		c, ok := ad.ParseCard(screen)
-		nextQuestion = ok && c.Question != question
-		stuck = ok && c.Inline != nil
+		nextQuestion = ok && askcard.NextQuestion(card, c)
+		stuck = ok && askcard.SameQuestion(card, c)
 		return nextQuestion
 	})
 	switch {

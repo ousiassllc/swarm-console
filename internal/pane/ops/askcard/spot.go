@@ -32,6 +32,17 @@ func spotOf(c agent.Card) spot {
 	return spot{current: c.Current, question: c.Question}
 }
 
+// SameQuestion は now が、card と同じ質問が開いたままの html フォームだと確かめられるか。同じ文の質問と区別できなければ偽。
+func SameQuestion(card, now agent.Card) bool {
+	at := spotOf(now)
+	return now.Inline != nil && !at.blind && at == spotOf(card)
+}
+
+// NextQuestion は now が card と別の質問か。文が同じでも、記録の番号が違えば別の質問。
+func NextQuestion(card, now agent.Card) bool {
+	return now.Question != card.Question || (card.Current > 0 && now.Current > 0 && now.Current != card.Current)
+}
+
 // spot は画面を取り直して、開いている場所を読む（キーは送らない）。
 // 閉じていれば errClosed。html フォームでない・入力欄にフォーカスがある（Shift+Tab がフォームに届かない）・読めない画面もエラー。
 func (v Nav) spot(ctx context.Context) (spot, error) {

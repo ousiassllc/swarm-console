@@ -245,3 +245,22 @@ func TestScrolledCheckWaitsForMark(t *testing.T) {
 		t.Errorf("res = %+v err = %v answers = %v ops = %v", res, err, s.answers(), opStrings(f))
 	}
 }
+
+// 同じ文の質問が続いても、次の質問が開いたのを Submit の Enter が効かなかったのと取り違えず、入った答えを取り消さない。
+func TestPickAskKeepsAnswerWhenNextQuestionHasSameText(t *testing.T) {
+	form := askForm(t, fieldset("Pick one", "radio", "*Small", "Large"), fieldset("Pick one", "radio", "*Red", "Blue"))
+	for name, record := range map[string][]agent.FormQuestion{"記録あり": form, "記録なし": nil} {
+		t.Run(name, func(t *testing.T) {
+			f, ref := inlineFixture(t, record, "")
+			s := newOmpForm(t, f, 20, form)
+			s.start()
+			res, err := pickAsk(t, f, ref, 2, "")
+			if err != nil || res.OK || res.CardClosed {
+				t.Errorf("res = %+v err = %v ops = %v", res, err, opStrings(f))
+			}
+			if want := [][]int{{2}, {1}}; s.active != 1 || !reflect.DeepEqual(s.answers(), want) {
+				t.Errorf("active = %d answers = %v, want %v ops = %v", s.active, s.answers(), want, opStrings(f))
+			}
+		})
+	}
+}
