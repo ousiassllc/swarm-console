@@ -1,4 +1,4 @@
-package askformtest
+package askscrolltest
 
 import (
 	"fmt"
@@ -49,19 +49,22 @@ func newOmpForm(t *testing.T, f *fixture, height int, fields []agent.FormQuestio
 // start は画面を出し、キーと貼り付けを受け付ける。
 func (s *ompForm) start() {
 	s.draw()
-	s.f.env.Tmux.OnOp(func(o panetest.Op) {
-		if o.Kind == "paste" {
-			s.other[s.active], s.otherChosen[s.active] = o.Text, true
-			if !s.fields[s.active].Multi {
-				s.checked[s.active] = map[int]bool{}
-			}
+	s.f.env.Tmux.OnOp(s.apply)
+}
+
+// apply は 1 回の操作を処理する。貼り付けは「その他」の文字の後ろに足される。
+func (s *ompForm) apply(o panetest.Op) {
+	if o.Kind == "paste" {
+		s.other[s.active], s.otherChosen[s.active] = s.other[s.active]+o.Text, true
+		if !s.fields[s.active].Multi {
+			s.checked[s.active] = map[int]bool{}
 		}
-		for _, k := range o.Keys {
-			s.key(k)
-			s.draw()
-		}
+	}
+	for _, k := range o.Keys {
+		s.key(k)
 		s.draw()
-	})
+	}
+	s.draw()
 }
 
 func wrap(text string, width int) []string {

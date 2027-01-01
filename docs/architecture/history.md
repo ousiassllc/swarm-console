@@ -68,3 +68,4 @@
 | 1.63 | 2026-12-24 | decisions.md に P-149（`issues` の無い `bug-fix-wt` を `comment` から受ける。重複の鍵は `comment` のハッシュ） | Issue #240 |
 | 1.64 | 2026-12-24 | decisions.md に P-150（`dispatch_task` の `model`・`thinking` を省略したら旗を付けない。P-130 (d) を置き換え） | Issue #244 |
 | 1.65 | 2026-12-28 | decisions.md に P-152（`dispatch_task` の `skill` に `impl`・`resolve-conflicts`。どちらも profile `fix`） | Issue #254 |
+| 1.66 | 2027-01-01 | decisions.md に P-157（`ask_pick` が途中で断ったときの戻しは、画面の質問と印を確かめてから行う） | Issue #257 |

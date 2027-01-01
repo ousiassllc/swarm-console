@@ -224,3 +224,32 @@ func TestPickAnswersChecksAndCustomTextThenNextQuestion(t *testing.T) {
 		t.Errorf("Answers[1] = %+v", a)
 	}
 }
+
+// Issue #257: html フォームでない画面は Shift+Tab で戻れないので、途中で断ったら何も送らず、印が残った質問を返す。
+func TestPickAnswersReportsMarksLeftOutsideHTMLForm(t *testing.T) {
+	f := newFixture(t)
+	f.env.Adapters["omp"] = agenttest.New(t, "omp")
+	cursor, checked := 1, [3]bool{}
+	ref := f.single(multiScreen(t, cursor, checked), []string{"omp"})
+	f.env.Tmux.OnOp(func(o panetest.Op) {
+		for _, k := range o.Keys {
+			switch {
+			case k == "Down":
+				cursor++
+			case k == "Space" && cursor == 1: // 2 番の Space は効かない
+				checked[0] = !checked[0]
+			}
+		}
+		f.env.Tmux.SetScreen("%0", multiScreen(t, cursor, checked))
+	})
+	_, err := run(t, f.env.Clock, func() (pane.PickResult, error) {
+		return f.op.PickAnswers(context.Background(), ref, []pane.PickAnswer{{Ns: []int{1, 2}}})
+	})
+	e := apperr.As(err)
+	if left, _ := e.Details["left"].([]int); e.Details["reason"] != "not_checked" || e.Details["restored"] != false || !slices.Equal(left, []int{1}) {
+		t.Errorf("err = %v details = %v", err, e.Details)
+	}
+	if got, want := opStrings(f), []string{"keys %0 Space", "keys %0 Down", "keys %0 Space"}; !slices.Equal(got, want) {
+		t.Errorf("ops = %v, want %v", got, want)
+	}
+}

@@ -2,6 +2,7 @@ package askcard
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
@@ -9,98 +10,158 @@ import (
 )
 
 // Space はカーソルのある n 番に Space を送り、チェックが反対になったのを確かめる。j があれば、戻せるように記録する。
+// 描き直しは遅れることがあり、先に別の行だけが変わることもあるので、反対になるまで Settle の間は読み直す。
 func (v Nav) Space(ctx context.Context, card agent.Card, n int, j *Journal) (agent.Card, error) {
-	had := slices.Contains(card.Inline.Selected, n)
+	here, had := spotOf(card), slices.Contains(card.Inline.Selected, n)
 	if j != nil {
-		j.Toggled(n)
+		j.Toggled(n, had)
 	}
-	if err := v.SendAndRedraw(ctx, "Space"); err != nil {
+	if err := v.Send(ctx, "Space"); err != nil {
 		return card, err
 	}
-	after, err := v.Reach(ctx, card, n, false)
-	if err != nil {
-		return after, err
+	var readErr error
+	flipped, err := v.Wait(ctx, Settle, Step, func(ctx context.Context) bool {
+		var now agent.Card
+		if now, readErr = v.readHead(ctx); readErr != nil {
+			return false
+		}
+		card = now
+		return spotOf(now) == here && now.Cursor == n && slices.Contains(now.Inline.Selected, n) != had
+	})
+	switch {
+	case err != nil:
+		return card, err
+	case flipped:
+		return card, nil
+	case readErr != nil && apperr.As(readErr).Code != apperr.NotAsking:
+		return card, readErr
 	}
-	if slices.Contains(after.Inline.Selected, n) == had {
-		return after, apperr.New(apperr.CursorMismatch, "target", n, "reason", "not_checked")
-	}
-	return after, nil
+	return card, apperr.New(apperr.CursorMismatch, "target", n, "reason", "not_checked")
 }
 
-// Journal は ask_pick が html フォームの答えを変えた操作の記録。途中で断るときに戻す（Issue #257）。
+// Journal は ask_pick が質問カードの答えを変えた操作の記録。途中で断るときに戻す（Issue #257）。
 type Journal struct {
-	Inline  bool // html フォーム（ほかの形式は Shift+Tab で戻れないので何もしない）
-	At      int  // いま開いている質問（答え始めた質問を 0 とする。Submit の行は最後の質問の次）
+	Entered bool // 質問を確定する Enter を送った（次の質問か Submit の行へ進んだかもしれない）
+	inline  bool // html フォーム（ほかの形式は Shift+Tab で戻れないので、何が残ったかを伝えるだけ）
+	spots   []spot
 	changes []change
 }
 
-// change は質問 question の答えの変更。option は Space を押せば元に戻る番号。0 は戻せない。
-type change struct{ question, option int }
+// change は答えの変更。戻すときは option の印を今の画面で読み、had と違うときだけ Space を押す
+// （送った Space や Enter が効いていなければ、元のままなので何も押さない）。
+type change struct {
+	question int  // Journal.spots の添字
+	option   int  // 印を確かめる番号。0 は確かめられない変更（「その他」に入れた文章）
+	had      bool // 変える前に印が付いていたか
+	oneWay   bool // 印が変わっていたら、キーでは戻せない（何も選ばれていなかった単一選択）
+}
 
-// Toggled は Space を押せば元に戻る n 番の変更を記録する（0 は戻せない変更）。
-func (j *Journal) Toggled(n int) { j.changes = append(j.changes, change{j.At, n}) }
+// Open は、次に答える質問 card が開いているのを画面で確かめたことを記録する。以降の変更はこの質問のものになる。
+func (j *Journal) Open(card agent.Card) {
+	j.inline = card.Inline != nil
+	j.spots = append(j.spots, spotOf(card))
+}
 
-// Picked は単一選択のカード card で n を選ぶ Enter を記録する。もともと選ばれていた番号があれば、そこへ戻せる。
-func (j *Journal) Picked(card agent.Card, n int) {
-	in := card.Inline
-	if in == nil || slices.Equal(in.Selected, []int{n}) {
+func (j *Journal) add(c change) {
+	c.question = len(j.spots) - 1
+	j.changes = append(j.changes, c)
+}
+
+// Toggled は Space で付け外しする n 番を記録する。had は押す前に印が付いていたか。
+func (j *Journal) Toggled(n int, had bool) { j.add(change{option: n, had: had}) }
+
+// Picked は単一選択で n を選ぶ Enter を記録する。card は答え始めたときのカード、cur は n にカーソルを合わせたカード。
+// もともと選ばれていた番号が画面で分かれば、そこへ戻せる。
+func (j *Journal) Picked(card, cur agent.Card, n int) {
+	if cur.Inline == nil || card.Inline == nil {
+		j.add(change{option: n, oneWay: true})
 		return
 	}
-	prev := 0
-	if len(in.Selected) == 1 && !in.CustomChosen {
-		prev = in.Selected[0]
+	if slices.Contains(cur.Inline.Selected, n) {
+		return
 	}
-	j.Toggled(prev)
+	for _, in := range []*agent.InlineCard{cur.Inline, card.Inline} {
+		if len(in.Selected) == 1 && !in.CustomChosen {
+			j.add(change{option: in.Selected[0], had: true})
+			return
+		}
+	}
+	j.add(change{option: n, oneWay: true})
 }
 
 // Typed は「その他」への入力を記録する（入れた文章はキーで戻せない）。
-func (j *Journal) Typed(card agent.Card) {
-	if card.Inline != nil {
-		j.Toggled(0)
-	}
-}
+func (j *Journal) Typed() { j.add(change{}) }
 
 // Restore は j の変更を新しい順に戻し、答え始めた質問を開き直して（Submit の段に残さない）、cause を返す。
-// 何か変えていたら details.restored を付ける。戻せなかった質問があれば false にし、details.left にその番号（answers の何問目か）を入れる。
+// 何か変えていたら details.restored を付ける。全部の印が元どおりで、答え始めた質問が開いているのを画面で確かめたときだけ true。
+// 戻せなかった質問があれば details.left にその番号（answers の何問目か）、フォームがもう閉じていれば details.form_closed を入れる。
+// 質問を移れなかったら、どの質問が開いているか分からないので、そこから先はキーを送らない。
 func (v Nav) Restore(ctx context.Context, j *Journal, cause error) error {
-	if !j.Inline || (len(j.changes) == 0 && j.At == 0) {
+	if len(j.changes) == 0 && !j.Entered {
 		return cause
 	}
-	e := apperr.As(cause)
 	var left []int
-	at := j.At
+	var moveErr error
 	for _, c := range slices.Backward(j.changes) {
-		ok := c.option > 0 && v.Back(ctx, at-c.question) == nil
-		if ok {
-			at = c.question
-			ok = v.undo(ctx, c.option) == nil
+		ok := j.inline && c.option > 0
+		if ok && moveErr == nil {
+			moveErr = v.goTo(ctx, j, c.question)
 		}
-		if !ok && !slices.Contains(left, c.question+1) {
+		if ok && moveErr == nil {
+			ok = v.undo(ctx, j.spots[c.question], c) == nil
+		}
+		if (!ok || moveErr != nil) && !slices.Contains(left, c.question+1) {
 			left = append(left, c.question+1)
 		}
 	}
-	back := v.Back(ctx, at)
+	if j.inline && moveErr == nil {
+		moveErr = v.goTo(ctx, j, 0)
+	}
+	e := apperr.As(cause)
 	if e.Details == nil {
 		e.Details = map[string]any{}
 	}
-	e.Details["restored"] = len(left) == 0 && back == nil
-	if len(left) > 0 {
+	e.Details["restored"] = j.inline && len(left) == 0 && moveErr == nil
+	switch {
+	case errors.Is(moveErr, errClosed):
+		e.Details["form_closed"] = true
+	case len(left) > 0:
 		slices.Sort(left)
 		e.Details["left"] = left
 	}
 	return e
 }
 
-// undo は開いている質問の n 番にカーソルを合わせて Space を送る。
-func (v Nav) undo(ctx context.Context, n int) error {
-	card, _, err := v.ReadCard(ctx)
+// undo は開いている質問 here の c を、今の印を読んで元と違うときだけ Space で戻す。
+func (v Nav) undo(ctx context.Context, here spot, c change) error {
+	cur, err := v.readHead(ctx)
 	if err != nil {
 		return err
 	}
-	cur, err := v.Reach(ctx, *card, n, false)
-	if err != nil {
+	// カーソルがすでに合っていると、遅れている Space・Enter がまだ画面に出ていないことがある。
+	// キーは順に処理されるので、カーソルを動かして戻したあとの画面には、前のキーの結果が出ている。
+	if cur.Cursor == c.option {
+		aside := c.option - 1
+		if aside == 0 {
+			aside = c.option + 1
+		}
+		if other := aside > len(cur.Options); !other || cur.AllowsCustom {
+			if cur, err = v.Reach(ctx, cur, aside, other); err != nil {
+				return err
+			}
+		}
+	}
+	if cur, err = v.Reach(ctx, cur, c.option, false); err != nil {
 		return err
 	}
-	_, err = v.Space(ctx, cur, n, nil)
+	switch {
+	case cur.Inline == nil || spotOf(cur) != here:
+		return apperr.New(apperr.CursorMismatch, "reason", "question_mismatch")
+	case slices.Contains(cur.Inline.Selected, c.option) == c.had:
+		return nil
+	case c.oneWay:
+		return apperr.New(apperr.CursorMismatch, "target", c.option)
+	}
+	_, err = v.Space(ctx, cur, c.option, nil)
 	return err
 }

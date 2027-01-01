@@ -198,12 +198,11 @@ func sameAnswers(answers []pane.PickAnswer, actual []pane.PickedAnswer) bool {
 // 次の質問が開かずに Submit の行やフォームの終わりになったときは、残りの答えは送らずに cursor_mismatch（reason: form_ended）で止める。
 func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad agent.Adapter, card agent.Card, form []agent.FormQuestion, answers []pane.PickAnswer) (pane.PickResult, error) {
 	got := make([]pane.PickedAnswer, 0, len(answers))
-	j := askcard.Journal{Inline: card.Inline != nil}
+	var j askcard.Journal
 	fail := func(err error) (pane.PickResult, error) {
 		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
 	}
 	for i, a := range answers {
-		j.At = i
 		if i > 0 {
 			next, err := o.awaitNextQuestion(ctx, p.ID, ad, card.Question)
 			if err != nil {
@@ -214,6 +213,7 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 		if len(form) > 0 && !askcard.QuestionOpen(form, i, card) {
 			return fail(apperr.New(apperr.CursorMismatch, "reason", "question_mismatch", "question", i+1))
 		}
+		j.Open(card) // 開いたのを画面で確かめてから、この質問の変更として記録する
 		var ans pane.PickedAnswer
 		if len(a.Ns) > 0 {
 			picks, err := o.answerChecks(ctx, p.ID, ad, card, a.Ns, a.Text, &j)
@@ -230,11 +230,11 @@ func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad age
 			ans = pane.PickedAnswer{Question: i + 1, Picked: picked, Custom: a.Text != ""}
 		}
 		got = append(got, ans)
-		j.At = i + 1 // Enter で次の質問（最後の質問のあとは Submit の行）へ進んだ
+		j.Entered = true
 	}
 	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
 	if err != nil {
-		return pane.PickResult{}, err
+		return fail(err)
 	}
 	return pane.PickResult{OK: closed, State: o.stateOf(ctx, p.ID), CardClosed: closed, Answers: got}, nil
 }
