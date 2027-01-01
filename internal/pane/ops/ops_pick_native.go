@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/askcard"
 )
 
 // nativeSubmitSettle は tern の画面のペインで、選んだ Enter のあと、Submit の Enter を送るまでの待ち。
@@ -28,7 +29,7 @@ func (o *Operator) pickNative(ctx context.Context, p pane.PaneState, ad agent.Ad
 	if len(rd.Form) != 1 {
 		return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "target", n, "reason", "native_form", "questions", len(rd.Form))
 	}
-	target, picked, err := pickTarget(&card, n, "")
+	target, picked, err := askcard.Target(&card, n, "")
 	if err != nil {
 		return pane.PickResult{}, err
 	}
@@ -40,7 +41,7 @@ func (o *Operator) pickNative(ctx context.Context, p pane.PaneState, ad agent.Ad
 		keys = append(keys, tg.ToggleKeys(agent.NewScreen(rd.Lines), n)...)
 	}
 	keys = append(keys, agent.Key{Name: "Enter"})
-	if err := o.sendKeys(ctx, p.ID, keyNames(keys)...); err != nil {
+	if err := o.sendKeys(ctx, p.ID, askcard.KeyNames(keys)...); err != nil {
 		return pane.PickResult{}, err
 	}
 	if err := o.sleep(ctx, nativeSubmitSettle); err != nil {

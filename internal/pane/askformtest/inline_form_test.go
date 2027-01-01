@@ -148,7 +148,6 @@ func TestInlinePickTextDoesNotPasteIntoNextField(t *testing.T) {
 func TestInlineRefusals(t *testing.T) {
 	deploy := []string{fieldset("Deploy?", "radio", "*Yes", "No")}
 	toppings := []string{fieldset("Pick toppings", "checkbox", "*Cheese", "Ham", "Olives"), fieldset("Pick a size", "radio", "Small", "*Large")}
-	many := []string{fieldset("Pick many", "checkbox", "*One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")}
 	same := func(s string) string { return s }
 	unfocused := func(s string) string { return strings.Replace(s, "│ ❯ ☑", "│   ☑", 1) }
 	for _, tc := range []struct {
@@ -164,7 +163,6 @@ func TestInlineRefusals(t *testing.T) {
 		{name: "入力欄にフォーカス", fieldsets: toppings, file: "ask-form-multi.txt", edit: unfocused, answers: []pane.PickAnswer{{Ns: []int{1}}, {N: 1}}, reason: "not_focused"},
 		{name: "その他に文字がある", fieldsets: deploy, file: "ask-form-mixed-typed.txt", edit: same, text: "zzz", reason: "custom_filled"},
 		{name: "文字の入力欄があるフォーム", fieldsets: deploy, file: "ask-form-mixed.txt", edit: same, answers: []pane.PickAnswer{{N: 2}}, reason: "unsupported_field"},
-		{name: "隠れた複数選択", fieldsets: many, file: "ask-form-multi-clipped.txt", edit: same, n: 2, reason: "clipped"},
 		{name: "記録と画面の選択肢が違う", fieldsets: []string{fieldset("Deploy?", "radio", "Never", "Yes", "No"), fieldset("Notes", "radio", "A", "B")}, file: "ask-form-mixed.txt", edit: same, answers: []pane.PickAnswer{{N: 2}, {N: 1}}, reason: "question_mismatch"},
 		{name: "select があるフォーム", fieldsets: []string{deploy[0], "<fieldset><legend>Notes</legend><select name=n><option>a</option><option>b</option></select></fieldset>"}, file: "ask-form-mixed.txt", edit: same, answers: []pane.PickAnswer{{N: 2}, {N: 1}}, reason: "unsupported_field"},
 	} {

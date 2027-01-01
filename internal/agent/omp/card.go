@@ -157,6 +157,13 @@ func (a *adapter) SubmitFocused(s agent.Screen) bool {
 	return htmlform.SubmitFocused(lines[span.top+1 : span.bottom])
 }
 
+// FormSubmitFocused は agent.FormSubmit（html フォームの Submit の行にカーソルがあるか）。
+func (a *adapter) FormSubmitFocused(s agent.Screen) bool {
+	lines := agent.TrimScreen(s.Lines)
+	span, ok := a.liveCard(lines)
+	return ok && htmlform.SubmitFocused(lines[span.top+1:span.bottom])
+}
+
 // PickKeys は n 番へカーソルを動かす Up/Down を差分だけ返す（Enter は含めない）。
 func (a *adapter) PickKeys(c agent.Card, n int) ([]agent.Key, error) {
 	if err := agent.CheckPick(c, n); err != nil {

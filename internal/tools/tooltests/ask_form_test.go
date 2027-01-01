@@ -49,6 +49,19 @@ func TestAskCardReturnsBlockedWhenOptionsAreOffscreen(t *testing.T) {
 	}
 }
 
+// Issue #257: 画面の外でも記録から質問と選択肢を返せたカードは、そのまま答えられるので blocked を付けない。
+func TestAskCardIsNotBlockedWhenOffscreenOptionsAreKnown(t *testing.T) {
+	f := toolstest.New(t)
+	f.Registry.Cards = map[string]*agent.Card{"%2": {Question: "q", Options: []agent.Option{{N: 1, Label: "A"}}, Inline: &agent.InlineCard{Offscreen: true}}}
+	text, err := call(t, f, "ask_card", `{"pane":"T2"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"asking":true,"question":"q","options":[{"n":1,"label":"A"}],"cursor":0,"allows_custom":false}`; text != want {
+		t.Errorf("ask_card = %s\nwant %s", text, want)
+	}
+}
+
 // Issue #242: omp の html フォームのカードは、multi・selected と、questions の answered（分かる質問だけ）を返す。
 func TestAskCardReturnsInlineFormState(t *testing.T) {
 	f := toolstest.New(t)

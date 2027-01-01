@@ -119,7 +119,7 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | `not_asking` | 質問カードが出ていない | `ask_pick` |
 | `option_out_of_range` | `n` が選択肢の範囲外 | `ask_pick` |
 | `custom_not_allowed` | `text` を受け付けないカード | `ask_pick` |
-| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって読めない）など。`answers` のときは `details.question`（質問の番号） | `ask_pick` |
+| `cursor_mismatch` | カーソルが目的の位置に合わず中止（Enter は送っていない）。`details.reason` は `not_checked`（チェックが付かない）・`native_form`（tern の画面で質問が複数のフォームに `n` だけで答えた）・`question_mismatch`（`answers` で、画面の質問が答えようとしている質問と違う）・`form_ended`（`answers` で、次の質問が開かずに `Submit` やフォームの終わりになった）・`offscreen`（omp の html フォームの選択肢やカーソルが画面の外にあって確かめられない）・`at_submit`（カーソルが `Submit` の行にある質問が複数のフォームに `n`・`text` だけで答えた）など。`answers` のときは `details.question`（質問の番号）。途中で答えを戻したときは `details.restored`（戻せなければ `false` と `details.left`） | `ask_pick` |
 | `confirm_required` | `confirm: true` がない | `send_escape` |
 | `forbidden_control_char` | 貼り付け本文に許可しない制御文字 | `send_text`・`dispatch` |
 | `text_too_long` | 8000 字超 | `send_text`・`dispatch` |
@@ -249,3 +249,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.63 | 2026-12-27 | endpoints-ask.md：`ask_card` は、本文が長いカードで選択肢が画面の外にあっても `asking: true` を返し、`blocked: "offscreen"` を付ける。`ask_pick` はスクロールしたカードを `Home` で戻してから答え、戻せなければ `cursor_mismatch`（`details.reason: offscreen`） | Issue #246 |
 | 1.64 | 2026-12-28 | endpoints-report.md §5.7：`dispatch_task` に `note`（`note_set` と同じ項目。`repo` はサーバー、`items`・その他は呼び出し側が勝ち、起動時の `model`・`thinking` 引数は `note` より優先）。endpoints-queue.md：`note` を渡した依頼は `queue_get`・`queue_list` に `note` を出し、受理後の作業中は `queue_list` の `accepted` と `queue_get`（`state: working`）で引ける。endpoints-notify.md §5.11：`note.from` と `notify_id` の違い | Issue #253 |
 | 1.65 | 2026-12-28 | endpoints-report.md §5.7 `dispatch_task`・endpoints-queue.md：`skill` に `impl`（`comment` の実装内容だけ）と `resolve-conflicts`（`pr` だけ）を足す。どちらも profile `fix`。重複の鍵は `impl` が `comment` のハッシュ、`resolve-conflicts` が `pr`。機能要件は functional-report.md FR-DIS-11・15・33 と functional.md FR-R11・FR-O11、functional-webhook.md FR-STATE-15 | Issue #254 |
+| 1.66 | 2027-01-01 | endpoints-ask.md：画面に収まらない html フォームも `ask_card` が質問文と全選択肢を返し、`ask_pick` が番号・文章・複数選択で答える。`Submit` の段からの回答、途中で断ったときの印の戻し（`details.restored`・`left`）、`cursor_mismatch` の `at_submit` を追加 | Issue #257 |

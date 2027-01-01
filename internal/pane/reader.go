@@ -15,7 +15,10 @@ const (
 	cardOptMax   = 20
 	cardQMax     = 1000
 	cardLabelMax = 300
-	cleanMargin  = 30 // Clean で落ちる飾りの分、多めに取る行数
+	// 画面に収まらずスクロールしているカードは、画面で読み直せないので、質問文と文言をここまで返す（Issue #257）。
+	cardQFull     = 8000
+	cardLabelFull = 4000
+	cleanMargin   = 30 // Clean で落ちる飾りの分、多めに取る行数
 )
 
 // Run はサンプラー。poll_interval ごとに Refresh し、ctx が終わるまで続く。
@@ -158,11 +161,15 @@ func RawCard(ad agent.Adapter, lines []string) *agent.Card {
 
 // limitCard はカードを上限（選択肢 20 個・question 1000 字・label 300 字）で切る。切ったら Truncated。
 func limitCard(c agent.Card) *agent.Card {
+	qMax, labelMax := cardQMax, cardLabelMax
+	if c.Inline != nil && c.Inline.Scrolled {
+		qMax, labelMax = cardQFull, cardLabelFull
+	}
 	var t bool
-	c.Question, t = TruncateRunes(c.Question, cardQMax)
+	c.Question, t = TruncateRunes(c.Question, qMax)
 	c.Truncated = c.Truncated || t
 	if c.Form != nil {
-		c.Form, t = limitForm(c.Form)
+		c.Form, t = limitForm(c.Form, qMax, labelMax)
 		c.Truncated = c.Truncated || t
 	}
 	opts := c.Options
@@ -171,7 +178,7 @@ func limitCard(c agent.Card) *agent.Card {
 	}
 	c.Options = make([]agent.Option, len(opts))
 	for i, o := range opts {
-		o.Label, t = TruncateRunes(o.Label, cardLabelMax)
+		o.Label, t = TruncateRunes(o.Label, labelMax)
 		c.Truncated = c.Truncated || t
 		c.Options[i] = o
 	}

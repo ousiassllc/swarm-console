@@ -7,6 +7,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/askcard"
 )
 
 // PickAnswers は質問フォームの質問に、先頭から順に answers で答えて Submit まで進める（Issue #185）。
@@ -19,7 +20,7 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	if len(answers) == 0 {
 		return pane.PickResult{}, apperr.New(apperr.InvalidArgs, "field", "answers")
 	}
-	answers, err := normalizeAnswers(answers)
+	answers, err := askcard.NormalizeAnswers(answers)
 	if err != nil {
 		return pane.PickResult{}, err
 	}
@@ -44,7 +45,11 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 	}
 	form := pane.ReadForm(ad, pane.Reading{}, p.AgentPID)
 	ad = pane.BindForm(ad, form)
-	card, rd, _, err := o.openCard(ctx, p.ID, ad) // 質問の順は answersOnScreen が 1 問目から確かめる
+	back := len(form) // Submit の段からは 1 問目へ戻る（先頭の質問の Shift+Tab は動かない）
+	if back == 0 {
+		back = len(answers)
+	}
+	card, rd, _, err := o.openCard(ctx, p.ID, ad, back) // 質問の順は answersOnScreen が 1 問目から確かめる
 	if err != nil {
 		return pane.PickResult{}, err
 	}
@@ -52,14 +57,14 @@ func (o *Operator) PickAnswers(ctx context.Context, ref pane.Ref, answers []pane
 		form = rd.Form
 	}
 	if len(form) > 0 {
-		if err := checkAnswers(form, answers); err != nil {
+		if err := askcard.CheckAnswers(form, answers); err != nil {
 			return pane.PickResult{}, err
 		}
 	}
 	if rd.Native {
 		return o.answersNative(ctx, p, ad, rd, form, answers)
 	}
-	if err := checkInlineForm(*card, form, answers); err != nil {
+	if err := askcard.CheckInlineForm(*card, form, answers); err != nil {
 		return pane.PickResult{}, err
 	}
 	return o.answersOnScreen(ctx, p, ad, *card, form, answers)
@@ -104,14 +109,14 @@ func (o *Operator) answersNative(ctx context.Context, p pane.PaneState, ad agent
 			if err != nil {
 				return pane.PickResult{}, apperr.As(err)
 			}
-			keys = append(keys, keyNames(move)...)
+			keys = append(keys, askcard.KeyNames(move)...)
 			if q.Multi {
 				keys = append(keys, "Space")
 			}
 			cur = n
 		}
 		steps[i] = append(keys, "Enter")
-		got[i] = pickedAnswer(i+1, optionsOf(q, targets))
+		got[i] = askcard.Answer(i+1, askcard.OptionsOf(q, targets))
 	}
 	for _, keys := range steps {
 		if err := o.sendKeys(ctx, p.ID, keys...); err != nil {
@@ -156,7 +161,7 @@ func (o *Operator) recordedAnswers(ad agent.Adapter, rd pane.Reading, form []age
 	}
 	out := make([]pane.PickedAnswer, len(rec))
 	for i, a := range rec {
-		out[i] = pickedAnswer(i+1, optionsOf(form[i], a.Picks))
+		out[i] = askcard.Answer(i+1, askcard.OptionsOf(form[i], a.Picks))
 		out[i].Custom = a.Custom
 	}
 	return out, true
@@ -192,33 +197,39 @@ func sameAnswers(answers []pane.PickAnswer, actual []pane.PickedAnswer) bool {
 // 次の質問が開かずに Submit の行やフォームの終わりになったときは、残りの答えは送らずに cursor_mismatch（reason: form_ended）で止める。
 func (o *Operator) answersOnScreen(ctx context.Context, p pane.PaneState, ad agent.Adapter, card agent.Card, form []agent.FormQuestion, answers []pane.PickAnswer) (pane.PickResult, error) {
 	got := make([]pane.PickedAnswer, 0, len(answers))
+	j := askcard.Journal{Inline: card.Inline != nil}
+	fail := func(err error) (pane.PickResult, error) {
+		return pane.PickResult{}, o.nav(p.ID, ad).Restore(ctx, &j, err)
+	}
 	for i, a := range answers {
+		j.At = i
 		if i > 0 {
 			next, err := o.awaitNextQuestion(ctx, p.ID, ad, card.Question)
 			if err != nil {
-				return pane.PickResult{}, withQuestion(err, i+1)
+				return fail(withQuestion(err, i+1))
 			}
 			card = next
 		}
-		if len(form) > 0 && !questionOpen(form, i, card) {
-			return pane.PickResult{}, apperr.New(apperr.CursorMismatch, "reason", "question_mismatch", "question", i+1)
+		if len(form) > 0 && !askcard.QuestionOpen(form, i, card) {
+			return fail(apperr.New(apperr.CursorMismatch, "reason", "question_mismatch", "question", i+1))
 		}
 		var ans pane.PickedAnswer
 		if len(a.Ns) > 0 {
-			picks, err := o.answerChecks(ctx, p.ID, ad, card, a.Ns, a.Text)
+			picks, err := o.answerChecks(ctx, p.ID, ad, card, a.Ns, a.Text, &j)
 			if err != nil {
-				return pane.PickResult{}, withQuestion(err, i+1)
+				return fail(withQuestion(err, i+1))
 			}
-			ans = pickedAnswer(i+1, picks)
+			ans = askcard.Answer(i+1, picks)
 			ans.Custom = a.Text != ""
 		} else {
-			picked, err := o.answerCard(ctx, p.ID, ad, card, a)
+			picked, err := o.answerCard(ctx, p.ID, ad, card, a, &j)
 			if err != nil {
-				return pane.PickResult{}, withQuestion(err, i+1)
+				return fail(withQuestion(err, i+1))
 			}
 			ans = pane.PickedAnswer{Question: i + 1, Picked: picked, Custom: a.Text != ""}
 		}
 		got = append(got, ans)
+		j.At = i + 1 // Enter で次の質問（最後の質問のあとは Submit の行）へ進んだ
 	}
 	closed, err := o.awaitCardClosed(ctx, p.ID, ad, card.Question)
 	if err != nil {
@@ -255,8 +266,14 @@ func (o *Operator) awaitNextQuestion(ctx context.Context, id string, ad agent.Ad
 	if err != nil {
 		return agent.Card{}, err
 	}
+	if !opened && askcard.TailView(ad, last) { // 次の質問の選択肢の続きの文だけでは決まらない
+		head, err := o.nav(id, ad).RevealHead(ctx)
+		if err != nil || head.Question != question {
+			return head, err
+		}
+	}
 	if !opened && pane.OffscreenCard(ad, last) != nil {
-		return agent.Card{}, offscreenError()
+		return agent.Card{}, askcard.OffscreenError()
 	}
 	if !opened || ended {
 		return agent.Card{}, apperr.New(apperr.CursorMismatch, "reason", "form_ended")

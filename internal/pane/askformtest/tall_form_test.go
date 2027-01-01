@@ -67,7 +67,8 @@ func TestTallAskCard(t *testing.T) {
 		// 下書きがあると、カードの下に注意の行が付き、カーソルは入力欄にある。
 		{file: "ask-form-tall-draft.txt", form: tallForm, question: "Which wrapped placeholder choice fits?", options: 6, cursor: 0},
 		{file: "ask-form-tall-offscreen.txt", form: tallForm, offscreen: true, question: "Which wrapped placeholder choice fits?", options: 6},
-		{file: "ask-form-tall-huge.txt", form: hugeForm, offscreen: true, question: "Which long placeholder option fits?", options: 3},
+		// 1 つの選択肢がカードより長い画面は、映っている終わりの文でカーソルを決める。
+		{file: "ask-form-tall-huge.txt", form: hugeForm, question: "Which long placeholder option fits?", options: 3, cursor: 1},
 		// 複数の質問は、どれが開いているか画面から分からないので、質問と選択肢は付けない。
 		{file: "ask-form-tall-multi-offscreen.txt", form: tallMultiForm, offscreen: true},
 	} {
@@ -142,7 +143,6 @@ func TestTallPickRefusals(t *testing.T) {
 		file   string
 		reason string
 	}{
-		{name: "戻しても読めない", form: hugeForm, file: "ask-form-tall-huge.txt", reason: "offscreen"},
 		{name: "下書きがあってカーソルが入力欄", form: tallForm, file: "ask-form-tall-draft.txt", reason: "not_focused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,6 +195,7 @@ func TestTallPickStopsWhenCursorScrollsAway(t *testing.T) {
 }
 
 // answers の途中で次の質問の選択肢が画面の外に出たら、form_ended ではなく offscreen で止める。
+// 付けた単一選択はもともと未選択で戻せないので、そのことを返し、前の質問へ戻る。
 func TestTallPickAnswersStopsAtOffscreenQuestion(t *testing.T) {
 	f, ref := inlineFixture(t, tallMultiForm(t), screenOf(t, "ask-form-tall-multi-1.txt"))
 	keyScreens(t, f, []string{"Enter"}, []string{"ask-form-tall-multi-offscreen.txt"})
@@ -204,7 +205,10 @@ func TestTallPickAnswersStopsAtOffscreenQuestion(t *testing.T) {
 	if e := apperr.As(err); e.Code != apperr.CursorMismatch || e.Details["reason"] != "offscreen" || e.Details["question"] != 2 {
 		t.Fatalf("err = %v details = %v, want cursor_mismatch offscreen question 2", err, apperr.As(err).Details)
 	}
-	if got := opStrings(f); !slices.Equal(got, []string{"keys %0 Enter"}) {
+	if e := apperr.As(err); e.Details["restored"] != false {
+		t.Errorf("details = %v, want restored false", e.Details)
+	}
+	if got := opStrings(f); !slices.Equal(got, []string{"keys %0 Enter", "keys %0 BTab"}) {
 		t.Errorf("ops = %v", got)
 	}
 }

@@ -18,15 +18,12 @@ func Offscreen(title string, body []string, form []agent.FormQuestion) (agent.Ca
 	}) {
 		return agent.Card{}, false
 	}
-	info := &agent.InlineCard{Fields: fields(title), Scrolled: true, Offscreen: true, Folded: foldedQuestions(rows, inlineSpan{})}
+	info := &agent.InlineCard{Fields: fields(title), Scrolled: true, Offscreen: true, Tail: tailOnly(rows, scrolled), Folded: foldedQuestions(rows, inlineSpan{})}
 	card := agent.Card{Inline: info}
 	if len(form) == 1 && info.Fields == 1 {
 		f := form[0]
 		card.Question, card.AllowsCustom, card.Current, info.Multi = f.Question, f.AllowsCustom, 1, f.Multi
-		card.Options = slices.Clone(f.Options)
-		for i, o := range card.Options {
-			card.Options[i].Recommended = o.Recommended || agent.MarkedRecommended(o.Label)
-		}
+		card.Options = marked(f.Options)
 	}
 	return card, true
 }

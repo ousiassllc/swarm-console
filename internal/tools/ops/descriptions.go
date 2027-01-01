@@ -7,7 +7,8 @@ const (
 		"複数選択（multi: true）の質問は、answers の 1 つを {ns:[1,3]} にすると、選ぶ番号をまとめて渡せる（ちょうどその番号だけにチェックが付く。質問が 1 つの複数選択カードも answers: [{ns:[1,3]}] で答える）。" +
 		"チェックと「その他」の文章を一緒に渡すときは {ns:[1,3],text:\"…\"}（ns と text だけ同時に指定できる。n は ns・text と同時に指定しない）。" +
 		"質問の数・選択肢は ask_card の questions で読む。カーソルが合わなければ Enter を送らずに中止する。" +
-		"カードがスクロールして選択肢やカーソルが画面の外にあるときは、Home を 1 回送って表示を戻してから答える。戻らなければ cursor_mismatch（reason: offscreen）。ask_card が blocked: \"offscreen\" で question を返さなかったフォームに n・text で答えると、表示を戻したうえで offscreen で断るので、ask_card を読み直す。"
+		"カードがスクロールして選択肢やカーソルが画面の外にあっても、表示とカーソルを動かして n・text・answers のとおりに答える（1 つの選択肢がカードより長くてもよい）。確かめられなければ Enter・Space を送らずに cursor_mismatch。ask_card が blocked: \"offscreen\" で question を返さなかったフォームに n・text で答えると、表示を戻したうえで offscreen で断るので、ask_card を読み直す。" +
+		"html フォームの途中で断ったときは付けた印を戻して最初の質問を開き直す。details.restored が false なら、details.left の質問（answers の何問目か）に印が残っている。"
 	descSendText = "ペインのエージェントへ text（またはサーバー上の file）を貼り付けて Enter を送る。許可する制御文字は改行とタブだけ。8000 字まで。Ctrl-C などの特別なキーは送れない。" +
 		"作業中（working・stalled）のペインに足す指示は、task・profile（・extra_rules）で渡すと dispatch と同じ形（追加の指示の見出し＋条件）に組み立てて送り、全文を sent に返す。" +
 		"作業中のペインへ送ったときは、エージェントの会話の記録から、指示が実行された（reaction: acted）・無視された（ignored）・確かめられなかった（unverified）かを reaction と reaction_basis に返す。ok・accepted は受理だけを指し、ignored でも ok: true になりうるので、ok だけで成功と判断せず reaction を見る。"
