@@ -35,7 +35,7 @@ func (o *Operator) Close(ctx context.Context, ref pane.Ref) (pane.CloseResult, e
 		ae.Details = map[string]any{}
 	}
 	start := o.serverStart(ctx)
-	ae.Details["note_archived"] = start != "" && o.closed.archived(ref.ID, start)
+	ae.Details["note_archived"] = start != "" && o.closed.Archived(ref.ID, start)
 	return res, ae
 }
 
@@ -51,7 +51,7 @@ func (o *Operator) closePane(ctx context.Context, ref pane.Ref) (pane.CloseResul
 	}
 	res := pane.CloseResult{Steps: []string{}}
 	if p.State == agent.StateIdle {
-		o.closed.forget(p.ID) // エージェントが動いている。前に閉じたときの印は、このエージェントのメモのものではない
+		o.closed.Forget(p.ID) // エージェントが動いている。前に閉じたときの印は、このエージェントのメモのものではない
 		ad, err := o.adapterFor(p)
 		if err != nil {
 			return res, err
@@ -59,7 +59,7 @@ func (o *Operator) closePane(ctx context.Context, ref pane.Ref) (pane.CloseResul
 		if err := o.discardDraft(ctx, p.ID, ad); err != nil {
 			return res, err
 		}
-		o.drafts.forget(p.ID)
+		o.drafts.Forget(p.ID)
 		exit := ad.ExitCommand()
 		if err := o.typeLine(ctx, p.ID, exit); err != nil {
 			return res, err
@@ -195,10 +195,10 @@ func (o *Operator) archiveClosed(ctx context.Context, p pane.PaneState, reportAr
 	case err != nil:
 		o.deps.Logger.Warn("メモを履歴へ移せませんでした", "pane", p.ID, "err", err)
 	case moved:
-		o.closed.mark(p.ID, start)
+		o.closed.Mark(p.ID, start)
 		res.NoteArchived = true
 	default:
-		res.NoteArchived = start != "" && o.closed.archived(p.ID, start)
+		res.NoteArchived = start != "" && o.closed.Archived(p.ID, start)
 	}
 	moveReport := func() (bool, error) { return pane.ArchiveReport(o.deps.FS, o.deps.Cfg.ReportDir, p.Pos, now) }
 	if reportArchive != "" {

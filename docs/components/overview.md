@@ -80,7 +80,7 @@ swarm-console/
 │   │   └── ops/              操作系 16 ツールのハンドラ（`file_get` は `ops/file.go`、`dir_list` は `ops/dir.go`、`dispatch_task` は `ops/task*.go`（メモの組み立ては `internal/tasknote`）、`queue_cancel` は `ops/queue_cancel.go`、`queue_move_front` は `ops/queue_move_front.go`）
 │   ├── pane/                 ペイン台帳、位置解決、スナップショット、サンプラー、ロック、操作の実行
 │   │   ├── layout/           位置の命名と段ごとの列数の計算（`pane.NamePositions`・`pane.NameLocalPositions`・`pane.ComputeLayout` の本体。Linterly のディレクトリ上限のため分離。`pane` を import しない）。質問カードとフォームの整形は `cardview/`
-│   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）。ペインごとの排他は `panelock/`
+│   │   └── ops/              操作の実行（`pane.Ops` の実装。Linterly のディレクトリ上限のため分離）。ペインごとの排他は `panelock/`、ペインごとに覚えること（受理を確かめていない指示・メモを移したペイン）は `panememo/`
 │   ├── agent/                Adapter インターフェース、レジストリ、共通ヘルパー
 │   │   ├── omp/
 │   │   │   ├── transcript/   会話の記録（セッションの jsonl）の末尾の読み取りと、`ask` ツールの引数の解析（tern の画面の土台。Issue #121）

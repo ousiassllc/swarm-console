@@ -6,6 +6,7 @@ import (
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/pane"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/panememo"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops/screencheck"
 )
 
@@ -37,7 +38,7 @@ type delivery struct {
 // （入力欄に半端な本文を残さない。NFR-AVL-7）。
 func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapter, pid int, text string, prior agent.State, window time.Duration, slash bool) (d delivery, err error) {
 	since := o.deps.Clock.Now()
-	o.drafts.put(id, draft{text: text, since: since})
+	o.drafts.Put(id, panememo.Draft{Text: text, Since: since})
 	if d.sent, err = o.input(ctx, id, ad, text, slash); err != nil {
 		return d, pane.TmuxError(err)
 	}
@@ -101,7 +102,7 @@ func (o *Operator) pasteAndAccept(ctx context.Context, id string, ad agent.Adapt
 		o.logResendOutcome(id, resends, o.deps.Clock.Now().Sub(firstEnter), d.accepted, keyErr != nil)
 	}
 	if d.accepted {
-		o.drafts.forget(id)
+		o.drafts.Forget(id)
 		return d, nil
 	}
 	if d.notDelivered {

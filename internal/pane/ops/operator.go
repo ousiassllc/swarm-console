@@ -9,6 +9,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 	"github.com/ousiassllc/swarm-console/internal/pane/ops/panelock"
+	"github.com/ousiassllc/swarm-console/internal/pane/ops/panememo"
 )
 
 const (
@@ -22,15 +23,15 @@ type Operator struct {
 	reg    *pane.SnapshotRegistry
 	deps   pane.Deps
 	locks  *panelock.Map
-	closed *closedNotes // pane_close がメモを履歴へ移したペイン（呼び直しの note_archived。Issue #180）
-	drafts *drafts      // 貼ったが受理を確かめていない指示（Issue #258）
+	closed *panememo.ClosedNotes // pane_close がメモを履歴へ移したペイン（呼び直しの note_archived。Issue #180）
+	drafts *panememo.Drafts      // 貼ったが受理を確かめていない指示（Issue #258）
 }
 
 var _ pane.Ops = (*Operator)(nil)
 
 // New は reg の依存を使う Operator を作る。
 func New(reg *pane.SnapshotRegistry) *Operator {
-	return &Operator{reg: reg, deps: reg.Deps(), locks: panelock.New(), closed: newClosedNotes(), drafts: newDrafts()}
+	return &Operator{reg: reg, deps: reg.Deps(), locks: panelock.New(), closed: panememo.NewClosedNotes(), drafts: panememo.NewDrafts()}
 }
 
 // Lock は id のペインの排他を取る（lock_timeout で apperr.BusyTimeout）。返り値で解放する。

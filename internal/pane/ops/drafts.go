@@ -2,51 +2,15 @@ package ops
 
 import (
 	"context"
-	"sync"
-	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/pane"
 )
 
-// draft は貼ったが受理を確かめていない指示。入力欄に残っているかもしれない。
-type draft struct {
-	text  string
-	since time.Time // 貼る前の時刻（会話の記録は、これ以降を見る）
-}
-
-// drafts は draft をペインごとに覚える（サーバーのメモリだけ。Issue #258）。受理を確かめるか、入力欄を片付けたら消す。
-// 覚えているペインに次の指示を貼るときは、先に入力欄を片付ける（残った指示と混ざって送られないように）。
-type drafts struct {
-	mu sync.Mutex
-	m  map[string]draft
-}
-
-func newDrafts() *drafts { return &drafts{m: map[string]draft{}} }
-
-func (d *drafts) put(id string, v draft) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.m[id] = v
-}
-
-func (d *drafts) get(id string) (draft, bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	v, ok := d.m[id]
-	return v, ok
-}
-
-func (d *drafts) forget(id string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	delete(d.m, id)
-}
-
 // clearDraft は、idle のペイン p に前の指示が残っているかもしれなければ、入力欄を片付ける。片付けて idle と読めなければエラー（貼らない）。
 func (o *Operator) clearDraft(ctx context.Context, p pane.PaneState, ad agent.Adapter) error {
-	if _, ok := o.drafts.get(p.ID); !ok {
+	if _, ok := o.drafts.Get(p.ID); !ok {
 		return nil
 	}
 	if err := o.discardDraft(ctx, p.ID, ad); err != nil {
@@ -55,7 +19,7 @@ func (o *Operator) clearDraft(ctx context.Context, p pane.PaneState, ad agent.Ad
 	if st := o.stateOf(ctx, p.ID); st != agent.StateIdle {
 		return apperr.New(apperr.InvalidState, "pane", p.Pos, "state", string(st))
 	}
-	o.drafts.forget(p.ID)
+	o.drafts.Forget(p.ID)
 	return nil
 }
 
@@ -65,8 +29,8 @@ func (o *Operator) confirmDelivery(ctx context.Context, p pane.PaneState, ad age
 	if err := allow(p, agent.StateIdle); err != nil {
 		return pane.DispatchResult{}, err
 	}
-	if v, ok := o.drafts.get(p.ID); ok && v.text == text && o.recorded(ctx, p.ID, ad, p.AgentPID, text, v.since) {
-		o.drafts.forget(p.ID)
+	if v, ok := o.drafts.Get(p.ID); ok && v.Text == text && o.recorded(ctx, p.ID, ad, p.AgentPID, text, v.Since) {
+		o.drafts.Forget(p.ID)
 		return pane.DispatchResult{OK: true, Accepted: true, State: p.State}, nil
 	}
 	if err := o.clearDraft(ctx, p, ad); err != nil {
@@ -86,5 +50,5 @@ func (o *Operator) discardUndelivered(ctx context.Context, id string, ad agent.A
 		o.deps.Logger.Warn("送れなかった指示を入力欄から捨てられませんでした", "pane", id, "err", err)
 		return
 	}
-	o.drafts.forget(id)
+	o.drafts.Forget(id)
 }
