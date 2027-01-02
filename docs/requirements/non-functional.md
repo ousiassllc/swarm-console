@@ -73,7 +73,7 @@
 | ID | 要件 |
 |----|------|
 | NFR-OPS-1 | 置き場所：バイナリ `~/bin/swarm-console/`（自己更新の対象はここに固定。FR-UPD-12）、設定 `~/.config/swarm-console/`、データ `~/.local/share/swarm-console/`。`~/dotfiles` には触らない |
-| NFR-OPS-2 | CLI：`swarm-console serve`（常駐）、`swarm-console setup`（対話型の設定。FR-SET）、`swarm-console token add <名前> --scope ops` または `--scope report`、`swarm-console token revoke <名前>`、`swarm-console token list`、`swarm-console token set-notify <名前> <ID>|--clear`（FR-STATE-20）、`swarm-console pair`（swarm-viewer の接続文字列を 1 行出す。FR-PAIR）、`swarm-console version`（`--check` で新しい版を確認。FR-UPD-6） |
+| NFR-OPS-2 | CLI：`swarm-console serve`（常駐）、`swarm-console setup`（対話型の設定。FR-SET）、`swarm-console token add <名前> --scope ops` または `--scope report`、`swarm-console token revoke <名前>`、`swarm-console token list`、`swarm-console token set-notify <名前> <ID>\|--clear`（FR-STATE-20）、`swarm-console pair`（swarm-viewer の接続文字列を 1 行出す。FR-PAIR）、`swarm-console version`（`--check` で新しい版を確認。FR-UPD-6） |
 | NFR-OPS-3 | エージェントの画面が変わったら、設定ファイルの正規表現の上書きだけで直せる（再ビルド不要）。設定は `serve` の再起動で反映 |
 | NFR-OPS-4 | レポートのテンプレート（`templates/report.ja.md`・`report.en.md`）と条件のひな形（`profiles.toml`）は設定フォルダに置け、再ビルド不要。テンプレートの構文エラーは起動時に検出して拒否する |
 | NFR-OPS-5 | ログは構造化（JSON Lines）で標準エラーへ出し、systemd の journal で見る |

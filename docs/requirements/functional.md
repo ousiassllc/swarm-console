@@ -296,3 +296,4 @@ stateDiagram-v2
 | 1.66 | 2027-01-01 | FR-O2：受理を確かめきれないときは `accepted: null`。FR-O5：`pane_close` は入力欄の残りを送らずに捨てる（decisions.md P-155・P-156） | Issue #258・#259 |
 | 1.67 | 2027-01-01 | functional-report.md FR-DIS-15：受理を確かめきれず画面も読めない間も `starting` | Issue #258 の独立レビューの指摘 |
 | 1.68 | 2027-01-02 | functional-webhook.md に FR-STATE-20（トークンごとの通知先。`token add --notify-id`・`token set-notify`）。FR-STATE-17・FR-PAIR-7（`token list` の通知先の列）を合わせる | Issue #198 |
+| 1.69 | 2027-01-02 | functional-webhook.md FR-STATE-20：`token revoke` は通知先も消す | Issue #198 |

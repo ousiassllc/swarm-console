@@ -80,10 +80,14 @@ func AddWithNotify(path, name string, scope Scope, now time.Time, notifyID strin
 	return plaintext, nil
 }
 
-// Revoke は name のトークンに revoked_at を付ける。
+// Revoke は name のトークンに revoked_at を付け、notify_id は消す。失効済みは SetNotify で外せないので、残すと、
+// notify_id を知らない古い版に戻したときに tokens.toml 全体が読めなくなる。
 // 存在しない名前・既に失効済みの名前はエラー。Add と同じロックで直列化する。
 func Revoke(path, name string, now time.Time) error {
-	return update(path, name, func(r *record) { r.RevokedAt = now.Format(time.RFC3339) })
+	return update(path, name, func(r *record) {
+		r.RevokedAt = now.Format(time.RFC3339)
+		r.NotifyID = ""
+	})
 }
 
 // SetNotify は name のトークンの通知先の ID を書き換える（空なら解除）。

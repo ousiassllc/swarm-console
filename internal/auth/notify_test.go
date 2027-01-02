@@ -43,6 +43,20 @@ func TestNotifyIDAddSetClear(t *testing.T) {
 	}
 }
 
+// 失効したら notify_id も消える。失効済みは set-notify --clear で外せないので、残ると、戻した古い版が tokens.toml を読めない。
+func TestRevokeRemovesNotifyID(t *testing.T) {
+	f := newFixture(t)
+	if _, err := AddWithNotify(f.path, "bot", ScopeOps, f.clk.Now(), notifyA); err != nil {
+		t.Fatal(err)
+	}
+	if err := Revoke(f.path, "bot", f.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, f.path); strings.Contains(got, "notify_id") {
+		t.Errorf("失効したのに notify_id のキーが残っています:\n%s", got)
+	}
+}
+
 // 無い名前・失効済み・形の違う ID には書かない。
 func TestSetNotifyRejects(t *testing.T) {
 	f := newFixture(t)
