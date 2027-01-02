@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,11 +65,19 @@ func TestTokenNotify(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed(b)
-	before, _ := os.ReadFile(tokens) //nolint:gosec // テストの一時フォルダ
+	read := func() []byte {
+		t.Helper()
+		b, err := fs.ReadFile(os.DirFS(dir), "tokens.toml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := read()
 	if _, err := token("set-notify", "bot", missing); err == nil {
 		t.Fatal("無い通知先を設定できました")
 	}
-	if after, _ := os.ReadFile(tokens); !bytes.Equal(before, after) { //nolint:gosec // テストの一時フォルダ
+	if !bytes.Equal(before, read()) {
 		t.Error("断ったのに書き換わりました")
 	}
 	if _, err := token("set-notify", "bot", "--clear"); err != nil {
