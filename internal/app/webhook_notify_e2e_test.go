@@ -82,7 +82,7 @@ func startNotifyRig(t *testing.T, defaultCfg string) *notifyRig {
 		n.destID = strings.TrimSpace(out.String())
 	}, "0", "1")
 	var tok, errb strings.Builder
-	if err := TokenAdd(cfgPath, "ops1", auth.ScopeOps, nil, &tok, &errb); err != nil {
+	if err := TokenAdd(cfgPath, "ops1", auth.ScopeOps, nil, "", &tok, &errb); err != nil {
 		t.Fatal(err)
 	}
 	var cancel context.CancelFunc

@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/auth"
@@ -181,16 +182,27 @@ func (e *env) notifyRemove(ctx context.Context, _ auth.Client, raw json.RawMessa
 	}{true, true, id})
 }
 
-// checkNotify は dispatch_task の notify_id（通知先のマスターの ID）を確かめる。省略・null・空は ""（デフォルトの送り先）。
-// 形が違えば invalid_args、マスターに無ければ not_found（どちらも details.field は notify_id）。
-func (e *env) checkNotify(ctx context.Context, id *string) (string, error) {
-	if id == nil || *id == "" {
+// taskNotify は dispatch_task の依頼の通知先の ID を受付時に決める。依頼の notify_id、それが省略・null・空ならトークンに決めた通知先
+// （Issue #198）、どちらも無ければ ""（デフォルトの送り先）。
+// 依頼の ID は、形が違えば invalid_args、マスターに無ければ not_found（どちらも details.field は notify_id）。
+// トークンの通知先がマスターから消えていたら、依頼は断らずデフォルトの送り先にする。
+func (e *env) taskNotify(ctx context.Context, c auth.Client, requested *string) (string, error) {
+	id, fromToken := deref(requested), false
+	if id == "" {
+		id, fromToken = c.NotifyID, true
+	}
+	if id == "" {
 		return "", nil
 	}
-	if _, err := e.Destinations.Get(ctx, *id); err != nil {
-		return "", toolkit.DestinationErr(err, "notify_id")
+	_, err := e.Destinations.Get(ctx, id)
+	switch {
+	case err == nil:
+		return id, nil
+	case fromToken && errors.Is(err, destination.ErrNotFound):
+		e.Logger.Warn("トークンの通知先がマスターに無いので、デフォルトの送り先にします", "client", c.Name, "notify_id", id)
+		return "", nil
 	}
-	return *id, nil
+	return "", toolkit.DestinationErr(err, "notify_id")
 }
 
 // setNotify は指示文を送ったペインのメモに、その依頼の通知先 ID を入れる（空なら消す）。ペインを使い回しても、前の依頼の通知先が次の依頼に残らない。

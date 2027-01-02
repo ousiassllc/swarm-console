@@ -46,7 +46,7 @@ type taskArgs struct {
 	Front *bool `json:"front"`
 	// PluginDir は Claude Code の plugin のフォルダの絶対パス（Issue #203。agent が claude のときだけ）。
 	PluginDir *string `json:"plugin_dir"`
-	// NotifyID は完了通知の送り先（notify_add の id）。省略・null・空はデフォルトの送り先（[webhook]）。Issue #195。
+	// NotifyID は完了通知の送り先（notify_add の id）。省略・null・空はトークンに決めた通知先、それも無ければデフォルトの送り先（[webhook]）。Issue #195・#198。
 	NotifyID *string `json:"notify_id"`
 	// AutoClose は完了したペインを自動で閉じるか（Issue #180 仕様 5）。省略・null は true。
 	AutoClose *bool `json:"autoclose"`

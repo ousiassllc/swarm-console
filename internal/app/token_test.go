@@ -19,7 +19,7 @@ func TestTokenListEmptyAndAllSessions(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cfg), "tokens.toml")); err == nil {
 		t.Fatal("一覧を見ただけで tokens.toml ができています")
 	}
-	if err := TokenAdd(cfg, "ops1", auth.ScopeOps, nil, &out, &errb); err != nil {
+	if err := TokenAdd(cfg, "ops1", auth.ScopeOps, nil, "", &out, &errb); err != nil {
 		t.Fatal(err)
 	}
 	plain := strings.TrimSpace(out.String())
@@ -27,7 +27,7 @@ func TestTokenListEmptyAndAllSessions(t *testing.T) {
 	if err := TokenList(cfg, &out, &errb); err != nil {
 		t.Fatal(err)
 	}
-	if f := strings.Fields(out.String()); len(f) != 5 || f[0] != "ops1" || f[1] != "ops" || f[2] != "all" || f[4] != "active" {
+	if f := strings.Fields(out.String()); len(f) != 6 || f[0] != "ops1" || f[1] != "ops" || f[2] != "all" || f[4] != "active" || f[5] != "-" {
 		t.Errorf("token list = %q", out.String())
 	}
 	if strings.Contains(out.String(), plain) || strings.Contains(out.String(), "sha256") {

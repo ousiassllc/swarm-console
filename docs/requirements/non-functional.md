@@ -57,7 +57,7 @@
 | NFR-AVL-8 | 配布は GitHub Releases のバイナリ（main の CI が成功するたびに自動でリリースされる。NFR-TEST-11）。`serve` は新しい版を見つけたら自分で入れ替える（自己更新。`update_auto` が既定 `true`。FR-UPD-11）。`update_auto = false` のときは、手で入れ替えて `systemctl --user restart swarm-console` する |
 | NFR-AVL-9 | 新しい版の確認・ダウンロード・入れ替えが失敗・遅延・拒否されても `serve` は動き続ける。確認と更新は起動・ツールの応答・終了（NFR-AVL-7）を待たせない（FR-UPD-8） |
 | NFR-AVL-10 | 自己更新の途中で失敗・停止しても、元のバイナリが残る（入れ替えは一時ファイル → 検証 → `rename`。旧バイナリは `.old` に 1 世代残す）。新しいバイナリが起動に失敗し続けたら（3 回目の起動）、`.old` から自動で戻し、その版は再び入れ替えない（FR-UPD-15・17）。入れ替えの終了は NFR-AVL-7 と同じ正常終了で、`working` のペインがあっても待たない（ペインは tmux に残る。MCP クライアントは再接続が要る） |
-| NFR-AVL-11 | `tokens.toml` を書く CLI（`token add`・`token revoke`・`pair`・`setup`）は、「読む → 変更 → 書く」を、同じフォルダのロックファイル `tokens.toml.lock`（権限 600）への排他ロック（`flock`）でプロセス間も直列化し、別プロセスが同時に走っても互いの変更（追記・`revoked_at`）を失わせない。ロックを取れなければ書かずにエラーにする。読むだけの `token list` はロックを取らず、ロックファイルを作らない（書き込みは NFR-AVL-3 の rename なので、読み手は常に旧内容か新内容の全体を読む）。`tokens.toml` の権限 600（NFR-SEC-4）・保存内容は変えない（Issue #127・#138。[ER §3](../architecture/er-runtime.md#3-tokenstoml)） |
+| NFR-AVL-11 | `tokens.toml` を書く CLI（`token add`・`token set-notify`・`token revoke`・`pair`・`setup`）は、「読む → 変更 → 書く」を、同じフォルダのロックファイル `tokens.toml.lock`（権限 600）への排他ロック（`flock`）でプロセス間も直列化し、別プロセスが同時に走っても互いの変更（追記・`revoked_at`）を失わせない。ロックを取れなければ書かずにエラーにする。読むだけの `token list` はロックを取らず、ロックファイルを作らない（書き込みは NFR-AVL-3 の rename なので、読み手は常に旧内容か新内容の全体を読む）。`tokens.toml` の権限 600（NFR-SEC-4）・保存内容は変えない（Issue #127・#138。[ER §3](../architecture/er-runtime.md#3-tokenstoml)） |
 
 ## 4. スケーラビリティ・容量
 
@@ -73,7 +73,7 @@
 | ID | 要件 |
 |----|------|
 | NFR-OPS-1 | 置き場所：バイナリ `~/bin/swarm-console/`（自己更新の対象はここに固定。FR-UPD-12）、設定 `~/.config/swarm-console/`、データ `~/.local/share/swarm-console/`。`~/dotfiles` には触らない |
-| NFR-OPS-2 | CLI：`swarm-console serve`（常駐）、`swarm-console setup`（対話型の設定。FR-SET）、`swarm-console token add <名前> --scope ops` または `--scope report`、`swarm-console token revoke <名前>`、`swarm-console token list`、`swarm-console pair`（swarm-viewer の接続文字列を 1 行出す。FR-PAIR）、`swarm-console version`（`--check` で新しい版を確認。FR-UPD-6） |
+| NFR-OPS-2 | CLI：`swarm-console serve`（常駐）、`swarm-console setup`（対話型の設定。FR-SET）、`swarm-console token add <名前> --scope ops` または `--scope report`、`swarm-console token revoke <名前>`、`swarm-console token list`、`swarm-console token set-notify <名前> <ID>|--clear`（FR-STATE-20）、`swarm-console pair`（swarm-viewer の接続文字列を 1 行出す。FR-PAIR）、`swarm-console version`（`--check` で新しい版を確認。FR-UPD-6） |
 | NFR-OPS-3 | エージェントの画面が変わったら、設定ファイルの正規表現の上書きだけで直せる（再ビルド不要）。設定は `serve` の再起動で反映 |
 | NFR-OPS-4 | レポートのテンプレート（`templates/report.ja.md`・`report.en.md`）と条件のひな形（`profiles.toml`）は設定フォルダに置け、再ビルド不要。テンプレートの構文エラーは起動時に検出して拒否する |
 | NFR-OPS-5 | ログは構造化（JSON Lines）で標準エラーへ出し、systemd の journal で見る |
@@ -173,3 +173,4 @@
 | 1.42 | 2026-12-17 | NFR-TEST-23：`pr-flow` を確かめの対象に足す（FR-DIS-30。Issue #224） | Issue #224 |
 | 1.43 | 2027-01-01 | §1：`list-panes` の一時的な失敗は 3 回まで呼ぶ（P-153） | Issue #260 |
 | 1.44 | 2027-01-01 | NFR-PERF-4：画面が読めないときの 3 秒の読み直しと、入力欄を片付ける待ちを追加 | Issue #258・#259 の独立レビューの指摘 |
+| 1.45 | 2027-01-02 | NFR-OPS-2・NFR-AVL-11 に `token set-notify` を追加 | Issue #198 |

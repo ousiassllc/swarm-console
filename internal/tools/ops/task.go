@@ -65,7 +65,7 @@ func (e *env) dispatchTaskTool() toolkit.Tool {
 			"close":      toolkit.StrProp("close する Issue 番号（文字列だけ。例 \"#120 #121\"。merge-closeout のとき任意。省略・空文字は 1 件も close しない）"),
 			"yes":        toolkit.BoolProp("true なら command に --yes を付ける（merge-closeout のとき任意）"),
 			"autoclose":  toolkit.BoolProp(autoclosePropDesc),
-			"notify_id":  toolkit.StrProp("完了通知の送り先（notify_add の id）。指すと、この依頼の通知（queue.started・queue.failed・pane.idle_report）はその送り先だけに届き、デフォルトの [webhook] には送らない。省略すると [webhook]。マスターに無い id は not_found"),
+			"notify_id":  toolkit.StrProp("完了通知の送り先（notify_add の id）。指すと、この依頼の通知（queue.started・queue.failed・pane.idle_report）はその送り先だけに届き、デフォルトの [webhook] には送らない。省略・null・空は、呼び出しのトークンに決めた通知先（サーバーの CLI の token add --notify-id・token set-notify）、それも無ければ [webhook]。指定した id がマスターに無ければ not_found（トークンの通知先がマスターから消えていたら断らず [webhook]）"),
 			"note":       toolkit.ObjectProp(notePropDesc),
 		}),
 		Handler: e.dispatchTask,
@@ -87,7 +87,7 @@ func (e *env) dispatchTask(ctx context.Context, c auth.Client, raw json.RawMessa
 	if err != nil {
 		return toolkit.Result{}, err
 	}
-	if entry.NotifyID, err = e.checkNotify(ctx, a.NotifyID); err != nil {
+	if entry.NotifyID, err = e.taskNotify(ctx, c, a.NotifyID); err != nil {
 		return toolkit.Result{}, err
 	}
 	if _, err := e.renderEntry(&entry, "T1"); err != nil { // 指示文を組めること（8000 字・制御文字）を、キューに入れる前に確かめる

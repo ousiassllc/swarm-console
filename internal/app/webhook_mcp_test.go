@@ -53,7 +53,7 @@ func TestWebhookSecretsNeverAppearInMCPToolOutput(t *testing.T) {
 	rcv := newReceiver(t, http.StatusNoContent)
 	g := startRig(t, webhookCfg(rcv.srv.URL+"/"+e2ePath))
 	var out, errb strings.Builder
-	if err := TokenAdd(filepath.Join(g.home, "config.toml"), "ops1", auth.ScopeOps, nil, &out, &errb); err != nil {
+	if err := TokenAdd(filepath.Join(g.home, "config.toml"), "ops1", auth.ScopeOps, nil, "", &out, &errb); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

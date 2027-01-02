@@ -92,7 +92,7 @@ type Entry struct {
 	// NoAutoClose は dispatch_task の autoclose: false（Issue #180 仕様 5）。受理しても自動クローズの対象にしない（同じペインで続きを流すとき）。
 	// 既定（autoclose: true）を false のゼロ値で持つので、前の queue.json もそのまま読める。
 	NoAutoClose bool `json:"no_autoclose,omitempty"`
-	// NotifyID は dispatch_task の notify_id（通知先のマスターの ID。Issue #195）。空ならデフォルトの送り先（[webhook]）。
+	// NotifyID は dispatch_task の notify_id、無ければ呼び出しのトークンの通知先（通知先のマスターの ID。Issue #195・#198）。空ならデフォルトの送り先（[webhook]）。
 	// この依頼の queue.started・queue.failed・pane.idle_report は、この送り先だけに届ける。
 	NotifyID string `json:"notify_id,omitempty"`
 	// PluginDir は dispatch_task の plugin_dir（検証済みの実パス。Issue #203）。shell のペインを起動するときだけ --plugin-dir に渡す。重複判定の鍵には入れない。

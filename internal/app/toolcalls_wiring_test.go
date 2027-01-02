@@ -18,7 +18,7 @@ import (
 func TestAppPaneToolCallsWiredForOmp(t *testing.T) {
 	g := startRig(t, "")
 	var out, errb strings.Builder
-	if err := TokenAdd(filepath.Join(g.home, "config.toml"), "ops1", auth.ScopeOps, nil, &out, &errb); err != nil {
+	if err := TokenAdd(filepath.Join(g.home, "config.toml"), "ops1", auth.ScopeOps, nil, "", &out, &errb); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

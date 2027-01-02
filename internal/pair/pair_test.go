@@ -111,8 +111,8 @@ func TestPairIssuedTokenIsListedAndRevocable(t *testing.T) {
 	}
 
 	out := list()
-	if f := strings.Fields(out); strings.Count(out, "\n") != 1 || len(f) != 5 ||
-		f[0] != c.Name || f[1] != "report" || f[2] != "1" || f[4] != "active" {
+	if f := strings.Fields(out); strings.Count(out, "\n") != 1 || len(f) != 6 ||
+		f[0] != c.Name || f[1] != "report" || f[2] != "1" || f[4] != "active" || f[5] != "-" {
 		t.Errorf("token list = %q", out)
 	}
 	if strings.Contains(out, plain) || strings.Contains(out, "sha256") {
