@@ -22,6 +22,22 @@ func openDestinations(configPath string) (*destination.Store, error) {
 	return destination.Open(DBPath(cfg), nil)
 }
 
+// checkTokenNotify はトークンに付ける通知先の ID が、マスターにあるか確かめる（token add --notify-id・token set-notify）。
+func checkTokenNotify(configPath, id string) error {
+	s, err := openDestinations(configPath)
+	if err != nil {
+		return fmt.Errorf("通知先を確かめられません: %w", err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, err := s.Get(context.Background(), id); err != nil {
+		if errors.Is(err, destination.ErrNotFound) {
+			return fmt.Errorf("通知先 %q はありません", id)
+		}
+		return err
+	}
+	return nil
+}
+
 // NotifyAdd は完了通知の送り先を登録する（`notify add`）。ID を stdout へ、案内を stderr へ出す。URL・secret は出さない。
 // secret は署名の鍵（空なら署名を付けない）。
 func NotifyAdd(configPath, name, url, secret string, stdout, stderr io.Writer) error {

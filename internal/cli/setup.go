@@ -49,7 +49,7 @@ func Setup(ctx context.Context, args []string, stdout, stderr io.Writer, in, out
 		},
 		// token add と同じ処理（平文は標準出力へ 1 度だけ）
 		IssueToken: func(name string, scope auth.Scope) error {
-			return app.TokenAdd(*configPath, name, scope, nil, stdout, stderr)
+			return app.TokenAdd(*configPath, name, scope, nil, "", stdout, stderr)
 		},
 	})
 	switch {

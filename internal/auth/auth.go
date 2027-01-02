@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/clock"
@@ -34,6 +35,8 @@ type Client struct {
 	Name            string
 	Scope           Scope
 	AllowedSessions []string
+	// NotifyID はこのトークンに決めた完了通知の送り先（通知先のマスターの ID。Issue #198）。空なら未設定。
+	NotifyID string
 }
 
 type clientKey struct{}
@@ -75,6 +78,7 @@ type entry struct {
 	hash    []byte
 	revoked bool
 	allowed []string // allowed_sessions。nil は config の sessions すべて
+	notify  string   // notify_id。空は未設定
 }
 
 // Authenticator は tokens.toml を持ち、呼び出しごとに更新を検知して認証する。
@@ -136,7 +140,7 @@ func (a *Authenticator) Authenticate(authorization string) (Client, error) {
 		return Client{}, apperr.New(apperr.Unauthorized)
 	}
 	e := a.entries[found]
-	return Client{Name: e.name, Scope: e.scope, AllowedSessions: slices.Clone(e.allowed)}, nil
+	return Client{Name: e.name, Scope: e.scope, AllowedSessions: slices.Clone(e.allowed), NotifyID: e.notify}, nil
 }
 
 // CheckSessions は config の sessions を覚え、失効していないトークンの allowed_sessions がすべてその中にあるか確かめる。
@@ -218,7 +222,7 @@ func (a *Authenticator) load(st fileStamp) error {
 	entries := make([]entry, len(recs))
 	for i, r := range recs {
 		entries[i] = entry{
-			name: r.Name, scope: Scope(r.Scope), hash: []byte(r.Hash), revoked: r.RevokedAt != "", allowed: r.AllowedSessions,
+			name: r.Name, scope: Scope(r.Scope), hash: []byte(r.Hash), revoked: r.RevokedAt != "", allowed: r.AllowedSessions, notify: r.NotifyID,
 		}
 	}
 	a.entries, a.healthy = entries, true
@@ -232,14 +236,19 @@ type fileStamp struct {
 	modNano int64
 	size    int64
 	mode    os.FileMode
-	failed  bool // stat が NotExist 以外で失敗した。毎回再読み込みを試みる
+	inode   uint64 // rename での書き換えは、mtime の粒度内で size が同じ（通知先の ID の差し替えなど）でも拾う
+	failed  bool   // stat が NotExist 以外で失敗した。毎回再読み込みを試みる
 }
 
 func statFile(path string) fileStamp {
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil:
-		return fileStamp{exists: true, modNano: fi.ModTime().UnixNano(), size: fi.Size(), mode: fi.Mode().Perm()}
+		st := fileStamp{exists: true, modNano: fi.ModTime().UnixNano(), size: fi.Size(), mode: fi.Mode().Perm()}
+		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+			st.inode = sys.Ino
+		}
+		return st
 	case os.IsNotExist(err):
 		return fileStamp{}
 	default:

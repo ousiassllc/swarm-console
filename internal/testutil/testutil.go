@@ -4,6 +4,8 @@ package testutil
 
 import (
 	"bytes"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -75,5 +77,17 @@ func Recv[T any](t testing.TB, ch <-chan T, what string) T {
 	case <-timer.C:
 		t.Fatalf("%s を待ちましたが、%s たっても来ません", what, RecvTimeout)
 		panic("unreachable") // Fatalf は戻らない
+	}
+}
+
+// UnsetGitEnv はテストの間、GIT_ で始まる環境変数を外す。git のフック（pre-push の go test）から動くと GIT_DIR などが引き継がれ、
+// `git -C <一時フォルダ>` が一時フォルダではなく本物のリポジトリを書き換える（git init は共有の config に core.bare=true を書く）ため。
+func UnsetGitEnv(t testing.TB) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		if name, value, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "GIT_") {
+			t.Setenv(name, value) // テストの後に戻すため
+			_ = os.Unsetenv(name)
+		}
 	}
 }

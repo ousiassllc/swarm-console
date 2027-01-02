@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ousiassllc/swarm-console/internal/sweepstatus"
+	"github.com/ousiassllc/swarm-console/internal/testutil"
 )
 
 const startedAt = "2026-12-12T10:00:00Z"
@@ -28,6 +29,7 @@ func gitRun(t *testing.T, dir string, args ...string) {
 // newRepo は git init したリポジトリを作って返す。テストの間、git が見る HOME・グローバル設定を一時のものにする。
 func newRepo(t *testing.T) string {
 	t.Helper()
+	testutil.UnsetGitEnv(t)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
