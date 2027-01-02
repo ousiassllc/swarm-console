@@ -267,3 +267,4 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.80 | 2027-01-01 | endpoints-ask.md：開いている質問と同じ語で始まる見出しの入力欄が前後にあると断る残る制限を追記 | Issue #257 |
 | 1.81 | 2027-01-01 | `dispatch`・`send_text`：前の指示が残っているかもしれないペインでも、入力欄に残っていると読めるときだけ C-c で片付けてから貼る | Issue #258 |
 | 1.82 | 2027-01-02 | endpoints-notify.md §5.11・endpoints-task.md：`dispatch_task` の通知先は、依頼の `notify_id` → トークンの通知先（`tokens.toml` の `notify_id`）→ デフォルトの順 | Issue #198 |
+| 1.83 | 2027-01-02 | endpoints-notify.md 冒頭の FR-STATE の範囲に FR-STATE-20 を含める | Issue #198 |

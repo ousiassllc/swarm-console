@@ -15,11 +15,11 @@ type Summary struct {
 	Thinking  string   `json:"thinking,omitempty"`
 	// AcceptedVia は最後に受理した投入の経路（task | manual。無ければ出さない）。
 	AcceptedVia string `json:"accepted_via,omitempty"`
-	// NotifyTo は最後に受理した投入の通知先 ID（dispatch_task の notify_id。無ければ出さない。Issue #195）。
+	// NotifyTo は最後に受理した投入の通知先 ID（dispatch_task の notify_id、無ければ呼び出しのトークンの通知先。どちらも無ければ出さない。Issue #195・#198）。
 	NotifyTo string `json:"notify_to,omitempty"`
 }
 
-// NotifyID は最後に送った指示の通知先 ID（s が nil・無いときは ""）。dispatch_task が notify_id つきで送ったときだけ入り、次の指示（通知先なしの依頼・手で流した dispatch）で入れ替わる。
+// NotifyID は最後に送った指示の通知先 ID（s が nil・無いときは ""）。dispatch_task が通知先（依頼の notify_id、無ければトークンの通知先）つきで送ったときだけ入り、次の指示（通知先なしの依頼・手で流した dispatch）で入れ替わる。
 func (s *Summary) NotifyID() string {
 	if s == nil {
 		return ""

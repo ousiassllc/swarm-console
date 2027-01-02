@@ -171,7 +171,7 @@ erDiagram
 | `resume_id` | string | 任意 | 2000 字 | 再開 ID（エージェントのセッション ID） |
 | `memo` | string | 任意 | 4000 字 | 自由メモ |
 | `accepted_via` | string | サーバー | `task`・`manual` | 受理の経路（Issue #180。P-132）。`dispatch_task` が受理したら `task`、`dispatch` が受理したら `manual`。受理したとき（`accepted: true`）にサーバーが書き（メモが無ければ作る。メモの保存に失敗しても送信は済んでいるのでエラーにせず WARN ログだけ）、同じペインで次に受理されたら上書きする。`note_set` では書けず・消せない（`invalid_args`・`details.reason: "read_only"`） |
-| `notify_to` | string | サーバー | 通知先の ID（`nd_…`） | 最後に送った指示の通知先（Issue #195）。`dispatch_task` が指示文を送ったとき、その依頼の `notify_id` を入れる（なければ消す）。`dispatch` が指示文を送ったときも消す（受理されなかった送信でも、送ったなら入れ替わる）。ペインを使い回しても前の依頼の通知先が残らないようにするためで、webhook の `pane.idle_report`（自動クローズの対象にならない依頼のもの）はこの ID の送り先だけに送る。`note_set` では書けない（`invalid_args`）。履歴へ移るときもそのまま移る |
+| `notify_to` | string | サーバー | 通知先の ID（`nd_…`） | 最後に送った指示の通知先（Issue #195）。`dispatch_task` が指示文を送ったとき、その依頼の通知先 ID（依頼の `notify_id`、無ければ呼び出しのトークンの通知先。Issue #198）を入れる（どちらも無ければ消す）。`dispatch` が指示文を送ったときも消す（受理されなかった送信でも、送ったなら入れ替わる）。ペインを使い回しても前の依頼の通知先が残らないようにするためで、webhook の `pane.idle_report`（自動クローズの対象にならない依頼のもの）はこの ID の送り先だけに送る。`note_set` では書けない（`invalid_args`）。履歴へ移るときもそのまま移る |
 | `updated_at` | string | サーバー | — | RFC 3339。`note_set`・`note_log` の書き込みで更新。クライアントは書けない |
 | `log` | NOTE_LOG[] | サーバー | 50 行 | `note_log` と `send_escape` の自動記録 |
 

@@ -66,14 +66,14 @@ func TestSetNotifyRejects(t *testing.T) {
 	}
 }
 
-// 手で書いた形の違う notify_id は、他の項目と同じく読み込みを拒否する（エラーにハッシュは出さない）。空は未設定。
+// 手で書いた形の違う notify_id は、他の項目と同じく読み込みを拒否する（エラーにハッシュも書かれた値も出さない）。空は未設定。
 func TestOpenValidatesNotifyID(t *testing.T) {
 	f := newFixture(t)
 	hash := "sha256:" + strings.Repeat("a", 64)
 	body := "[[token]]\nname = \"x\"\nscope = \"ops\"\nhash = \"" + hash + "\"\ncreated_at = \"2026-10-31T22:00:00+09:00\"\nnotify_id = "
 	writeRaw(t, f.path, body+"\"bot-a\"\n", 0o600)
 	_, err := Open(f.path, f.clk, nil)
-	if err == nil || !strings.Contains(err.Error(), "notify_id") || strings.Contains(err.Error(), hash) {
+	if err == nil || !strings.Contains(err.Error(), "notify_id") || strings.Contains(err.Error(), hash) || strings.Contains(err.Error(), "bot-a") {
 		t.Fatalf("err = %v", err)
 	}
 	writeRaw(t, f.path, body+"\"\"\n", 0o600)

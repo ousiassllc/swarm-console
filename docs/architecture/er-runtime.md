@@ -169,7 +169,7 @@ erDiagram
         int resends "accepted: false のあとの再送の回数（0〜1）。再起動で戻らない"
         string failed_at "failed のとき"
         string reason "failed のとき。not_accepted・close_failed・interrupted かエラーコード"
-        string notify_id "dispatch_task の notify_id（通知先のマスターの ID。Issue #195）。省略は無し（デフォルトの [webhook]）"
+        string notify_id "dispatch_task の notify_id、無ければ呼び出しのトークンの通知先（通知先のマスターの ID。Issue #195・#198）。省略は無し（デフォルトの [webhook]）"
         string plugin_dir "dispatch_task の plugin_dir（検証済みの実パス。Issue #203）。省略は無し。重複の鍵には入れない"
         bool front "front: true または queue_move_front で先頭へ入れた依頼（Issue #201）。省略は false"
     }
@@ -180,7 +180,7 @@ erDiagram
         string pane "受理したペイン ID"
         string pane_pos
         string accepted_at "RFC 3339"
-        string notify_id "受理した依頼の notify_id（自動クローズの pane.idle_report の送り先）。省略は無し"
+        string notify_id "受理した依頼の通知先 ID（依頼の notify_id、無ければトークンの通知先。自動クローズの pane.idle_report の送り先）。省略は無し"
         string repo "自動クローズの pane.idle_report に載せる依頼の識別。省略可（comment・task は持たない）"
         string skill
         int[] issues

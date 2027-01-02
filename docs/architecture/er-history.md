@@ -57,3 +57,4 @@
 | 1.49 | 2027-01-01 | 300 行の上限のため、§6 profiles.toml を er-config.md から er-profiles.md へ移動。内容の変更なし | Issue #257 |
 | 1.50 | 2027-01-01 | er-runtime.md §10：置いた通知を出す時機（手の `dispatch` は貼る直前）、受理を確かめきれない依頼の予約 | Issue #258・#261 の独立レビューの指摘 |
 | 1.51 | 2027-01-02 | §3 tokens.toml（er-runtime.md）に `notify_id`（トークンごとの通知先）。300 行の上限のため、改訂履歴を er.md から er-history.md へ移動 | Issue #198 |
+| 1.52 | 2027-01-02 | queue.json の `notify_id`（er-runtime.md §10）・ペインのメモの `notify_to`（er.md）に、依頼の `notify_id` が無ければトークンの通知先が入ることを追記 | Issue #198 |
