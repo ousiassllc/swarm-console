@@ -69,7 +69,7 @@ func readRecords(path string) ([]record, error) {
 		case !hashPattern.MatchString(r.Hash):
 			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: hash の形式が不正です", i+1, r.Name)
 		case r.NotifyID != "" && !destination.ValidID(r.NotifyID):
-			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: notify_id の形式が不正です: %q", i+1, r.Name, r.NotifyID)
+			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: notify_id の形式が不正です", i+1, r.Name)
 		}
 		if err := checkAllowedSessions(r.AllowedSessions); err != nil {
 			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: %w", i+1, r.Name, err)

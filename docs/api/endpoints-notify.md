@@ -1,6 +1,6 @@
 # API 仕様：完了通知の送り先（通知先）
 
-[API 仕様](endpoints.md) の続き。§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret` と、`dispatch_task` の `notify_id`（Issue #195・#197・#198・#262。FR-STATE-17〜19）。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
+[API 仕様](endpoints.md) の続き。§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret` と、`dispatch_task` の `notify_id`（Issue #195・#197・#198・#262。FR-STATE-17〜20）。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
 ## 5. ツール（続き）
 
