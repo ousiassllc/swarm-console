@@ -11,6 +11,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/ousiassllc/swarm-console/internal/config"
+	"github.com/ousiassllc/swarm-console/internal/destination"
 	"github.com/ousiassllc/swarm-console/internal/store"
 )
 
@@ -28,6 +29,8 @@ type record struct {
 	RevokedAt string `toml:"revoked_at,omitempty"`
 	// AllowedSessions は触れる tmux セッション。キーが無ければ（nil）config の sessions すべて。空配列は不正。
 	AllowedSessions []string `toml:"allowed_sessions,omitempty"`
+	// NotifyID はこのトークンの依頼の通知先（通知先のマスターの ID。Issue #198）。キー無し・空は未設定。
+	NotifyID string `toml:"notify_id,omitempty"`
 }
 
 type tokenFile struct {
@@ -65,6 +68,8 @@ func readRecords(path string) ([]record, error) {
 			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: scope が未知です", i+1, r.Name)
 		case !hashPattern.MatchString(r.Hash):
 			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: hash の形式が不正です", i+1, r.Name)
+		case r.NotifyID != "" && !destination.ValidID(r.NotifyID):
+			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: notify_id の形式が不正です", i+1, r.Name)
 		}
 		if err := checkAllowedSessions(r.AllowedSessions); err != nil {
 			return nil, fmt.Errorf("tokens.toml の %d 件目（%s）: %w", i+1, r.Name, err)

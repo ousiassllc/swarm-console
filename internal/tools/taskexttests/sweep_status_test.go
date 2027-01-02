@@ -10,6 +10,7 @@ import (
 	"github.com/ousiassllc/swarm-console/internal/agent"
 	"github.com/ousiassllc/swarm-console/internal/apperr"
 	"github.com/ousiassllc/swarm-console/internal/auth"
+	"github.com/ousiassllc/swarm-console/internal/testutil"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolkit"
 	"github.com/ousiassllc/swarm-console/internal/tools/toolstest/taskenv"
 )
@@ -33,6 +34,7 @@ func (e *env) sweepStatus(t *testing.T, c auth.Client, ep, id string) (map[strin
 // initSweepRepo は e.cwd を git init して .sweep/ にファイルを置く（git は一時の HOME・設定で動かす）。
 func initSweepRepo(t *testing.T, e *env, files map[string]string) {
 	t.Helper()
+	testutil.UnsetGitEnv(t)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")

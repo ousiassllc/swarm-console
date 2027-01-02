@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -13,8 +14,8 @@ import (
 
 // TokenAdd は新しいトークンを発行する（`token add`）。平文は stdout へ 1 度だけ（保存しない）。案内は stderr へ。
 // sessions があれば、そのセッションだけを許可する（config.toml の sessions に含まれるものに限る）。無ければ全セッション。
-// scope の検査は呼び出し側（使い方の誤りとして扱うため）。
-func TokenAdd(configPath, name string, scope auth.Scope, sessions []string, stdout, stderr io.Writer) error {
+// notifyID があれば、その通知先（マスターにあるものに限る）も付けて発行する。scope の検査は呼び出し側（使い方の誤りとして扱うため）。
+func TokenAdd(configPath, name string, scope auth.Scope, sessions []string, notifyID string, stdout, stderr io.Writer) error {
 	path, err := TokensPath(configPath)
 	if err != nil {
 		return err
@@ -24,7 +25,12 @@ func TokenAdd(configPath, name string, scope auth.Scope, sessions []string, stdo
 			return err
 		}
 	}
-	plain, err := auth.Add(path, name, scope, time.Now(), sessions...)
+	if notifyID != "" {
+		if err := checkTokenNotify(configPath, notifyID); err != nil {
+			return err
+		}
+	}
+	plain, err := auth.AddWithNotify(path, name, scope, time.Now(), notifyID, sessions...)
 	if err != nil {
 		return err
 	}
@@ -32,6 +38,28 @@ func TokenAdd(configPath, name string, scope auth.Scope, sessions []string, stdo
 		return err
 	}
 	_, _ = fmt.Fprintf(stderr, "トークン %q（%s）を発行しました。平文は今回しか表示されません。\n", name, scope)
+	return nil
+}
+
+// TokenSetNotify は発行済みトークンの通知先を書き換える（`token set-notify`。notifyID が空なら解除。再起動なしで次のリクエストから効く）。
+func TokenSetNotify(configPath, name, notifyID string, stderr io.Writer) error {
+	path, err := TokensPath(configPath)
+	if err != nil {
+		return err
+	}
+	if notifyID != "" {
+		if err := checkTokenNotify(configPath, notifyID); err != nil {
+			return err
+		}
+	}
+	if err := auth.SetNotify(path, name, notifyID); err != nil {
+		return err
+	}
+	if notifyID == "" {
+		_, _ = fmt.Fprintf(stderr, "トークン %q の通知先を解除しました。\n", name)
+	} else {
+		_, _ = fmt.Fprintf(stderr, "トークン %q の通知先を %q にしました。\n", name, notifyID)
+	}
 	return nil
 }
 
@@ -60,8 +88,8 @@ func TokenRevoke(configPath, name string, stderr io.Writer) error {
 	return nil
 }
 
-// TokenList はトークンを 1 件 1 行で stdout に出す（`token list`。名前・scope・許可セッション・発行日時・状態）。
-// ハッシュ・平文は出さない。許可セッションが無いもの（config.toml の sessions すべて）は all。無ければ stderr に知らせる。
+// TokenList はトークンを 1 件 1 行で stdout に出す（`token list`。名前・scope・許可セッション・発行日時・状態・通知先）。
+// ハッシュ・平文は出さない。許可セッションが無いもの（config.toml の sessions すべて）は all、通知先が未設定のものは -。トークンが無ければ stderr に知らせる。
 func TokenList(configPath string, stdout, stderr io.Writer) error {
 	path, err := TokensPath(configPath)
 	if err != nil {
@@ -84,7 +112,8 @@ func TokenList(configPath string, stdout, stderr io.Writer) error {
 		if in.RevokedAt != "" {
 			status = "revoked " + in.RevokedAt
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", in.Name, in.Scope, sessions, in.CreatedAt, status)
+		notify := cmp.Or(in.NotifyID, "-")
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", in.Name, in.Scope, sessions, in.CreatedAt, status, notify)
 	}
 	return tw.Flush()
 }

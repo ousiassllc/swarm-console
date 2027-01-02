@@ -7,7 +7,9 @@ type Info struct {
 	Name  string
 	Scope Scope
 	// Sessions は許可セッション。nil は config の sessions すべて。
-	Sessions  []string
+	Sessions []string
+	// NotifyID はトークンに決めた通知先の ID。空なら未設定。
+	NotifyID  string
 	CreatedAt string
 	// RevokedAt は失効日時。空なら有効。
 	RevokedAt string
@@ -29,7 +31,7 @@ func List(path string) ([]Info, error) {
 	for i, r := range recs {
 		out[i] = Info{
 			Name: r.Name, Scope: Scope(r.Scope), Sessions: slices.Clone(r.AllowedSessions),
-			CreatedAt: r.CreatedAt, RevokedAt: r.RevokedAt,
+			NotifyID: r.NotifyID, CreatedAt: r.CreatedAt, RevokedAt: r.RevokedAt,
 		}
 	}
 	return out, nil

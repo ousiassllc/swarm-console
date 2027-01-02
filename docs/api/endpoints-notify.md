@@ -1,6 +1,6 @@
 # API 仕様：完了通知の送り先（通知先）
 
-[API 仕様](endpoints.md) の続き。§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret` と、`dispatch_task` の `notify_id`（Issue #195・#197・#262。FR-STATE-17〜19）。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
+[API 仕様](endpoints.md) の続き。§5.10 `notify_add`・`notify_list`・`notify_remove`・`notify_set_secret` と、`dispatch_task` の `notify_id`（Issue #195・#197・#198・#262。FR-STATE-17〜20）。改訂履歴は [API 仕様（本書）](endpoints.md#改訂履歴) にまとめてある。
 
 ## 5. ツール（続き）
 
@@ -26,10 +26,13 @@
 
 `dispatch_task` は任意の `notify_id`（`notify_add` の `id`）を取る。依頼は ID だけを指し、URL はマスターにだけある。
 
-- **`notify_id` なし**（省略・`null`・`""`）：今までどおり、デフォルトの送り先（`[webhook]`・`[webhook.sessions."<名>"]`）に届く。
-- **`notify_id` あり**：その依頼の `queue.started`・`queue.failed`・自動クローズの判定の `pane.idle_report`（§5.9）・自動クローズの対象にならない依頼（`autoclose: false`）の `pane.idle_report` は、その送り先**だけ**に届く。デフォルトの送り先には送らない。`[webhook]` が無くても届く。
+- **届け先の優先順**（Issue #198）：依頼で指定した `notify_id` → 呼び出しのトークンに決めた通知先 → デフォルト（`[webhook]`）。受付のときに決まり、順番待ちの依頼もその ID を持つ（あとでトークンの通知先を変えても変わらない）。
+- **トークンの通知先**：サーバーの CLI で決める（`token add <名前> --scope … --notify-id <ID>`・`token set-notify <名前> <ID>`・`token set-notify <名前> --clear`。`tokens.toml` の `notify_id`。[ER §3](../architecture/er-runtime.md#3-tokenstoml)）。MCP のツールは無い。CLI はマスターに無い ID を断り、何も書かない。変更は次のリクエストから効く（再起動なし）。
+- **トークンの通知先がマスターから消えている**（`notify_remove`）とき、`notify_id` なしの依頼は断らずデフォルトの送り先にし、サーバーに警告ログを残す。受付後に消えた場合は、依頼で指定した ID と同じ扱い（デフォルトへは回さない。§5.10）。
+- **`notify_id` なし**（省略・`null`・`""`）でトークンに通知先も無いとき：デフォルトの送り先（`[webhook]`・`[webhook.sessions."<名>"]`）に届く。
+- **通知先がある**（依頼の指定かトークンの通知先）：その依頼の `queue.started`・`queue.failed`・自動クローズの判定の `pane.idle_report`（§5.9）・自動クローズの対象にならない依頼（`autoclose: false`）の `pane.idle_report` は、その送り先**だけ**に届く。デフォルトの送り先には送らない。`[webhook]` が無くても届く。
 - マスターに無い `notify_id` は `not_found`（`field: notify_id`）、形の誤りは `invalid_args`（`field: notify_id`）。何も送らず、キューにも入れない。
 - **依頼につながらない通知**（手で流した `dispatch` の作業の `pane.idle_report`・`pane.asking`）は、`notify_id` があるペインでも、デフォルトの送り先に届く。
-- **ペインを使い回しても、前の依頼の通知先は残らない**。指示文を送ったペインのメモ（サーバーだけが書く `notify_to`。`note_set` では書けない）に、その依頼の `notify_id` を入れる（なければ消す）。`dispatch`（手で流す）が指示文を送ったときも消す。受理を確かめられなかった（`accepted: false`）送信でも、送ったなら入れ替わる。
+- **ペインを使い回しても、前の依頼の通知先は残らない**。指示文を送ったペインのメモ（サーバーだけが書く `notify_to`。`note_set` では書けない）に、その依頼の通知先 ID を入れる（なければ消す）。`dispatch`（手で流す）が指示文を送ったときも消す。受理を確かめられなかった（`accepted: false`）送信でも、送ったなら入れ替わる。
 - `queue_list`・`queue_get`・本文（payload）には `notify_id` を載せない。順番待ちの依頼は `queue.json` に ID を保存し、再起動後も同じ送り先に届く。
 - `dispatch_task` の `note.from`（誰が頼んだか。ペインのメモと `queue_get`・`queue_list` に残る。Issue #253）は通知の送り先ではない。サーバーはそこへ何も届けず、呼び出し元が自分の完了の中継で読む。

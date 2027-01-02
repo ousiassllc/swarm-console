@@ -2,7 +2,8 @@
 //
 //	swarm-console serve [--config <path>]
 //	swarm-console setup [--config <path>]
-//	swarm-console token add <名前> --scope ops|report [--config <path>]
+//	swarm-console token add <名前> --scope ops|report [--sessions 0,1] [--notify-id <ID>] [--config <path>]
+//	swarm-console token set-notify <名前> <ID> | <名前> --clear [--config <path>]
 //	swarm-console token revoke <名前> [--config <path>]
 //	swarm-console token list [--config <path>]
 //	swarm-console notify add <名前> --url <URL> [--secret-file <path>] [--config <path>]
@@ -34,7 +35,8 @@ var version = "dev"
 const usage = `Nefos Hub の使い方（コマンド名は swarm-console）:
   swarm-console serve [--config <path>]
   swarm-console setup [--config <path>]
-  swarm-console token add <名前> --scope ops|report [--config <path>]
+  swarm-console token add <名前> --scope ops|report [--sessions 0,1] [--notify-id <ID>] [--config <path>]
+  swarm-console token set-notify <名前> <ID> | <名前> --clear [--config <path>]   （そのトークンの依頼の完了通知の送り先。ID は notify list）
   swarm-console token revoke <名前> [--config <path>]
   swarm-console token list [--config <path>]
   swarm-console notify add <名前> --url <URL> [--secret-file <path>] [--config <path>]   （完了通知の送り先の登録。ID が標準出力に出る。--secret-file は署名の鍵を 1 行で書いたファイル）

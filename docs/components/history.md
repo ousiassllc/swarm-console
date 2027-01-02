@@ -58,3 +58,5 @@
 | 2.41 | 2027-01-01 | §3・§4：置いた `pane.idle_report` は次の作業を送る前（`Run`・`Guard`）に出す | Issue #261 |
 | 2.42 | 2027-01-01 | §3・§4：`queue.ErrUnconfirmed`・`Scheduler.Reconfirm`（受理を決められない依頼の確かめ直し。`autorun.Runner` が呼ぶ）・`Scheduler.BeforeDispatch`（手の `dispatch` が貼る直前に前の通知を出す）、`pane.DispatchArgs` の `Confirm`・`BeforePaste` | Issue #258・#261 の独立レビューの指摘 |
 | 2.43 | 2027-01-01 | §2・§4：ペインごとに覚えることを `pane/ops/panememo` に分離。`agent.InputReader`（入力欄の文字を読む。omp・claude・codex） | Issue #258 の最終レビューの指摘 |
+| 2.44 | 2027-01-02 | §4：`auth` に `Client.NotifyID`・`AddWithNotify`・`SetNotify`（`token add --notify-id`・`token set-notify`） | Issue #198 |
+| 2.45 | 2027-01-02 | §2・§4：`token set-notify` をコマンド一覧に、`SetNotify` を `tokens.toml` のロックの説明に追記 | Issue #198 |

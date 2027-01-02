@@ -85,16 +85,20 @@ sessions = ["0"]                  # 対象の tmux セッション（分けて�
 ```sh
 ~/bin/swarm-console/swarm-console token add my-pc --scope ops
 ~/bin/swarm-console/swarm-console token add agent-a --scope ops --sessions 0   # セッション 0 だけに触れるトークン
+~/bin/swarm-console/swarm-console token add bot --scope ops --notify-id nd_0123456789abcdef   # 依頼の完了通知の送り先つき
+~/bin/swarm-console/swarm-console token set-notify my-pc nd_0123456789abcdef                  # 発行済みトークンの通知先を変える（--clear で解除）
 ~/bin/swarm-console/swarm-console token revoke my-pc        # 再起動なしで次のリクエストから効く
 ```
 
 `--sessions`（カンマ区切り。例 `0,1`）で、そのトークンが触れる tmux セッションを決めます。省略すると `config.toml` の `sessions` 全部です。名前は `config.toml` の `sessions` にあるものだけ（なければ発行しません）。触れるセッションを変えるときは、`token revoke` してから `--sessions` 付きで発行し直します。tmux セッションを分けた運用では、ツールの引数 `session` で対象を選びます（触れるセッションが 1 つなら省略できます。2 つ以上なら必須で、省略すると `session_required`）。許可外のセッションのペインは読めも操作もできません（`session_forbidden`）。`sessions_list` で、触れるセッションとレイアウトを取れます（[API 仕様 §4.1](docs/api/endpoints.md#41-session-引数と許可セッション)）。
 
-`token list` で、発行済みのトークンを 1 件 1 行で見られます（名前・scope・許可セッション〔`all` は `config.toml` の `sessions` 全部〕・発行日時・`active` か `revoked <日時>`）。ハッシュも平文も出しません。
+`token list` で、発行済みのトークンを 1 件 1 行で見られます（名前・scope・許可セッション〔`all` は `config.toml` の `sessions` 全部〕・発行日時・`active` か `revoked <日時>`・通知先の ID〔未設定は `-`〕）。ハッシュも平文も出しません。
 
 ```sh
 ~/bin/swarm-console/swarm-console token list
 ```
+
+通知先（`swarm-console notify add` の ID）をトークンに決めておくと、`dispatch_task` に `notify_id` を付け忘れても、そのトークンの依頼の完了通知はその送り先に届きます（優先順は、依頼の `notify_id` → トークンの通知先 → `[webhook]`）。古い版は通知先の付いた `tokens.toml` を読めず認証をすべて拒否するので、版を戻すときは先に `token set-notify <名前> --clear` で外してください。
 
 ### swarm-viewer の接続文字列（pair）
 

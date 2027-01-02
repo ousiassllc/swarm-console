@@ -81,7 +81,7 @@ sequenceDiagram
 | 本文が 256 KiB 超 | 413 | `payload_too_large` |
 | 本文を読み取れない（上限超過以外の読み取りの失敗） | 400 | `invalid_args` |
 
-トークンの比較は定数時間。「トークンがない」「違う」「失効済み」で応答を変えない。トークンは `swarm-console token add <名前> --scope ops|report`（サーバー上）で発行し、`token revoke <名前>` で無効にする。
+トークンの比較は定数時間。「トークンがない」「違う」「失効済み」で応答を変えない。トークンは `swarm-console token add <名前> --scope ops|report`（サーバー上）で発行し、`token revoke <名前>` で無効にする。依頼の完了通知の送り先をトークンに決めるには `token add --notify-id <ID>`・`token set-notify <名前> <ID>|--clear`（[通知先 §5.11](endpoints-notify.md#511-dispatch_task-の-notify_id)）。
 
 トークンには、触れる tmux セッション（許可セッション）を付けられる：`token add <名前> --scope ops|report [--sessions 0,1]`（`--sessions` を省略すると `config.toml` の `sessions` 全部）。許可の検査は上の HTTP の 401・403 とは別に、ツール層が `session` を取るツールごとに行う（§4.1）。許可セッションを変えるには `token revoke` してから `token add --sessions` で発行し直す。
 
@@ -266,3 +266,5 @@ HTTP レベルの失敗（400・401・403・404・405・413）と、ツールの
 | 1.79 | 2027-01-01 | endpoints-ask.md：下の次の質問・`Submit`・映る質問文の終わりから別の質問と分かる画面は結び付けない。残る制限の箇条書きの体裁を直した | Issue #257 |
 | 1.80 | 2027-01-01 | endpoints-ask.md：開いている質問と同じ語で始まる見出しの入力欄が前後にあると断る残る制限を追記 | Issue #257 |
 | 1.81 | 2027-01-01 | `dispatch`・`send_text`：前の指示が残っているかもしれないペインでも、入力欄に残っていると読めるときだけ C-c で片付けてから貼る | Issue #258 |
+| 1.82 | 2027-01-02 | endpoints-notify.md §5.11・endpoints-task.md：`dispatch_task` の通知先は、依頼の `notify_id` → トークンの通知先（`tokens.toml` の `notify_id`）→ デフォルトの順 | Issue #198 |
+| 1.83 | 2027-01-02 | endpoints-notify.md 冒頭の FR-STATE の範囲に FR-STATE-20 を含める | Issue #198 |
